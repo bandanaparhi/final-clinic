@@ -1,0 +1,241 @@
+'use client';
+
+import React, { useEffect } from 'react';
+import {
+  X,
+  Calendar,
+  Clock,
+  User,
+  Phone,
+  Stethoscope,
+  CalendarClock,
+  Pen,
+  Trash2,
+  CheckCircle2,
+  FileText,
+} from 'lucide-react';
+
+export default function AppointmentDetailsDrawer({
+  appointment,
+  onClose,
+  onEdit,
+  onReschedule,
+  onCancel,
+  onMarkCompleted,
+}) {
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && appointment) onClose();
+    };
+    if (appointment) {
+      document.body.style.overflow = 'hidden';
+      window.addEventListener('keydown', handleKeyDown);
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [appointment, onClose]);
+
+  if (!appointment) return null;
+
+  const getStatusBadge = (status) => {
+    switch (status) {
+      case 'Completed':
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      case 'In Consultation':
+        return 'bg-purple-50 text-purple-700 border-purple-200';
+      case 'Cancelled':
+        return 'bg-amber-50 text-amber-700 border-amber-200';
+      case 'No Show':
+        return 'bg-rose-50 text-rose-700 border-rose-200';
+      case 'Scheduled':
+      default:
+        return 'bg-blue-50 text-blue-700 border-blue-200';
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden">
+      <div
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-200"
+        onClick={onClose}
+      />
+
+      <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
+        <div
+          className="w-screen max-w-full sm:max-w-md sm:w-[480px] bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="h-14 px-5 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
+            <h3 className="font-bold text-slate-900 text-sm">
+              Appointment Details — {appointment.token ? `${appointment.token} · ` : ''}{appointment.id}
+            </h3>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Body */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs text-slate-800">
+            {/* Patient Header Card */}
+            <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-4 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-teal-600 text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs">
+                  {appointment.patientName
+                    .split(' ')
+                    .map((n) => n[0])
+                    .join('')
+                    .substring(0, 2)}
+                </div>
+                <div>
+                  <h4 className="font-bold text-slate-900 text-sm">
+                    {appointment.patientName}
+                  </h4>
+                  <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                    {appointment.patientId} · {appointment.patientPhone}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${getStatusBadge(
+                  appointment.status
+                )}`}
+              >
+                {appointment.status}
+              </span>
+            </div>
+
+            {/* Appointment Consultation Info */}
+            <div className="border border-slate-200/80 rounded-lg p-3.5 space-y-2.5">
+              <h5 className="font-bold text-[11px] text-slate-400 uppercase tracking-wider">
+                Consultation Info
+              </h5>
+
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <span className="text-slate-400 text-[11px] block">Doctor</span>
+                  <span className="font-bold text-slate-800">
+                    {appointment.doctorName}
+                  </span>
+                  <span className="text-[11px] text-slate-500 block">
+                    {appointment.specialization}
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-slate-400 text-[11px] block">Type</span>
+                  <span className="font-semibold text-slate-800 inline-block mt-0.5">
+                    {appointment.appointmentType || 'Consultation'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
+                <div>
+                  <span className="text-slate-400 text-[11px] block">Date</span>
+                  <span className="font-bold text-[#087E80] flex items-center gap-1 mt-0.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>{appointment.date}</span>
+                  </span>
+                </div>
+
+                <div>
+                  <span className="text-slate-400 text-[11px] block">Doctor OPD Session</span>
+                  <span className="font-semibold text-slate-800 flex items-center gap-1 mt-0.5">
+                    <Clock className="w-3.5 h-3.5 text-[#087E80]" />
+                    <span>
+                      {appointment.slotName || (appointment.startTime?.toLowerCase().includes('pm') && !appointment.startTime?.includes('12:') ? 'Slot 2 (Evening OPD)' : 'Slot 1 (Morning OPD)')}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500 block mt-0.5">
+                    Consultation: {appointment.startTime} – {appointment.endTime}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Doctor's Notes */}
+            {appointment.notes && (
+              <div className="border border-slate-200/80 rounded-lg p-3.5 space-y-1">
+                <h5 className="font-bold text-[11px] text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Clinical Notes</span>
+                </h5>
+                <p className="text-slate-700 leading-relaxed text-xs">
+                  {appointment.notes}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Footer Actions */}
+          <div className="border-t border-slate-100 bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <button
+              onClick={onClose}
+              className="px-3.5 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold text-xs transition-colors"
+            >
+              Close
+            </button>
+
+            <div className="flex items-center gap-2">
+              {appointment.status !== 'Completed' && appointment.status !== 'Cancelled' && (
+                <button
+                  onClick={() => {
+                    onMarkCompleted(appointment.id);
+                    onClose();
+                  }}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 font-semibold text-xs transition-colors"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Complete</span>
+                </button>
+              )}
+
+              {appointment.status !== 'Completed' && appointment.status !== 'Cancelled' && (
+                <button
+                  onClick={() => {
+                    onReschedule(appointment);
+                    onClose();
+                  }}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold text-xs transition-colors"
+                >
+                  <CalendarClock className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Reschedule</span>
+                </button>
+              )}
+
+              <button
+                onClick={() => {
+                  onEdit(appointment);
+                  onClose();
+                }}
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-semibold text-xs shadow-xs transition-colors"
+              >
+                <Pen className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  onCancel(appointment);
+                  onClose();
+                }}
+                className="p-1.5 rounded-lg border border-slate-200 text-rose-500 hover:bg-rose-50 hover:border-rose-300 transition-colors"
+                title="Cancel Appointment"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

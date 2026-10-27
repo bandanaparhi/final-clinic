@@ -1,0 +1,944 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import {
+  X,
+  Plus,
+  Trash2,
+  FileText,
+  User,
+  Calculator,
+  Save,
+  AlertCircle,
+  Pill,
+  Stethoscope,
+  Sparkles,
+  FlaskConical,
+  Percent,
+  Tag,
+} from 'lucide-react';
+import { initialClients } from '@/data/mockClients';
+import { initialDoctors } from '@/data/mockDoctors';
+import { invoiceCategories } from '@/data/mockInvoices';
+import SelectMedicineModal from './SelectMedicineModal';
+import SelectServiceModal from './SelectServiceModal';
+import MedicineDiscountModal from './MedicineDiscountModal';
+
+export default function CreateInvoiceDrawer({
+  isOpen,
+  onClose,
+  onSaveInvoice,
+  initialData = null, // object for edit, null for create
+}) {
+  const isEdit = Boolean(initialData);
+  const [isMedicineModalOpen, setIsMedicineModalOpen] = useState(false);
+  const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
+  const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
+
+  const [formData, setFormData] = useState({
+    invoiceNumber: '',
+    patientId: 'PAT-0012',
+    patientName: 'Priya Sharma',
+    patientPhone: '+91 98201 45872',
+    doctorId: 'DOC-001',
+    doctorName: 'Dr. Rohan Deshpande',
+    doctorSpecialty: 'Dermatology',
+    date: '2026-10-26',
+    time: '11:00 AM',
+    dueDate: '2026-10-26',
+    invoiceType: 'Consultation',
+    items: [
+      {
+        id: 1,
+        description: 'Consultation (Dermatology)',
+        category: 'Consultation',
+        quantity: 1,
+        unitPrice: 750,
+        discount: 0,
+        total: 750,
+      },
+    ],
+    taxPercentage: 0,
+    amountPaid: 0,
+    paymentStatus: 'Pending',
+    paymentMethod: '',
+    transactionReference: '',
+    notes: '',
+  });
+
+  const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (initialData) {
+      setFormData({
+        invoiceNumber: initialData.invoiceNumber || initialData.id,
+        patientId: initialData.patientId || 'PAT-0012',
+        patientName: initialData.patientName || 'Patient',
+        patientPhone: initialData.patientPhone || '',
+        doctorId: initialData.doctorId || 'DOC-001',
+        doctorName: initialData.doctorName || 'Dr. Rohan Deshpande',
+        doctorSpecialty: initialData.doctorSpecialty || 'Dermatology',
+        date: initialData.date || '2026-10-26',
+        time: initialData.time || '11:00 AM',
+        dueDate: initialData.dueDate || '2026-10-26',
+        invoiceType: initialData.invoiceType || 'Consultation',
+        items: initialData.items && initialData.items.length > 0 ? initialData.items : [
+          { id: 1, description: 'Consultation', category: 'Consultation', quantity: 1, unitPrice: initialData.total, discount: 0, total: initialData.total },
+        ],
+        taxPercentage: initialData.tax ? Math.round((initialData.tax / (initialData.subtotal || 1)) * 100) : 0,
+        amountPaid: initialData.amountPaid !== undefined ? initialData.amountPaid : initialData.total,
+        paymentStatus: initialData.status || 'Paid',
+        paymentMethod: initialData.paymentMethod || 'UPI',
+        transactionReference: initialData.transactionReference || '',
+        notes: initialData.notes || '',
+      });
+    } else {
+      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+      setFormData({
+        invoiceNumber: `INV-2026-${randomSuffix}`,
+        patientId: 'PAT-0012',
+        patientName: 'Priya Sharma',
+        patientPhone: '+91 98201 45872',
+        doctorId: 'DOC-001',
+        doctorName: 'Dr. Rohan Deshpande',
+        doctorSpecialty: 'Dermatology',
+        date: '2026-10-26',
+        time: '11:00 AM',
+        dueDate: '2026-10-26',
+        invoiceType: 'Consultation',
+        items: [
+          {
+            id: 1,
+            description: 'Consultation (Dermatology)',
+            category: 'Consultation',
+            quantity: 1,
+            unitPrice: 750,
+            discount: 0,
+            total: 750,
+          },
+        ],
+        taxPercentage: 0,
+        amountPaid: 0,
+        paymentStatus: 'Pending',
+        paymentMethod: '',
+        transactionReference: '',
+        notes: '',
+      });
+    }
+    setErrors({});
+  }, [initialData, isOpen]);
+
+  if (!isOpen) return null;
+
+  // Patient Selection Handler
+  const handlePatientSelect = (e) => {
+    const selectedId = e.target.value;
+    const client = initialClients.find((c) => c.id === selectedId);
+    if (client) {
+      setFormData((prev) => ({
+        ...prev,
+        patientId: client.id,
+        patientName: client.name,
+        patientPhone: client.phone || '+91 98201 45872',
+      }));
+    }
+  };
+
+  // Doctor Selection Handler
+  const handleDoctorSelect = (e) => {
+    const docId = e.target.value;
+    const doc = initialDoctors.find((d) => d.id === docId);
+    if (doc) {
+      setFormData((prev) => ({
+        ...prev,
+        doctorId: doc.id,
+        doctorName: doc.name,
+        doctorSpecialty: doc.specialization || doc.specialty || 'General Practice',
+      }));
+    }
+  };
+
+  // Line Item Handlers
+  const handleAddItem = () => {
+    const newItem = {
+      id: Date.now(),
+      description: 'Clinical Service',
+      category: 'Consultation',
+      quantity: 1,
+      unitPrice: 500,
+      discount: 0,
+      total: 500,
+    };
+    setFormData((prev) => ({
+      ...prev,
+      items: [...prev.items, newItem],
+    }));
+  };
+
+  const handleAddMedicineItem = (medicineItem) => {
+    setFormData((prev) => ({
+      ...prev,
+      // If the invoice only had 1 empty default item, replace or append
+      items: [...prev.items, medicineItem],
+    }));
+  };
+
+  const handleAddServiceItem = (serviceItem) => {
+    setFormData((prev) => ({
+      ...prev,
+      items: [...prev.items, serviceItem],
+    }));
+  };
+
+  // Quick preset medicines
+  const quickPrescribeMedicine = (name, strength, form, price) => {
+    const newItem = {
+      id: Date.now(),
+      description: `${name} ${strength} (${form})`,
+      category: 'Medicines',
+      quantity: 1,
+      unitPrice: price,
+      discount: 0,
+      total: price,
+      dosageInstructions: 'As directed by doctor',
+    };
+    handleAddMedicineItem(newItem);
+  };
+
+  const handleRemoveItem = (id) => {
+    if (formData.items.length <= 1) return;
+    setFormData((prev) => ({
+      ...prev,
+      items: prev.items.filter((item) => item.id !== id),
+    }));
+  };
+
+  const handleItemChange = (id, field, value) => {
+    setFormData((prev) => {
+      const updatedItems = prev.items.map((item) => {
+        if (item.id === id) {
+          const updated = { ...item, [field]: value };
+          const qty = Number(field === 'quantity' ? value : updated.quantity) || 0;
+          const price = Number(field === 'unitPrice' ? value : updated.unitPrice) || 0;
+          let disc = Number(field === 'discount' ? value : updated.discount) || 0;
+
+          if (field === 'discountPercent') {
+            const pct = Math.max(0, Math.min(100, Number(value) || 0));
+            disc = Math.round((qty * price * pct) / 100);
+            updated.discountPercent = pct;
+            updated.discount = disc;
+          } else if (field === 'discount') {
+            updated.discount = disc;
+            updated.discountPercent = qty * price > 0 ? Math.round((disc / (qty * price)) * 100) : 0;
+          } else if (updated.discountPercent !== undefined && updated.discountPercent > 0) {
+            disc = Math.round((qty * price * Number(updated.discountPercent)) / 100);
+            updated.discount = disc;
+          }
+
+          updated.total = Math.max(0, qty * price - disc);
+          return updated;
+        }
+        return item;
+      });
+      return { ...prev, items: updatedItems };
+    });
+  };
+
+  const handleApplyMedicineDiscount = (percent, targetScope) => {
+    setFormData((prev) => {
+      const updatedItems = prev.items.map((item) => {
+        const isMed = item.category === 'Medicines' || item.category === 'Pharmacy';
+        if (isMed && (targetScope === 'ALL' || item.id === targetScope)) {
+          const qty = Number(item.quantity) || 0;
+          const price = Number(item.unitPrice) || 0;
+          const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+          const discountAmt = Math.round((qty * price * pct) / 100);
+          return {
+            ...item,
+            discountPercent: pct,
+            discount: discountAmt,
+            total: Math.max(0, qty * price - discountAmt),
+          };
+        }
+        return item;
+      });
+      return { ...prev, items: updatedItems };
+    });
+  };
+
+  // Financial Calculations
+  const subtotal = formData.items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
+  const totalItemDiscount = formData.items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0);
+  const taxAmount = Math.round(((subtotal - totalItemDiscount) * (Number(formData.taxPercentage) || 0)) / 100);
+  const grandTotal = Math.max(0, subtotal - totalItemDiscount + taxAmount);
+  const amountPaid = Number(formData.amountPaid) || 0;
+  const balanceDue = Math.max(0, grandTotal - amountPaid);
+
+  const validate = () => {
+    const newErrors = {};
+    if (!formData.patientName.trim()) newErrors.patientName = 'Patient name is required';
+    if (!formData.invoiceNumber.trim()) newErrors.invoiceNumber = 'Invoice number is required';
+    if (formData.items.length === 0) newErrors.items = 'At least one line item is required';
+
+    for (const item of formData.items) {
+      if (!item.description.trim()) {
+        newErrors.items = 'Item description cannot be empty';
+        break;
+      }
+      if (item.quantity <= 0) {
+        newErrors.items = 'Item quantity must be greater than 0';
+        break;
+      }
+      if (item.unitPrice < 0) {
+        newErrors.items = 'Item price cannot be negative';
+        break;
+      }
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!validate()) return;
+
+    let finalAmountPaid = isEdit ? (Number(formData.amountPaid) || 0) : 0;
+    let finalStatus = isEdit ? (formData.paymentStatus || 'Pending') : 'Pending';
+    if (finalAmountPaid >= grandTotal && grandTotal > 0) {
+      finalStatus = 'Paid';
+    } else if (finalAmountPaid > 0 && finalAmountPaid < grandTotal) {
+      finalStatus = 'Partially Paid';
+    } else {
+      finalStatus = 'Pending';
+    }
+
+    const firstItem = formData.items[0];
+    const summaryService = firstItem ? firstItem.description : 'Clinical Services';
+    const otherItemCount = formData.items.length - 1;
+    const summaryItems = otherItemCount > 0 ? `${otherItemCount} additional item${otherItemCount > 1 ? 's' : ''}` : '';
+
+    const newInvoice = {
+      id: formData.invoiceNumber,
+      invoiceNumber: formData.invoiceNumber,
+      patientId: formData.patientId,
+      patientName: formData.patientName,
+      patientPhone: formData.patientPhone,
+      patientAvatar: initialClients.find((c) => c.id === formData.patientId)?.avatar || null,
+      doctorId: formData.doctorId,
+      doctorName: formData.doctorName,
+      doctorSpecialty: formData.doctorSpecialty,
+      date: formData.date,
+      time: formData.time || '11:00 AM',
+      dueDate: formData.dueDate,
+      invoiceType: formData.invoiceType,
+      items: formData.items,
+      summaryService,
+      summaryItems,
+      subtotal,
+      discount: totalItemDiscount,
+      tax: taxAmount,
+      total: grandTotal,
+      amountPaid: amountPaid,
+      balanceDue: balanceDue,
+      status: finalStatus,
+      paymentMethod: formData.paymentMethod,
+      transactionReference: formData.transactionReference,
+      paymentDate: amountPaid > 0 ? formData.date : '',
+      notes: formData.notes,
+    };
+
+    onSaveInvoice(newInvoice);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-hidden">
+      {/* Backdrop */}
+      <div
+        className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-200"
+        onClick={onClose}
+      />
+
+      <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
+        <div
+          className="w-screen max-w-full sm:max-w-2xl bg-white shadow-2xl border-l border-slate-200 flex flex-col justify-between"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="h-14 px-4 sm:px-6 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/70">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
+                <FileText className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm">
+                  {isEdit ? 'Edit Invoice' : 'Create Invoice'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {isEdit ? 'Modify clinical bill details and line items' : 'Generate new patient invoice and itemized charges'}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 rounded-lg transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Form Content */}
+          <form
+            id="invoice-form"
+            onSubmit={handleSubmit}
+            className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5"
+          >
+            {/* Section 1: Patient & Doctor Info */}
+            <div className="p-4 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-3.5">
+              <div className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#087E80]" />
+                Patient & Clinical Information
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Select Patient <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={formData.patientId}
+                    onChange={handlePatientSelect}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  >
+                    {initialClients.map((client) => (
+                      <option key={client.id} value={client.id}>
+                        {client.name} ({client.id})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Patient Phone
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.patientPhone}
+                    onChange={(e) => setFormData({ ...formData, patientPhone: e.target.value })}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Assigned Doctor
+                  </label>
+                  <select
+                    value={formData.doctorId}
+                    onChange={handleDoctorSelect}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  >
+                    {initialDoctors.map((doc) => (
+                      <option key={doc.id} value={doc.id}>
+                        {doc.name} — {doc.specialization || doc.specialty || 'General Practice'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Invoice Type
+                  </label>
+                  <select
+                    value={formData.invoiceType}
+                    onChange={(e) => setFormData({ ...formData, invoiceType: e.target.value })}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  >
+                    {invoiceCategories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            {/* Section 2: Invoice Numbers & Dates */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Invoice Number <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={formData.invoiceNumber}
+                  onChange={(e) => setFormData({ ...formData, invoiceNumber: e.target.value })}
+                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg font-mono bg-slate-50 text-slate-800"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Invoice Date
+                </label>
+                <input
+                  type="date"
+                  value={formData.date}
+                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Due Date
+                </label>
+                <input
+                  type="date"
+                  value={formData.dueDate}
+                  onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
+                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+            </div>
+
+            {/* Section 3: Itemized Line Items */}
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-1 border-b border-slate-100 gap-2">
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                  <Calculator className="w-3.5 h-3.5 text-[#087E80]" />
+                  Itemized Services &amp; Medicines
+                </h4>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsServiceModalOpen(true)}
+                    className="px-3 py-1 text-xs font-bold text-white bg-[#087E80] hover:bg-[#066567] rounded-lg transition-all flex items-center gap-1.5 shadow-xs"
+                    id="btn-add-services-modal"
+                  >
+                    <Stethoscope className="w-3.5 h-3.5" />
+                    <span>+ Add Services</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsMedicineModalOpen(true)}
+                    className="px-3 py-1 text-xs font-bold text-[#087E80] hover:text-white bg-teal-50 hover:bg-[#087E80] border border-teal-200 rounded-lg transition-all flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <Pill className="w-3.5 h-3.5" />
+                    <span>+ Add Medicine</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsDiscountModalOpen(true)}
+                    className="px-2.5 py-1 text-xs font-bold text-emerald-700 hover:text-white bg-emerald-50 hover:bg-emerald-600 border border-emerald-300 rounded-lg transition-all flex items-center gap-1.5 shadow-2xs"
+                    title="Add specific % discount on medicine"
+                    id="btn-medicine-discount"
+                  >
+                    <Percent className="w-3.5 h-3.5" />
+                    <span>% Medicine Discount</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddItem}
+                    className="px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors flex items-center gap-1 shadow-2xs"
+                    title="Add blank custom line item"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Custom</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Popular Clinical Services Presets */}
+              <div className="p-2.5 bg-gradient-to-r from-teal-50/70 to-emerald-50/40 border border-teal-200/80 rounded-xl space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-700 font-semibold">
+                  <span className="flex items-center gap-1 text-[#087E80]">
+                    <Stethoscope className="w-3 h-3" /> Quick Add Popular Clinical Services:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsServiceModalOpen(true)}
+                    className="text-[#087E80] hover:underline text-[10px] font-bold"
+                  >
+                    Browse All Services ({'>'})
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleAddServiceItem({
+                      id: Date.now() + 1,
+                      description: 'Dermatology Consultation',
+                      category: 'Consultation',
+                      quantity: 1,
+                      unitPrice: 750,
+                      discount: 0,
+                      total: 750,
+                      specialty: 'Dermatology',
+                    })}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + Derm. Consultation (₹750)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddServiceItem({
+                      id: Date.now() + 2,
+                      description: 'Fractional CO2 Laser Resurfacing',
+                      category: 'Procedure',
+                      quantity: 1,
+                      unitPrice: 3500,
+                      discount: 0,
+                      total: 3500,
+                      specialty: 'Cosmetology',
+                    })}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + CO2 Laser (₹3,500)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddServiceItem({
+                      id: Date.now() + 3,
+                      description: 'PRP Hair Restoration Therapy',
+                      category: 'Procedure',
+                      quantity: 1,
+                      unitPrice: 4200,
+                      discount: 0,
+                      total: 4200,
+                      specialty: 'Trichology',
+                    })}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + PRP Therapy (₹4,200)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAddServiceItem({
+                      id: Date.now() + 4,
+                      description: 'Complete Blood Count (CBC) with ESR',
+                      category: 'Laboratory Tests',
+                      quantity: 1,
+                      unitPrice: 450,
+                      discount: 0,
+                      total: 450,
+                      specialty: 'Pathology',
+                    })}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + CBC + ESR Lab (₹450)
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Common Medicines Presets */}
+              <div className="p-2.5 bg-gradient-to-r from-teal-50/60 to-slate-50 border border-teal-100/80 rounded-xl space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] text-slate-600 font-semibold">
+                  <span className="flex items-center gap-1 text-[#087E80]">
+                    <Pill className="w-3 h-3" /> Quick Add Common Medicines:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsMedicineModalOpen(true)}
+                    className="text-[#087E80] hover:underline text-[10px] font-bold"
+                  >
+                    Browse Pharmacy Stock →
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => quickPrescribeMedicine('Crocin (Paracetamol)', '500mg', '15 tabs', 45)}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + Crocin 500mg (₹45)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => quickPrescribeMedicine('Azithral (Azithromycin)', '500mg', '3 tabs', 180)}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + Azithral 500mg (₹180)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => quickPrescribeMedicine('Cetzine (Cetirizine)', '10mg', '10 tabs', 65)}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + Cetzine 10mg (₹65)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => quickPrescribeMedicine('Pantodac (Pantoprazole)', '40mg', '15 tabs', 140)}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + Pantodac 40mg (₹140)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => quickPrescribeMedicine('Augmentin (Amox-Clav)', '625mg', '10 tabs', 240)}
+                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                  >
+                    + Augmentin 625mg (₹240)
+                  </button>
+                </div>
+              </div>
+
+              {errors.items && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  {errors.items}
+                </div>
+              )}
+
+              <div className="space-y-2.5">
+                {formData.items.map((item, index) => (
+                  <div
+                    key={item.id}
+                    className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-bold text-slate-500">
+                          Line #{index + 1}
+                        </span>
+                        {(item.category === 'Medicines' || item.category === 'Pharmacy') && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#087E80] border border-teal-200">
+                            <Pill className="w-3 h-3" /> Pharmacy Medicine
+                          </span>
+                        )}
+                        {item.specialty && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            {item.specialty}
+                          </span>
+                        )}
+                      </div>
+                      {formData.items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveItem(item.id)}
+                          className="text-slate-400 hover:text-rose-600 transition-colors p-1"
+                          title="Remove item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                      <div className="sm:col-span-5">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Description
+                        </label>
+                        <input
+                          type="text"
+                          value={item.description}
+                          onChange={(e) => handleItemChange(item.id, 'description', e.target.value)}
+                          placeholder="e.g. Consultation, Blood Test"
+                          className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Category
+                        </label>
+                        <select
+                          value={item.category}
+                          onChange={(e) => handleItemChange(item.id, 'category', e.target.value)}
+                          className="w-full text-xs px-2 py-1.5 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                        >
+                          {invoiceCategories.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-1">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Qty
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) => handleItemChange(item.id, 'quantity', e.target.value)}
+                          className="w-full text-xs px-2 py-1.5 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] text-center"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Unit Price (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={item.unitPrice}
+                          onChange={(e) => handleItemChange(item.id, 'unitPrice', e.target.value)}
+                          className="w-full text-xs px-2 py-1.5 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-1 text-right">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Total
+                        </label>
+                        <div className="text-xs font-bold text-slate-900 pt-1.5">
+                          ₹{item.total}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Dedicated % Discount on Medicine Row */}
+                    {(item.category === 'Medicines' || item.category === 'Pharmacy') && (
+                      <div className="pt-2 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-2 text-xs bg-emerald-50/40 p-2 rounded-lg">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-slate-700 font-semibold text-[11px] flex items-center gap-1">
+                            <Tag className="w-3 h-3 text-emerald-600" /> % Discount on Medicine:
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {[0, 5, 10, 15, 20].map((pct) => (
+                              <button
+                                key={pct}
+                                type="button"
+                                onClick={() => handleItemChange(item.id, 'discountPercent', pct)}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all border ${
+                                  (Number(item.discountPercent) === pct || (!item.discountPercent && pct === 0 && !item.discount))
+                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                                }`}
+                              >
+                                {pct === 0 ? '0%' : `${pct}%`}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              placeholder="%"
+                              value={item.discountPercent !== undefined && item.discountPercent !== null ? item.discountPercent : ''}
+                              onChange={(e) => handleItemChange(item.id, 'discountPercent', e.target.value)}
+                              className="w-14 text-[11px] px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center font-bold focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                            />
+                            <span className="text-[10px] text-slate-500 font-bold">% off</span>
+                          </div>
+                        </div>
+
+                        {item.discount > 0 && (
+                          <div className="text-[11px] text-emerald-700 font-bold bg-white px-2 py-0.5 rounded border border-emerald-200 shadow-2xs">
+                            Savings: -₹{item.discount.toLocaleString('en-IN')} ({item.discountPercent}% off)
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Section 4: Totals & Tax */}
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+              <div className="flex justify-between text-xs text-slate-600">
+                <span>Subtotal</span>
+                <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN')}</span>
+              </div>
+
+              {totalItemDiscount > 0 && (
+                <div className="flex justify-between text-xs text-emerald-600">
+                  <span>Discounts</span>
+                  <span>- ₹{totalItemDiscount.toLocaleString('en-IN')}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span className="flex items-center gap-1.5">
+                  Tax / GST (%):
+                  <input
+                    type="number"
+                    min="0"
+                    max="28"
+                    value={formData.taxPercentage}
+                    onChange={(e) => setFormData({ ...formData, taxPercentage: e.target.value })}
+                    className="w-14 text-xs px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center"
+                  />
+                </span>
+                <span className="font-semibold text-slate-800">₹{taxAmount}</span>
+              </div>
+
+              <div className="flex justify-between text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
+                <span>Grand Total</span>
+                <span className="text-[#087E80] text-base">₹{grandTotal.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+
+            {/* Section 5: Notes & Special Instructions */}
+            <div className="p-3.5 bg-slate-50/70 border border-slate-200/80 rounded-xl space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Invoice Notes &amp; Special Instructions (optional)
+              </label>
+              <textarea
+                rows="2"
+                value={formData.notes}
+                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                placeholder="Optional billing remarks, special discounts, patient instructions or insurance notes..."
+                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+              ></textarea>
+            </div>
+          </form>
+
+          {/* Footer Actions */}
+          <div className="p-3.5 sm:p-4 px-4 sm:px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 rounded-lg transition-colors border border-slate-300"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="invoice-form"
+              className="px-5 py-2 text-xs font-semibold text-white bg-[#087E80] hover:bg-[#066567] rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isEdit ? 'Update Invoice' : 'Save Invoice'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Select Service Modal */}
+      <SelectServiceModal
+        isOpen={isServiceModalOpen}
+        onClose={() => setIsServiceModalOpen(false)}
+        onAddService={handleAddServiceItem}
+      />
+
+      {/* Select Medicine Modal */}
+      <SelectMedicineModal
+        isOpen={isMedicineModalOpen}
+        onClose={() => setIsMedicineModalOpen(false)}
+        onAddMedicine={handleAddMedicineItem}
+      />
+
+      {/* Medicine Discount Modal */}
+      <MedicineDiscountModal
+        isOpen={isDiscountModalOpen}
+        onClose={() => setIsDiscountModalOpen(false)}
+        medicineItems={formData.items.filter(
+          (it) => it.category === 'Medicines' || it.category === 'Pharmacy'
+        )}
+        onApplyDiscount={handleApplyMedicineDiscount}
+      />
+    </div>
+  );
+}
