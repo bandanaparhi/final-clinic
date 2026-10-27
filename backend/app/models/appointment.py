@@ -1,0 +1,26 @@
+from sqlalchemy import Column, String, Integer, DateTime
+from datetime import datetime
+from app.db.base import Base
+
+
+class Appointment(Base):
+    __tablename__ = "appointments"
+
+    id = Column(String, primary_key=True, index=True)  # 'APT-501'
+    serial_no = Column(Integer, nullable=False, default=1)
+    token = Column(String, nullable=False, default="#1")
+    patient_id = Column(String, nullable=True, index=True)
+    patient_name = Column(String, nullable=False, index=True)
+    patient_phone = Column(String, nullable=True)
+    doctor_id = Column(String, nullable=False, index=True)
+    doctor_name = Column(String, nullable=False)
+    specialization = Column(String, nullable=True)
+    date = Column(String, nullable=False, index=True)  # 'YYYY-MM-DD'
+    start_time = Column(String, nullable=False)  # '9:00 AM'
+    end_time = Column(String, nullable=False)    # '9:30 AM'
+    start_minutes = Column(Integer, default=540)
+    end_minutes = Column(Integer, default=570)
+    status = Column(String, default="Scheduled", index=True)  # 'Scheduled', 'In Consultation', 'Completed', 'Cancelled'
+    appointment_type = Column(String, default="General Consultation")
+    notes = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
