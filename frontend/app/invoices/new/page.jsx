@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -27,6 +27,8 @@ import {
   Tag,
   ShieldCheck,
   Check,
+  Search,
+  X,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { getPatients, getDoctors, getInvoices, createInvoice } from '@/services/api';
@@ -63,15 +65,30 @@ function NewInvoiceForm() {
     return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
   });
   const [dueDate, setDueDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [invoiceType, setInvoiceType] = useState(() => queryType || 'Consultation');
+  const [invoiceType] = useState('Consultation');
 
-  // Patient & Doctor
+  // Patient & Doctor State
   const [patientId, setPatientId] = useState('');
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
+  const [patientSearch, setPatientSearch] = useState('');
+  const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
+  const patientDropdownRef = useRef(null);
+
   const [doctorId, setDoctorId] = useState('');
   const [doctorName, setDoctorName] = useState('');
   const [doctorSpecialty, setDoctorSpecialty] = useState('');
+
+  // Close patient suggestions on click outside
+  useEffect(() => {
+    const handleClickOutside = (event) => {
+      if (patientDropdownRef.current && !patientDropdownRef.current.contains(event.target)) {
+        setIsPatientDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Line items
   const [items, setItems] = useState([
@@ -94,6 +111,39 @@ function NewInvoiceForm() {
   const [notes, setNotes] = useState('');
 
   const [errors, setErrors] = useState({});
+
+  // Helper to auto-lookup and assign attending doctor from patient's clinical record
+  const syncDoctorFromPatient = (patientObj, doctorList) => {
+    if (!patientObj || !doctorList || doctorList.length === 0) return;
+
+    const patientDoctorName = (patientObj.doctor || '').toLowerCase().trim();
+    let matchedDoc = null;
+
+    if (patientDoctorName) {
+      matchedDoc = doctorList.find(
+        (d) =>
+          d.name.toLowerCase().trim() === patientDoctorName ||
+          d.name.toLowerCase().includes(patientDoctorName) ||
+          patientDoctorName.includes(d.name.toLowerCase().trim())
+      );
+    }
+
+    if (matchedDoc) {
+      setDoctorId(matchedDoc.id);
+      setDoctorName(matchedDoc.name);
+      setDoctorSpecialty(matchedDoc.specialization || 'Dermatology');
+    } else if (patientObj.doctor) {
+      setDoctorName(patientObj.doctor);
+      setDoctorSpecialty(patientObj.type || 'Dermatology');
+    } else {
+      const dermDoc =
+        doctorList.find((d) => (d.specialization || '').toLowerCase().includes('dermatology')) ||
+        doctorList[0];
+      setDoctorId(dermDoc.id);
+      setDoctorName(dermDoc.name);
+      setDoctorSpecialty(dermDoc.specialization || 'Dermatology');
+    }
+  };
 
   // Load live patients, doctors, and compute next sequential invoice number from database
   useEffect(() => {
@@ -130,22 +180,21 @@ function NewInvoiceForm() {
           setPatientId(selectedPt.id);
           setPatientName(selectedPt.name);
           setPatientPhone(selectedPt.phone || selectedPt.mobile || '');
-        }
+          setPatientSearch(selectedPt.name);
 
-        // Preselect doctor if matched or default to first
-        if (docsList.length > 0) {
-          const matchedDoc = queryDoctorId
-            ? docsList.find((d) => d.id === queryDoctorId)
-            : docsList[0];
-          const selectedDoc = matchedDoc || docsList[0];
-          setDoctorId(selectedDoc.id);
-          setDoctorName(selectedDoc.name);
-          setDoctorSpecialty(selectedDoc.specialization || 'General OPD');
+          // Automatically fetch attending doctor and specialization (Dermatology)
+          syncDoctorFromPatient(selectedPt, docsList);
+        } else if (docsList.length > 0) {
+          const defaultDoc =
+            docsList.find((d) => (d.specialization || '').toLowerCase().includes('dermatology')) ||
+            docsList[0];
+          setDoctorId(defaultDoc.id);
+          setDoctorName(defaultDoc.name);
+          setDoctorSpecialty(defaultDoc.specialization || 'Dermatology');
         }
 
         // If queryType was pharmacy, adjust default item
         if (queryType === 'Pharmacy') {
-          setInvoiceType('Pharmacy');
           setItems([
             {
               id: 1,
@@ -173,18 +222,33 @@ function NewInvoiceForm() {
     };
   }, [queryPatientId, queryDoctorId, queryType]);
 
-  // Handle Patient Change
-  const handlePatientSelect = (e) => {
-    const pId = e.target.value;
-    setPatientId(pId);
-    const client = patients.find((p) => p.id === pId);
-    if (client) {
-      setPatientName(client.name);
-      setPatientPhone(client.phone || client.mobile || '');
-    }
+  // Real-time patient search filter
+  const filteredPatients = useMemo(() => {
+    if (!patientSearch.trim()) return patients;
+    const q = patientSearch.toLowerCase();
+    return patients.filter(
+      (p) =>
+        p.name?.toLowerCase().includes(q) ||
+        p.id?.toLowerCase().includes(q) ||
+        p.mobile?.toLowerCase().includes(q) ||
+        p.phone?.toLowerCase().includes(q)
+    );
+  }, [patients, patientSearch]);
+
+  // Handle Patient Selection: Automatically sets patient and fetches doctor
+  const handleSelectPatient = (patient) => {
+    if (!patient) return;
+    setPatientId(patient.id);
+    setPatientName(patient.name);
+    setPatientPhone(patient.mobile || patient.phone || '');
+    setPatientSearch(patient.name);
+    setIsPatientDropdownOpen(false);
+
+    // Automatically fetch Attending / Prescribing Doctor and Specialization (Dermatology)
+    syncDoctorFromPatient(patient, doctors);
   };
 
-  // Handle Doctor Change
+  // Handle Manual Doctor Change
   const handleDoctorSelect = (e) => {
     const dId = e.target.value;
     setDoctorId(dId);
@@ -397,14 +461,6 @@ function NewInvoiceForm() {
     }
   };
 
-  const invoiceTypeOptions = [
-    'Consultation',
-    'Pharmacy',
-    'Dermatology Procedure',
-    'Diagnostic',
-    'Package',
-  ];
-
   const paymentMethodOptions = [
     { label: 'UPI / QR Code', value: 'UPI', icon: QrCode },
     { label: 'Cash', value: 'Cash', icon: Banknote },
@@ -467,14 +523,14 @@ function NewInvoiceForm() {
                 <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
                   <Receipt className="w-4 h-4" />
                 </div>
-                <span>Invoice Metadata &amp; Clinic Classification</span>
+                <span>Invoice Metadata</span>
               </div>
               <span className="text-[11px] font-mono text-slate-400">
                 Auto-assigned sequential serial
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {/* Invoice Number */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -488,24 +544,6 @@ function NewInvoiceForm() {
                   className="w-full text-xs font-mono font-bold px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
                   required
                 />
-              </div>
-
-              {/* Invoice Type */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Invoice Type
-                </label>
-                <select
-                  value={invoiceType}
-                  onChange={(e) => setInvoiceType(e.target.value)}
-                  className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                >
-                  {invoiceTypeOptions.map((type) => (
-                    <option key={type} value={type}>
-                      {type}
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {/* Invoice Date */}
@@ -557,50 +595,116 @@ function NewInvoiceForm() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Patient Selection */}
-              <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70">
+              {/* Patient Selection with Real-time Search */}
+              <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70 relative">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-[#087E80]" />
-                    <span>Select Patient</span>
+                    <span>Search / Select Patient</span>
                     <span className="text-rose-500">*</span>
                   </label>
                   {patientId && (
-                    <span className="text-[11px] font-mono text-teal-700 bg-teal-100/70 px-2 py-0.5 rounded">
+                    <span className="text-[11px] font-mono text-teal-700 bg-teal-100/70 border border-teal-200 px-2 py-0.5 rounded font-semibold">
                       {patientId}
                     </span>
                   )}
                 </div>
 
-                {isLoadingData ? (
-                  <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
-                    <span>Loading registered clinic patients...</span>
+                {/* Search Input with Autocomplete Dropdown */}
+                <div ref={patientDropdownRef} className="relative">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={patientSearch}
+                      onChange={(e) => {
+                        setPatientSearch(e.target.value);
+                        setPatientName(e.target.value);
+                        setIsPatientDropdownOpen(true);
+                      }}
+                      onFocus={() => setIsPatientDropdownOpen(true)}
+                      placeholder="Search patient by name, mobile or UHID..."
+                      className="w-full text-xs pl-8 pr-8 py-2.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
+                      required
+                    />
+                    {patientSearch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPatientSearch('');
+                          setPatientName('');
+                          setPatientPhone('');
+                          setPatientId('');
+                          setIsPatientDropdownOpen(false);
+                        }}
+                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5"
+                        title="Clear patient search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <select
-                    value={patientId}
-                    onChange={handlePatientSelect}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                  >
-                    <option value="">-- Choose Existing Patient or Enter Name Below --</option>
-                    {patients.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} · ({p.id}) {p.mobile ? `· ${p.mobile}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                )}
+
+                  {/* Real-time Search Results Dropdown */}
+                  {isPatientDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-50 max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {isLoadingData ? (
+                        <div className="p-3 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
+                          <span>Loading patients from database...</span>
+                        </div>
+                      ) : filteredPatients.length > 0 ? (
+                        filteredPatients.map((p) => (
+                          <div
+                            key={p.id}
+                            onClick={() => handleSelectPatient(p)}
+                            className="p-2.5 hover:bg-teal-50/70 cursor-pointer transition-colors flex items-center justify-between"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-7 h-7 rounded-full bg-teal-100 text-[#087E80] font-bold text-xs flex items-center justify-center shrink-0">
+                                {p.name.charAt(0)}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                  {p.name}
+                                </div>
+                                <div className="text-[11px] text-slate-400 flex items-center gap-2">
+                                  <span className="font-mono text-teal-700 font-medium">{p.id}</span>
+                                  {p.mobile && <span>• {p.mobile}</span>}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0 pl-2">
+                              {p.doctor && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#087E80] bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
+                                  <Stethoscope className="w-3 h-3" />
+                                  {p.doctor} ({p.type || 'Dermatology'})
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))
+                      ) : (
+                        <div className="p-3 text-center text-xs text-slate-500">
+                          No matching patient in database. Enter name manually below.
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Patient Full Name
+                      Patient Full Name <span className="text-rose-500">*</span>
                     </label>
                     <input
                       type="text"
                       value={patientName}
-                      onChange={(e) => setPatientName(e.target.value)}
+                      onChange={(e) => {
+                        setPatientName(e.target.value);
+                        setPatientSearch(e.target.value);
+                      }}
                       placeholder="e.g. Ramesh Chandra"
                       className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
                       required
@@ -621,7 +725,7 @@ function NewInvoiceForm() {
                 </div>
               </div>
 
-              {/* Doctor Selection */}
+              {/* Doctor Selection (Automatically fetched from Patient) */}
               <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
@@ -629,8 +733,9 @@ function NewInvoiceForm() {
                     <span>Attending / Prescribing Doctor</span>
                   </label>
                   {doctorSpecialty && (
-                    <span className="text-[11px] text-slate-500 bg-slate-200/70 px-2 py-0.5 rounded">
-                      {doctorSpecialty}
+                    <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                      <span>{doctorSpecialty} (Auto-fetched)</span>
                     </span>
                   )}
                 </div>
@@ -646,10 +751,10 @@ function NewInvoiceForm() {
                     onChange={handleDoctorSelect}
                     className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
                   >
-                    <option value="">-- Select Consulting Doctor --</option>
+                    <option value="">-- Choose or Override Doctor --</option>
                     {doctors.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({d.specialization || 'General OPD'})
+                        {d.name} ({d.specialization || 'Dermatology'})
                       </option>
                     ))}
                   </select>
