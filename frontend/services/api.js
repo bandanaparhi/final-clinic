@@ -59,8 +59,15 @@ export function toBackendPayload(apt) {
 
   return {
     patient_name: apt.patientName || apt.patient_name || 'Patient',
-    patient_phone: apt.patientPhone || apt.patient_phone || '+91 98450 00000',
+    patient_phone: apt.patientPhone || apt.patient_phone || '',
     patient_id: apt.patientId || apt.patient_id || null,
+    patient_dob: apt.patientDob || apt.patient_dob || apt.dob || null,
+    patient_blood_group: apt.patientBloodGroup || apt.patient_blood_group || apt.bloodGroup || null,
+    patient_gender: apt.patientGender || apt.patient_gender || apt.gender || null,
+    patient_age: apt.patientAge || apt.patient_age || apt.age ? parseInt(apt.patientAge || apt.patient_age || apt.age, 10) : null,
+    patient_email: apt.patientEmail || apt.patient_email || apt.email || null,
+    patient_address: apt.patientAddress || apt.patient_address || apt.address || null,
+    patient_allergies: apt.patientAllergies || apt.patient_allergies || apt.allergies || null,
     doctor_id: apt.doctorId || apt.doctor_id || undefined,
     doctor_name: apt.doctorName || apt.doctor_name || undefined,
     specialization: apt.specialization || 'General OPD',
@@ -71,7 +78,7 @@ export function toBackendPayload(apt) {
     end_minutes: startMinutes + 30,
     status: apt.status || 'Scheduled',
     appointment_type: apt.appointmentType || apt.appointment_type || 'General Consultation',
-    notes: apt.notes || 'Clinic appointment booked.',
+    notes: apt.notes || '',
   };
 }
 

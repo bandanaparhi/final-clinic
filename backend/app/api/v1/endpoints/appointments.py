@@ -103,13 +103,34 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         )
         if existing_patient:
             patient_id = existing_patient.id
+            if payload.patient_blood_group:
+                existing_patient.blood_group = payload.patient_blood_group
+            if payload.patient_dob:
+                existing_patient.dob = payload.patient_dob
+            if payload.patient_gender:
+                existing_patient.gender = payload.patient_gender
+            if payload.patient_age:
+                existing_patient.age = payload.patient_age
+            if payload.patient_address:
+                existing_patient.address = payload.patient_address
+            if payload.patient_email:
+                existing_patient.email = payload.patient_email
+            if payload.patient_allergies:
+                existing_patient.allergies = payload.patient_allergies
         else:
             pat_count = db.query(Patient).count()
             patient_id = f"UHID-2026-{1001 + pat_count}"
             new_patient = Patient(
                 id=patient_id,
                 name=payload.patient_name,
-                mobile=payload.patient_phone,
+                mobile=payload.patient_phone or "+91 98000 00000",
+                dob=payload.patient_dob,
+                blood_group=payload.patient_blood_group,
+                gender=payload.patient_gender,
+                age=payload.patient_age,
+                email=payload.patient_email,
+                address=payload.patient_address,
+                allergies=payload.patient_allergies,
                 doctor=doc_name,
                 type=spec or "General OPD",
             )
@@ -149,6 +170,9 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
             "doctor_id",
             "doctor_name",
             "specialization",
+            "patient_email",
+            "patient_address",
+            "patient_allergies",
         }
     )
 

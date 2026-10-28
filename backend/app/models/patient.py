@@ -11,6 +11,7 @@ class Patient(Base):
     avatar = Column(String, default="PT")
     avatar_bg = Column(String, default="bg-teal-600")
     age = Column(Integer, nullable=True)
+    dob = Column(String, nullable=True)
     gender = Column(String, nullable=True)  # 'Male', 'Female', 'Other'
     blood_group = Column(String, nullable=True)  # 'B+', 'O+', etc.
     type = Column(String, default="General OPD")  # Department / Specialty

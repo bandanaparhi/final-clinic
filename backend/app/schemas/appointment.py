@@ -8,7 +8,14 @@ class AppointmentBase(BaseModel):
     token: Optional[str] = None
     patient_id: Optional[str] = None
     patient_name: str = Field(..., example="Rahul Aryan")
-    patient_phone: Optional[str] = "+91 98111 22334"
+    patient_phone: Optional[str] = None
+    patient_dob: Optional[str] = None
+    patient_blood_group: Optional[str] = None
+    patient_gender: Optional[str] = None
+    patient_age: Optional[int] = None
+    patient_email: Optional[str] = None
+    patient_address: Optional[str] = None
+    patient_allergies: Optional[str] = None
     doctor_id: str = Field(..., example="DOC-101")
     doctor_name: str = Field(..., example="Dr. Aryan Sharma")
     specialization: Optional[str] = "General OPD"

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import Link from 'next/link';
 import {
   Menu,
   Search,
@@ -226,13 +227,13 @@ export default function Header({
         {actionButton ? (
           actionButton
         ) : (
-          <a
-            href="/appointments"
+          <Link
+            href="/appointments/new"
             className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>New Appointment</span>
-          </a>
+          </Link>
         )}
       </div>
 

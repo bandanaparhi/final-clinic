@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, Suspense, useCallback } from 'react';
-import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { Plus, HelpCircle, X, CheckCircle2, Loader2 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import CalendarToolbar from '@/components/appointments/CalendarToolbar';
@@ -28,6 +29,7 @@ import {
 } from '@/services/api';
 
 function AppointmentsContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const viewParam = searchParams?.get('view');
 
@@ -127,17 +129,13 @@ function AppointmentsContent() {
 
   // Actions
   const handleBookSlot = (doctor, timeSlot) => {
-    setPrefilledDoctor(doctor);
-    setPrefilledDate(selectedDate);
-    setPrefilledTime(timeSlot);
-    setIsNewAppointmentModalOpen(true);
+    router.push(
+      `/appointments/new?doctorId=${encodeURIComponent(doctor.id)}&time=${encodeURIComponent(timeSlot)}&date=${encodeURIComponent(selectedDate)}`
+    );
   };
 
   const handleOpenGeneralNew = () => {
-    setPrefilledDoctor(null);
-    setPrefilledDate(selectedDate);
-    setPrefilledTime('9:00 AM');
-    setIsNewAppointmentModalOpen(true);
+    router.push(`/appointments/new?date=${encodeURIComponent(selectedDate)}`);
   };
 
   // Sequential serial calculation: every newly created gets serial + 1
@@ -213,13 +211,13 @@ function AppointmentsContent() {
   };
 
   const newAppointmentButton = (
-    <button
-      onClick={handleOpenGeneralNew}
+    <Link
+      href="/appointments/new"
       className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
     >
       <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
       <span>New Appointment</span>
-    </button>
+    </Link>
   );
 
   return (
