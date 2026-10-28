@@ -312,6 +312,53 @@ export async function getPatients(search = '') {
   }
 }
 
+export async function createPatient(patientData) {
+  try {
+    const payload = {
+      id: patientData.id || undefined,
+      name: patientData.name || patientData.client,
+      mobile: patientData.mobile || patientData.phone,
+      age: patientData.age ? parseInt(patientData.age, 10) : null,
+      dob: patientData.dob || null,
+      gender: patientData.gender || null,
+      blood_group: patientData.bloodGroup || patientData.blood_group || null,
+      type: patientData.type || 'General OPD',
+      email: patientData.email || null,
+      address: patientData.address || null,
+      doctor: patientData.doctor || null,
+      diagnosis: patientData.diagnosis || null,
+      allergies: patientData.allergies || null,
+      vitals: patientData.vitals || {},
+      notes: patientData.notes || null,
+    };
+    const res = await requestApi('/patients/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return normalizePatient(data);
+  } catch (err) {
+    console.error('Error creating patient:', err);
+    throw err;
+  }
+}
+
+export async function deletePatient(patientId) {
+  try {
+    const res = await requestApi(`/patients/${encodeURIComponent(patientId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error deleting patient:', err);
+    throw err;
+  }
+}
+
+
 export async function createDoctor(doctorData) {
   try {
     const payload = {

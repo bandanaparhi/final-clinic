@@ -5,6 +5,7 @@ from sqlalchemy import or_
 
 from app.db.session import get_db
 from app.models.patient import Patient
+from app.models.appointment import Appointment
 from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
 
 router = APIRouter()
@@ -117,3 +118,34 @@ def update_patient(
     db.commit()
     db.refresh(patient)
     return patient
+
+
+@router.delete("/{patient_id}", status_code=status.HTTP_200_OK)
+def delete_patient(patient_id: str, db: Session = Depends(get_db)):
+    """
+    Delete patient record by UHID from database.
+    Also removes any scheduled/active appointments associated with this patient.
+    """
+    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    if not patient:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Patient with UHID '{patient_id}' not found",
+        )
+
+    patient_name = patient.name
+
+    # Remove any appointments for this patient
+    db.query(Appointment).filter(
+        (Appointment.patient_id == patient_id) | (Appointment.patient_name == patient_name)
+    ).delete(synchronize_session=False)
+
+    db.delete(patient)
+    db.commit()
+
+    return {
+        "success": True,
+        "message": f"Patient '{patient_name}' ({patient_id}) deleted successfully from database",
+        "id": patient_id,
+    }
+

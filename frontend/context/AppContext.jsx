@@ -16,6 +16,8 @@ import {
   getMedicines,
   getDashboardMetrics,
   getPatients,
+  createPatient,
+  deletePatient,
 } from '@/services/api';
 
 const AppContext = createContext(null);
@@ -392,6 +394,26 @@ export function AppProvider({ children }) {
 
     setClients((prev) => [newClient, ...prev]);
 
+    // Persist new patient to PostgreSQL database
+    createPatient({
+      id: newId,
+      name: newClient.name,
+      mobile: newClient.phone,
+      type: newClient.type,
+      doctor: newClient.doctor,
+      age: clientData.age ? parseInt(clientData.age, 10) : null,
+      dob: clientData.dob || null,
+      gender: clientData.gender || null,
+      blood_group: clientData.bloodGroup || null,
+      email: clientData.email || null,
+      address: clientData.address || null,
+      diagnosis: clientData.diagnosis || null,
+      allergies: clientData.allergies || null,
+      notes: clientData.notes || null,
+    })
+      .then(() => refreshDashboardData())
+      .catch((err) => console.error('Failed to persist new patient to database:', err));
+
     setNotifications((prev) => [
       {
         id: Date.now(),
@@ -409,8 +431,19 @@ export function AppProvider({ children }) {
     setClients((prev) => prev.map((c) => (c.id === updatedClient.id ? { ...c, ...updatedClient } : c)));
   };
 
-  const deleteClient = (clientId) => {
+  const deleteClient = async (clientId) => {
+    // Optimistically update frontend state
     setClients((prev) => prev.filter((c) => c.id !== clientId));
+    setJobs((prev) => prev.filter((j) => j.patientId !== clientId && j.id !== clientId));
+
+    try {
+      await deletePatient(clientId);
+      // Synchronize dashboard counts and metric cards with database
+      await refreshDashboardData();
+    } catch (err) {
+      console.error('Failed to delete patient from database:', err);
+      refreshDashboardData();
+    }
   };
 
   const toggleSidebar = () => {
@@ -457,6 +490,7 @@ export function AppProvider({ children }) {
         addClient,
         updateClient,
         deleteClient,
+        deletePatient: deleteClient,
         stockAlerts,
         upcomingActivities,
         searchQuery,
