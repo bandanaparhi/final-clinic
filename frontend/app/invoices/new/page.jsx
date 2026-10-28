@@ -30,6 +30,7 @@ import {
   Search,
   X,
   RotateCcw,
+  Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { getPatients, getDoctors, getInvoices, createInvoice } from '@/services/api';
@@ -580,13 +581,14 @@ function NewInvoiceForm() {
                 </div>
                 <span>Invoice Metadata</span>
               </div>
-              <span className="text-[11px] font-mono text-slate-400">
-                Auto-assigned (e.g. INV-2026-1026)
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-200">
+                <Lock className="w-3 h-3 text-slate-400" />
+                <span>Default Set • System Generated</span>
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Invoice Number */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {/* Invoice Number (By default set, cannot be changed) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="text-xs font-semibold text-slate-700">
@@ -601,56 +603,73 @@ function NewInvoiceForm() {
                   <input
                     type="text"
                     value={invoiceNumber}
-                    onChange={(e) => {
-                      setInvoiceNumber(e.target.value);
-                      setIsManualInvoiceNumber(true);
-                    }}
+                    readOnly
                     placeholder="e.g. INV-2026-1026"
-                    className="w-full text-xs font-mono font-bold px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
+                    className="w-full text-xs font-mono font-bold px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-100/70 text-slate-800 cursor-not-allowed select-none focus:outline-none"
                     required
                   />
-                  {isManualInvoiceNumber && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsManualInvoiceNumber(false);
-                        setInvoiceNumber(generateDateInvoiceNo(date, existingInvoices));
-                      }}
-                      title="Reset to auto-assigned format"
-                      className="absolute right-2 top-2 text-[10px] font-medium text-[#087E80] hover:bg-teal-50 flex items-center gap-1 bg-white px-2 py-1 rounded border border-teal-200 shadow-sm transition-all"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Reset
-                    </button>
-                  )}
+                  <div className="absolute right-3 top-3 text-slate-400 pointer-events-none">
+                    <Lock className="w-3.5 h-3.5" />
+                  </div>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Format: <span className="font-mono text-slate-600">INV-YYYY-MMDD</span> (e.g. <span className="font-mono font-medium text-slate-700">INV-2026-1026</span>)
+                  Format: <span className="font-mono text-slate-600">INV-YYYY-MMDD</span> (Default set)
                 </p>
               </div>
 
-              {/* Invoice Date */}
+              {/* Invoice Date (By default set, cannot be changed) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Invoice Date
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Invoice Date
+                  </label>
+                  <span className="text-[10px] font-medium text-slate-400 flex items-center gap-1">
+                    <Lock className="w-2.5 h-2.5" />
+                    Default set
+                  </span>
+                </div>
                 <div className="relative">
                   <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   <input
                     type="date"
                     value={date}
-                    onChange={(e) => {
-                      const newDate = e.target.value;
-                      setDate(newDate);
-                      if (!isManualInvoiceNumber) {
-                        setInvoiceNumber(generateDateInvoiceNo(newDate, existingInvoices));
-                      }
-                    }}
-                    className="w-full text-xs pl-8 pr-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
+                    readOnly
+                    className="w-full text-xs pl-8 pr-8 py-2.5 rounded-lg border border-slate-200 bg-slate-100/70 text-slate-800 font-medium cursor-not-allowed select-none focus:outline-none"
                   />
+                  <div className="absolute right-3 top-3 text-slate-400 pointer-events-none">
+                    <Lock className="w-3.5 h-3.5" />
+                  </div>
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Changing date automatically syncs the invoice number
+                  Current clinic billing date
+                </p>
+              </div>
+
+              {/* Invoice Time (By default set, cannot be changed) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Invoice Time
+                  </label>
+                  <span className="text-[10px] font-medium text-slate-400 flex items-center gap-1">
+                    <Lock className="w-2.5 h-2.5" />
+                    Default set
+                  </span>
+                </div>
+                <div className="relative">
+                  <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={time}
+                    readOnly
+                    className="w-full text-xs pl-8 pr-8 py-2.5 rounded-lg border border-slate-200 bg-slate-100/70 text-slate-800 font-mono font-medium cursor-not-allowed select-none focus:outline-none"
+                  />
+                  <div className="absolute right-3 top-3 text-slate-400 pointer-events-none">
+                    <Lock className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Bill generation timestamp
                 </p>
               </div>
             </div>
