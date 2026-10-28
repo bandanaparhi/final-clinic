@@ -89,8 +89,6 @@ function NewInvoiceForm() {
 
   // Tax & Totals
   const [taxPercentage, setTaxPercentage] = useState(0);
-  const [paymentStatus, setPaymentStatus] = useState('Paid');
-  const [amountPaid, setAmountPaid] = useState(500);
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [transactionReference, setTransactionReference] = useState('');
   const [notes, setNotes] = useState('');
@@ -160,7 +158,6 @@ function NewInvoiceForm() {
               total: 250,
             },
           ]);
-          setAmountPaid(250);
         }
       })
       .catch((err) => {
@@ -314,19 +311,6 @@ function NewInvoiceForm() {
     return Math.max(0, subtotal - totalDiscount + taxAmount);
   }, [subtotal, totalDiscount, taxAmount]);
 
-  // Keep amountPaid in sync when status is Paid
-  useEffect(() => {
-    if (paymentStatus === 'Paid') {
-      setAmountPaid(grandTotal);
-    } else if (paymentStatus === 'Pending') {
-      setAmountPaid(0);
-    }
-  }, [grandTotal, paymentStatus]);
-
-  const balanceDue = useMemo(() => {
-    return Math.max(0, grandTotal - (Number(amountPaid) || 0));
-  }, [grandTotal, amountPaid]);
-
   // Validation
   const validate = () => {
     const newErrors = {};
@@ -390,9 +374,9 @@ function NewInvoiceForm() {
       taxPercentage: Number(taxPercentage) || 0,
       tax: taxAmount,
       total: grandTotal,
-      amountPaid: Number(amountPaid) || 0,
-      balanceDue: balanceDue,
-      status: paymentStatus,
+      amountPaid: grandTotal,
+      balanceDue: 0,
+      status: 'Paid',
       paymentMethod: paymentMethod,
       transactionReference: transactionReference.trim() || undefined,
       notes: notes.trim() || undefined,
@@ -424,9 +408,6 @@ function NewInvoiceForm() {
   const paymentMethodOptions = [
     { label: 'UPI / QR Code', value: 'UPI', icon: QrCode },
     { label: 'Cash', value: 'Cash', icon: Banknote },
-    { label: 'Debit / Credit Card', value: 'Card', icon: CreditCard },
-    { label: 'Net Banking', value: 'Net Banking', icon: Building },
-    { label: 'Insurance / TPA', value: 'Insurance', icon: ShieldCheck },
   ];
 
   return (
@@ -918,85 +899,58 @@ function NewInvoiceForm() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left side: Notes & Payment Method Details */}
             <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200/80 p-5 sm:p-6 shadow-card space-y-4">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
-                <CreditCard className="w-4 h-4 text-[#087E80]" />
-                <span>Payment Settlement &amp; Transaction Details</span>
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                  <CreditCard className="w-4 h-4 text-[#087E80]" />
+                  <span>Payment Method &amp; Settlement</span>
+                </div>
+                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  Full Settlement · No Due
+                </span>
               </div>
 
-              {/* Payment Status Toggle */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-2">
-                  Payment Status
+              {/* Payment Mode (UPI or Cash only) */}
+              <div className="space-y-3 pt-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Select Payment Method <span className="text-rose-500">*</span>
                 </label>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {['Paid', 'Partially Paid', 'Pending'].map((st) => {
-                    const isSelected = paymentStatus === st;
+                <div className="grid grid-cols-2 gap-3">
+                  {paymentMethodOptions.map((opt) => {
+                    const IconComp = opt.icon;
+                    const isSelected = paymentMethod === opt.value;
                     return (
                       <button
-                        key={st}
+                        key={opt.value}
                         type="button"
-                        onClick={() => setPaymentStatus(st)}
-                        className={`py-2 px-3 text-xs font-semibold rounded-lg border transition-all flex items-center justify-center gap-1.5 ${
+                        onClick={() => setPaymentMethod(opt.value)}
+                        className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
                           isSelected
-                            ? st === 'Paid'
-                              ? 'bg-emerald-50 border-emerald-300 text-emerald-800 shadow-2xs'
-                              : st === 'Partially Paid'
-                              ? 'bg-blue-50 border-blue-300 text-blue-800 shadow-2xs'
-                              : 'bg-amber-50 border-amber-300 text-amber-800 shadow-2xs'
-                            : 'bg-slate-50/70 border-slate-200 text-slate-600 hover:bg-slate-100'
+                            ? 'border-[#087E80] bg-teal-50 text-[#087E80] ring-1 ring-[#087E80] shadow-2xs'
+                            : 'border-slate-200 hover:bg-slate-50 text-slate-700 bg-white'
                         }`}
                       >
-                        {isSelected && <Check className="w-3.5 h-3.5" />}
-                        <span>{st}</span>
+                        <IconComp className="w-4 h-4 shrink-0" />
+                        <span>{opt.label}</span>
                       </button>
                     );
                   })}
                 </div>
-              </div>
 
-              {/* Payment Mode */}
-              {paymentStatus !== 'Pending' && (
-                <div className="space-y-3 pt-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Payment Method
+                {/* Transaction Reference / UTR */}
+                <div className="pt-1">
+                  <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                    Transaction Reference / UPI UTR / Cash Remark (Optional)
                   </label>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                    {paymentMethodOptions.map((opt) => {
-                      const IconComp = opt.icon;
-                      const isSelected = paymentMethod === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => setPaymentMethod(opt.value)}
-                          className={`p-2.5 rounded-lg border text-xs font-medium flex items-center gap-2 transition-all ${
-                            isSelected
-                              ? 'border-[#087E80] bg-teal-50/80 text-[#087E80] font-semibold shadow-2xs'
-                              : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-                          }`}
-                        >
-                          <IconComp className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{opt.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Transaction Reference / UTR */}
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Transaction Reference / UPI UTR / Card Auth Code (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={transactionReference}
-                      onChange={(e) => setTransactionReference(e.target.value)}
-                      placeholder="e.g. UPI-1234567890 / POS-AUTH-987"
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80]"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    value={transactionReference}
+                    onChange={(e) => setTransactionReference(e.target.value)}
+                    placeholder={paymentMethod === 'UPI' ? 'e.g. UPI Reference / UTR Number' : 'e.g. Cash collected at clinic counter'}
+                    className="w-full text-xs px-3 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80]"
+                  />
                 </div>
-              )}
+              </div>
 
               {/* Notes */}
               <div className="pt-2">
@@ -1070,42 +1024,18 @@ function NewInvoiceForm() {
                   </div>
                 </div>
 
-                {/* Grand Total */}
-                <div className="flex items-baseline justify-between pt-1">
-                  <span className="text-sm font-bold text-slate-900">
-                    Net Grand Total:
-                  </span>
-                  <span className="text-xl font-extrabold text-[#087E80] font-mono">
-                    ₹{grandTotal.toLocaleString('en-IN')}
-                  </span>
-                </div>
-
-                {/* Amount Paid & Balance Due */}
-                <div className="pt-3 border-t border-slate-200/60 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="font-medium text-slate-700">Amount Paid:</label>
-                    <div className="w-32">
-                      <input
-                        type="number"
-                        min="0"
-                        max={grandTotal}
-                        value={amountPaid}
-                        onChange={(e) => setAmountPaid(Number(e.target.value) || 0)}
-                        className="w-full text-right text-xs font-mono font-bold px-2 py-1.5 rounded border border-slate-200 bg-white focus:outline-none focus:border-[#087E80]"
-                      />
+                {/* Total Amount (No Due) */}
+                <div className="pt-3 border-t border-slate-200/60">
+                  <div className="flex items-baseline justify-between">
+                    <div>
+                      <span className="text-sm font-bold text-slate-900 block">Total Amount:</span>
+                      <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1 mt-0.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        No Due (Settled in full)
+                      </span>
                     </div>
-                  </div>
-
-                  <div className="flex items-center justify-between font-semibold pt-1">
-                    <span className={balanceDue > 0 ? 'text-amber-700' : 'text-slate-600'}>
-                      Balance Due:
-                    </span>
-                    <span
-                      className={`font-mono text-sm font-bold ${
-                        balanceDue > 0 ? 'text-amber-700' : 'text-emerald-700'
-                      }`}
-                    >
-                      ₹{balanceDue.toLocaleString('en-IN')}
+                    <span className="text-2xl font-extrabold text-[#087E80] font-mono">
+                      ₹{grandTotal.toLocaleString('en-IN')}
                     </span>
                   </div>
                 </div>
