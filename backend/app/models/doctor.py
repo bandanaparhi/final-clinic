@@ -18,4 +18,5 @@ class Doctor(Base):
     working_days = Column(JSON, default=list)  # ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     slot1 = Column(JSON, default=dict)  # {'name': 'Morning OPD', 'startTime': '09:00 AM', ...}
     slot2 = Column(JSON, default=dict)  # {'name': 'Evening OPD', 'startTime': '04:00 PM', ...}
+    consultation_fee = Column(String, default="₹700")
 

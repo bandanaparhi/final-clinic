@@ -16,6 +16,8 @@ class DoctorBase(BaseModel):
     slot1: Optional[Dict[str, Any]] = None
     slot2: Optional[Dict[str, Any]] = None
     day_slots: Optional[Dict[str, Any]] = None
+    consultation_fee: Optional[str] = "₹700"
+    consultationFee: Optional[str] = None
 
 
 class DoctorCreate(DoctorBase):
@@ -34,6 +36,8 @@ class DoctorUpdate(BaseModel):
     slot1: Optional[Dict[str, Any]] = None
     slot2: Optional[Dict[str, Any]] = None
     day_slots: Optional[Dict[str, Any]] = None
+    consultation_fee: Optional[str] = None
+    consultationFee: Optional[str] = None
 
 
 class DoctorResponse(DoctorBase):
@@ -41,7 +45,7 @@ class DoctorResponse(DoctorBase):
 
     @model_validator(mode="before")
     @classmethod
-    def populate_day_slots(cls, data: Any) -> Any:
+    def populate_doctor_fields(cls, data: Any) -> Any:
         slot1 = getattr(data, "slot1", None)
         if slot1 is None and isinstance(data, dict):
             slot1 = data.get("slot1")
@@ -50,6 +54,15 @@ class DoctorResponse(DoctorBase):
                 data.__dict__["day_slots"] = slot1["day_slots"]
             elif isinstance(data, dict):
                 data["day_slots"] = slot1["day_slots"]
+
+        fee = getattr(data, "consultation_fee", None)
+        if fee is None and isinstance(data, dict):
+            fee = data.get("consultation_fee") or data.get("consultationFee")
+        if fee:
+            if hasattr(data, "__dict__"):
+                data.__dict__["consultationFee"] = fee
+            elif isinstance(data, dict):
+                data["consultationFee"] = fee
         return data
 
     class Config:

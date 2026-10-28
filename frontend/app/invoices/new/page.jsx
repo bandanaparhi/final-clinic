@@ -145,6 +145,26 @@ function NewInvoiceForm() {
 
   const [errors, setErrors] = useState({});
 
+  // Helper to dynamically set consultation fee based on doctor's consultation fee
+  const updateFeeForDoctor = (doc) => {
+    if (!doc) return;
+    const feeStr = String(doc.consultationFee || doc.consultation_fee || '700');
+    const feeNum = parseInt(feeStr.replace(/[^\d]/g, ''), 10) || 700;
+    setItems((prevItems) => {
+      if (prevItems.length === 1 && prevItems[0].category === 'Consultation') {
+        return [
+          {
+            ...prevItems[0],
+            description: `${doc.specialization || 'Clinical'} Consultation`,
+            unitPrice: feeNum,
+            total: feeNum * (prevItems[0].quantity || 1),
+          },
+        ];
+      }
+      return prevItems;
+    });
+  };
+
   // Helper to auto-lookup and assign attending doctor from patient's clinical record
   const syncDoctorFromPatient = (patientObj, doctorList) => {
     if (!patientObj || !doctorList || doctorList.length === 0) return;
@@ -165,9 +185,12 @@ function NewInvoiceForm() {
       setDoctorId(matchedDoc.id);
       setDoctorName(matchedDoc.name);
       setDoctorSpecialty(matchedDoc.specialization || 'Dermatology');
+      updateFeeForDoctor(matchedDoc);
     } else if (patientObj.doctor) {
       setDoctorName(patientObj.doctor);
       setDoctorSpecialty(patientObj.type || 'Dermatology');
+      const foundByName = doctorList.find((d) => d.name.toLowerCase().includes(patientObj.doctor.toLowerCase()));
+      if (foundByName) updateFeeForDoctor(foundByName);
     } else {
       const dermDoc =
         doctorList.find((d) => (d.specialization || '').toLowerCase().includes('dermatology')) ||
@@ -175,6 +198,7 @@ function NewInvoiceForm() {
       setDoctorId(dermDoc.id);
       setDoctorName(dermDoc.name);
       setDoctorSpecialty(dermDoc.specialization || 'Dermatology');
+      updateFeeForDoctor(dermDoc);
     }
   };
 
@@ -282,6 +306,7 @@ function NewInvoiceForm() {
     if (doc) {
       setDoctorName(doc.name);
       setDoctorSpecialty(doc.specialization || 'General OPD');
+      updateFeeForDoctor(doc);
     }
   };
 
@@ -805,7 +830,7 @@ function NewInvoiceForm() {
                     <option value="">-- Choose or Override Doctor --</option>
                     {doctors.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name} ({d.specialization || 'Dermatology'})
+                        {d.name} ({d.specialization || 'General OPD'}) • Fee: {d.consultationFee || d.consultation_fee || '₹700'}
                       </option>
                     ))}
                   </select>

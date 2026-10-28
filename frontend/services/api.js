@@ -257,6 +257,8 @@ export function normalizeDoctor(doc) {
     slot2: doc.slot2 || { name: 'Evening OPD', startTime: '04:00 PM', endTime: '08:00 PM', maxCapacity: 10 },
     daySlots: daySlots,
     day_slots: daySlots,
+    consultationFee: doc.consultationFee || doc.consultation_fee || '₹700',
+    consultation_fee: doc.consultationFee || doc.consultation_fee || '₹700',
   };
 }
 
