@@ -251,7 +251,7 @@ export default function InvoiceDetailsDrawer({
                   <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
                     Consulting Practitioner
                   </span>
-                  <div className="font-bold text-slate-900">{invoice.doctorName || 'Dr. Rohan Deshpande'}</div>
+                  <div className="font-bold text-slate-900">{invoice.doctorName || '—'}</div>
                   <div className="text-slate-500 text-[11px]">{invoice.doctorSpecialty || 'Clinical Specialist'}</div>
                   <div className="text-slate-400 text-[11px] mt-0.5">Type: {invoice.invoiceType}</div>
                 </div>

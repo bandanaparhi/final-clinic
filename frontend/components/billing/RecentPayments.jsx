@@ -5,7 +5,7 @@ import { ArrowUpRight, Eye, X, CheckCircle2 } from 'lucide-react';
 import { initialPayments } from '@/data/mockPayments';
 
 export default function RecentPayments({
-  payments = initialPayments,
+  payments = [],
   onSelectPayment,
 }) {
   const [showAllModal, setShowAllModal] = useState(false);
@@ -17,55 +17,63 @@ export default function RecentPayments({
           <h3 className="text-xs font-bold text-slate-900 tracking-tight">
             Recent Payments
           </h3>
-          <button
-            onClick={() => setShowAllModal(true)}
-            className="text-[11px] font-semibold text-[#087E80] hover:underline"
-          >
-            View All
-          </button>
-        </div>
-
-        <div className="divide-y divide-slate-100">
-          {payments.slice(0, 5).map((pay) => (
-            <div
-              key={pay.id}
-              onClick={() => onSelectPayment && onSelectPayment(pay)}
-              className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between hover:bg-slate-50/60 rounded-md transition-colors cursor-pointer px-1"
+          {payments.length > 0 && (
+            <button
+              onClick={() => setShowAllModal(true)}
+              className="text-[11px] font-semibold text-[#087E80] hover:underline"
             >
-              <div className="flex items-center gap-2.5">
-                {pay.patientAvatar ? (
-                  <img
-                    src={pay.patientAvatar}
-                    alt={pay.patientName}
-                    className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-full bg-teal-50 text-[#087E80] font-bold text-[11px] flex items-center justify-center shrink-0">
-                    {pay.patientName.charAt(0)}
-                  </div>
-                )}
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 leading-tight">
-                    {pay.patientName}
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                    {pay.invoiceNumber}
-                  </div>
-                </div>
-              </div>
-
-              <div className="text-right">
-                <div className="text-xs font-bold text-slate-900">
-                  ₹{pay.amount.toLocaleString('en-IN')}
-                </div>
-                <div className="text-[10px] text-emerald-600 font-medium flex items-center justify-end gap-0.5 mt-0.5">
-                  <ArrowUpRight className="w-2.5 h-2.5 stroke-[2.5]" />
-                  <span>{pay.timeAgo || 'Just now'}</span>
-                </div>
-              </div>
-            </div>
-          ))}
+              View All
+            </button>
+          )}
         </div>
+
+        {payments.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-400">
+            No payments recorded yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {payments.slice(0, 5).map((pay) => (
+              <div
+                key={pay.id}
+                onClick={() => onSelectPayment && onSelectPayment(pay)}
+                className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between hover:bg-slate-50/60 rounded-md transition-colors cursor-pointer px-1"
+              >
+                <div className="flex items-center gap-2.5">
+                  {pay.patientAvatar ? (
+                    <img
+                      src={pay.patientAvatar}
+                      alt={pay.patientName}
+                      className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
+                    />
+                  ) : (
+                    <div className="w-7 h-7 rounded-full bg-teal-50 text-[#087E80] font-bold text-[11px] flex items-center justify-center shrink-0">
+                      {pay.patientName.charAt(0)}
+                    </div>
+                  )}
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900 leading-tight">
+                      {pay.patientName}
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                      {pay.invoiceNumber}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right">
+                  <div className="text-xs font-bold text-slate-900">
+                    ₹{pay.amount.toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[10px] text-emerald-600 font-medium flex items-center justify-end gap-0.5 mt-0.5">
+                    <ArrowUpRight className="w-2.5 h-2.5 stroke-[2.5]" />
+                    <span>{pay.timeAgo || 'Just now'}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* View All Payments Modal */}

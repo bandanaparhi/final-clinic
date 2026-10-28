@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   Search,
@@ -14,14 +14,13 @@ import {
   Percent,
   Tag,
 } from 'lucide-react';
-import { initialMedicines } from '@/data/mockMedicines';
+import { getMedicines } from '@/services/api';
 
-// Realistic INR prices mapped for Indian clinic outpatient pharmacy
 const getMedicinePriceINR = (med) => {
   if (med.priceINR) return med.priceINR;
-  // Convert or scale realistic pharmacy prices in ₹
-  const base = Math.round(med.sellingPrice * 22);
-  return Math.max(35, base);
+  if (med.unitPrice) return med.unitPrice;
+  if (med.sellingPrice) return med.sellingPrice;
+  return 50;
 };
 
 export default function SelectMedicineModal({
@@ -29,6 +28,7 @@ export default function SelectMedicineModal({
   onClose,
   onAddMedicine,
 }) {
+  const [medicines, setMedicines] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedMed, setSelectedMed] = useState(null);
@@ -36,15 +36,30 @@ export default function SelectMedicineModal({
   const [discountPercent, setDiscountPercent] = useState(0);
   const [customDosage, setCustomDosage] = useState('1 tab after meals');
 
+  // Load medicines dynamically from PostgreSQL database
+  useEffect(() => {
+    if (isOpen) {
+      getMedicines()
+        .then((data) => {
+          if (Array.isArray(data)) {
+            setMedicines(data);
+          }
+        })
+        .catch((err) => {
+          console.error('Error loading medicines into billing modal:', err);
+        });
+    }
+  }, [isOpen]);
+
   // Categories
   const categories = useMemo(() => {
-    const cats = initialMedicines.map((m) => m.category);
+    const cats = medicines.map((m) => m.category).filter(Boolean);
     return ['ALL', ...Array.from(new Set(cats))];
-  }, []);
+  }, [medicines]);
 
   // Filtered medicines
   const filteredMedicines = useMemo(() => {
-    return initialMedicines.filter((m) => {
+    return medicines.filter((m) => {
       if (selectedCategory !== 'ALL' && m.category !== selectedCategory) {
         return false;
       }
@@ -58,7 +73,7 @@ export default function SelectMedicineModal({
       }
       return true;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [medicines, searchQuery, selectedCategory]);
 
   if (!isOpen) return null;
 

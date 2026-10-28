@@ -6,7 +6,7 @@ class Doctor(Base):
     __tablename__ = "doctors"
 
     id = Column(String, primary_key=True, index=True)  # e.g., 'DOC-101'
-    name = Column(String, nullable=False, index=True)  # e.g., 'Dr. Rohan Deshpande'
+    name = Column(String, nullable=False, index=True)  # e.g., 'Dr. Full Name'
     specialization = Column(String, nullable=False, index=True)  # 'Dermatology'
     avatar = Column(String, default="DR")
     avatar_bg = Column(String, default="bg-teal-600")
@@ -18,3 +18,4 @@ class Doctor(Base):
     working_days = Column(JSON, default=list)  # ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     slot1 = Column(JSON, default=dict)  # {'name': 'Morning OPD', 'startTime': '09:00 AM', ...}
     slot2 = Column(JSON, default=dict)  # {'name': 'Evening OPD', 'startTime': '04:00 PM', ...}
+

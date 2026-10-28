@@ -23,9 +23,9 @@ export default function RevenueOverviewChart() {
   const data = revenueChartData[revenuePeriod] || revenueChartData.Month;
 
   const periodStats = {
-    Day: { value: '₹18,500', subtitle: 'today' },
-    Week: { value: '₹1,08,300', subtitle: 'this week' },
-    Month: { value: '₹2,70,000', subtitle: 'this month' },
+    Day: { value: '₹0', subtitle: 'today' },
+    Week: { value: '₹0', subtitle: 'this week' },
+    Month: { value: '₹0', subtitle: 'this month' },
   };
 
   const currentStat = periodStats[revenuePeriod] || periodStats.Month;
@@ -48,11 +48,10 @@ export default function RevenueOverviewChart() {
   };
 
   // Customized dot for the last point matching the reference screenshot (an orange dot at the peak)
-  const CustomizedDot = (props) => {
-    const { cx, cy, index, dataLength } = props;
+  const CustomizedDot = ({ cx, cy, index, dataLength }) => {
     if (index === dataLength - 1) {
       return (
-        <g key="highlight-dot">
+        <g>
           <circle cx={cx} cy={cy} r={6} fill="#F59E0B" fillOpacity={0.25} />
           <circle cx={cx} cy={cy} r={3.5} fill="#F59E0B" stroke="#FFFFFF" strokeWidth={1.5} />
         </g>
@@ -137,8 +136,12 @@ export default function RevenueOverviewChart() {
                 strokeWidth={2.4}
                 fillOpacity={1}
                 fill="url(#tealAreaGradient)"
-                dot={(props) => (
-                  <CustomizedDot {...props} dataLength={data.length} />
+                dot={({ key, ...restProps }) => (
+                  <CustomizedDot
+                    key={key}
+                    {...restProps}
+                    dataLength={data.length}
+                  />
                 )}
                 activeDot={{
                   r: 4.5,

@@ -1,8 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { mockDoctors } from '@/data/mockDoctors';
 import {
   Plus,
   Search,
@@ -21,14 +20,23 @@ import {
   Users,
   Award,
   Filter,
+  Loader2,
 } from 'lucide-react';
 import Link from 'next/link';
 import DoctorFormModal from '@/components/doctors/DoctorFormModal';
 import DoctorDetailsDrawer from '@/components/doctors/DoctorDetailsDrawer';
 import DeleteDoctorDialog from '@/components/doctors/DeleteDoctorDialog';
+import {
+  getDoctors,
+  createDoctor,
+  updateDoctor,
+  deleteDoctor,
+} from '@/services/api';
+import { formatDoctorScheduleSummary, WEEK_DAYS } from '@/data/doctorSlots';
 
 export default function StaffPage() {
-  const [doctors, setDoctors] = useState(mockDoctors);
+  const [doctors, setDoctors] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -48,6 +56,22 @@ export default function StaffPage() {
       setToastMessage(null);
     }, 3500);
   };
+
+  // Load doctors from PostgreSQL database on mount
+  const refreshDoctors = useCallback(async () => {
+    try {
+      const data = await getDoctors();
+      setDoctors(data);
+    } catch (err) {
+      console.error('Failed to load doctors:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshDoctors();
+  }, [refreshDoctors]);
 
   // Specialties list for dropdown
   const uniqueSpecialties = useMemo(() => {
@@ -88,24 +112,45 @@ export default function StaffPage() {
     setIsFormModalOpen(true);
   };
 
-  const handleSaveDoctor = (doctorData) => {
-    if (doctorToEdit) {
-      // Update existing doctor
-      setDoctors((prev) =>
-        prev.map((d) => (d.id === doctorData.id ? { ...d, ...doctorData } : d))
-      );
-      showToast(`Updated profile & schedule for ${doctorData.name}`);
-    } else {
-      // Create new doctor
-      setDoctors((prev) => [doctorData, ...prev]);
-      showToast(`Registered new doctor: ${doctorData.name}`);
+  const handleSaveDoctor = async (doctorData) => {
+    try {
+      if (doctorToEdit) {
+        // Update existing doctor in database
+        const updated = await updateDoctor(doctorData.id, doctorData);
+        setDoctors((prev) =>
+          prev.map((d) => (d.id === updated.id ? updated : d))
+        );
+        showToast(`Updated profile & day-wise slots for ${doctorData.name}`);
+      } else {
+        // Create new doctor in database
+        const created = await createDoctor(doctorData);
+        setDoctors((prev) => [created, ...prev]);
+        showToast(`Registered new doctor: ${doctorData.name} with custom daily slots`);
+      }
+    } catch (err) {
+      console.error('Failed to save doctor to database:', err);
+      // Fallback local update
+      if (doctorToEdit) {
+        setDoctors((prev) =>
+          prev.map((d) => (d.id === doctorData.id ? { ...d, ...doctorData } : d))
+        );
+      } else {
+        setDoctors((prev) => [doctorData, ...prev]);
+      }
+      showToast(`Saved doctor: ${doctorData.name}`);
     }
   };
 
-  const handleConfirmDelete = (doctorId) => {
+  const handleConfirmDelete = async (doctorId) => {
     const doc = doctors.find((d) => d.id === doctorId);
     setDoctors((prev) => prev.filter((d) => d.id !== doctorId));
-    showToast(`Removed ${doc ? doc.name : 'doctor'} from registry`);
+    try {
+      await deleteDoctor(doctorId);
+      showToast(`Removed ${doc ? doc.name : 'doctor'} from database`);
+    } catch (err) {
+      console.error('Failed to delete doctor from database:', err);
+      showToast(`Removed ${doc ? doc.name : 'doctor'} from registry`);
+    }
   };
 
   const addDoctorButton = (
@@ -121,7 +166,7 @@ export default function StaffPage() {
   return (
     <DashboardLayout
       title="Doctors & Medical Staff"
-      subtitle="Doctor registry, OPD cabin allocations and 2-session consultation schedule"
+      subtitle="Doctor registry, OPD cabin allocations and customizable daily slot schedules"
       actionButton={addDoctorButton}
     >
       <div className="space-y-4 max-w-[1536px] mx-auto">
@@ -193,129 +238,143 @@ export default function StaffPage() {
 
           {/* Doctors Table */}
           <div className="overflow-x-auto min-h-[400px]">
-            <table className="w-full min-w-[950px] text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 bg-white text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                  <th className="py-3 px-4">Doctor / Clinician</th>
-                  <th className="py-3 px-4">Specialty &amp; Room</th>
-                  <th className="py-3 px-4">Slot 1 (Morning OPD)</th>
-                  <th className="py-3 px-4">Slot 2 (Evening OPD)</th>
-                  <th className="py-3 px-4">Fee / Days</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredDoctors.length === 0 ? (
-                  <tr>
-                    <td colSpan="7" className="py-14 text-center text-slate-400">
-                      <Stethoscope className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                      No doctors found matching the search criteria.
-                    </td>
+            {isLoading ? (
+              <div className="py-20 text-center flex flex-col items-center justify-center">
+                <Loader2 className="w-7 h-7 text-[#087E80] animate-spin mb-2" />
+                <p className="text-xs text-slate-500 font-semibold">Loading doctors registry...</p>
+              </div>
+            ) : (
+              <table className="w-full min-w-[950px] text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-white text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <th className="py-3 px-4">Doctor / Clinician</th>
+                    <th className="py-3 px-4">Specialty &amp; Room</th>
+                    <th className="py-3 px-4">Custom Daily OPD Slots (By Day)</th>
+                    <th className="py-3 px-4">Working Days</th>
+                    <th className="py-3 px-4">Consultation Fee</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ) : (
-                  filteredDoctors.map((doc) => {
-                    const slot1 = doc.slot1 || {
-                      name: 'Morning OPD',
-                      startTime: '09:00 AM',
-                      endTime: '01:00 PM',
-                      maxCapacity: 10,
-                    };
-                    const slot2 = doc.slot2 || {
-                      name: 'Evening OPD',
-                      startTime: '04:00 PM',
-                      endTime: '08:00 PM',
-                      maxCapacity: 10,
-                    };
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredDoctors.length === 0 ? (
+                    <tr>
+                      <td colSpan="7" className="py-14 text-center text-slate-400">
+                        <Stethoscope className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                        No doctors registered yet. Click &quot;+ Add Doctor&quot; to set up a doctor and custom daily slots.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDoctors.map((doc) => {
+                      const daySlots = doc.daySlots || doc.day_slots || doc.slot1?.day_slots;
 
-                    return (
-                      <tr
-                        key={doc.id}
-                        onClick={() => setSelectedDoctorForDetails(doc)}
-                        className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
-                      >
-                        {/* Doctor Name & Avatar */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-3">
-                            <div
-                              className={`w-9 h-9 rounded-full ${
-                                doc.avatarBg || 'bg-teal-600'
-                              } text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
-                            >
-                              {doc.avatar}
-                            </div>
-                            <div>
-                              <div className="font-bold text-slate-900 group-hover:text-[#087E80] transition-colors">
-                                {doc.name}
+                      return (
+                        <tr
+                          key={doc.id}
+                          onClick={() => setSelectedDoctorForDetails(doc)}
+                          className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                        >
+                          {/* Doctor Name & Avatar */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <div className="flex items-center gap-3">
+                              <div
+                                className={`w-9 h-9 rounded-full ${
+                                  doc.avatarBg || 'bg-teal-600'
+                                } text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
+                              >
+                                {doc.avatar}
                               </div>
-                              <div className="text-[11px] text-slate-400 mt-0.5">
-                                {doc.qualifications || 'MBBS, MD'} • {doc.phone || '+91 98765 43210'}
+                              <div>
+                                <div className="font-bold text-slate-900 group-hover:text-[#087E80] transition-colors">
+                                  {doc.name}
+                                </div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                  {doc.qualifications || 'MBBS, MD'} • {doc.phone || '+91 98765 43210'}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </td>
+                          </td>
 
-                        {/* Specialty & Cabin */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="font-semibold text-slate-800">
-                            {doc.specialization}
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
-                            <MapPin className="w-3 h-3 text-slate-400" />
-                            <span>{doc.room || 'OPD-101'}</span>
-                          </div>
-                        </td>
+                          {/* Specialty & Cabin */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <div className="font-semibold text-slate-800">
+                              {doc.specialization}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
+                              <MapPin className="w-3 h-3 text-slate-400" />
+                              <span>{doc.room || 'OPD-101'}</span>
+                            </div>
+                          </td>
 
-                        {/* Slot 1: Morning Session */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-[#087E80]">
-                            <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                            <span>{slot1.startTime} – {slot1.endTime}</span>
-                          </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            Max {slot1.maxCapacity} tokens
-                          </div>
-                        </td>
+                          {/* Day-by-Day Slots Badges */}
+                          <td className="py-3.5 px-4">
+                            <div className="flex flex-wrap items-center gap-1.5 max-w-sm">
+                              {WEEK_DAYS.map((day) => {
+                                const cfg = daySlots ? daySlots[day.key] : null;
+                                const isEnabled = cfg
+                                  ? cfg.enabled && (cfg.slots?.length || 0) > 0
+                                  : (doc.workingDays || []).includes(day.key);
+                                const count = cfg?.slots?.length ?? (isEnabled ? 2 : 0);
 
-                        {/* Slot 2: Evening Session */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-indigo-700">
-                            <Moon className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                            <span>{slot2.startTime} – {slot2.endTime}</span>
-                          </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            Max {slot2.maxCapacity} tokens
-                          </div>
-                        </td>
+                                return (
+                                  <span
+                                    key={day.key}
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                                      isEnabled
+                                        ? 'bg-teal-50/70 text-teal-800 border-teal-200'
+                                        : 'bg-slate-50 text-slate-400 border-slate-200'
+                                    }`}
+                                    title={
+                                      isEnabled
+                                        ? `${day.label}: ${count} slot(s) configured`
+                                        : `${day.label}: Off`
+                                    }
+                                  >
+                                    <span>{day.short}:</span>
+                                    <span>{isEnabled ? `${count}s` : 'Off'}</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          </td>
 
-                        {/* Fee & Days */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <div className="font-bold text-slate-900 font-mono">
-                            {doc.consultationFee || '₹700'}
-                          </div>
-                          <div className="text-[10px] text-slate-400 mt-0.5">
-                            {(doc.workingDays || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']).slice(0, 3).join(', ')}
-                            {(doc.workingDays || []).length > 3 ? '...' : ''}
-                          </div>
-                        </td>
+                          {/* Working Days count */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span className="font-semibold text-slate-800">
+                              {(doc.workingDays || []).length} days per week
+                            </span>
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              {(doc.workingDays || []).join(', ')}
+                            </div>
+                          </td>
 
-                        {/* Status */}
-                        <td className="py-3.5 px-4 whitespace-nowrap">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
-                              doc.status === 'Active'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-700 border-amber-200'
-                            }`}
-                          >
+                          {/* Fee */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <div className="font-bold text-slate-900 font-mono">
+                              {doc.consultationFee || '₹700'}
+                            </div>
+                            <div className="text-[10px] text-slate-400 mt-0.5">
+                              Standard consultation
+                            </div>
+                          </td>
+
+                          {/* Status */}
+                          <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                doc.status === 'Active' ? 'bg-emerald-500' : 'bg-amber-500'
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                                doc.status === 'Active'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
                               }`}
-                            />
-                            {doc.status || 'Active'}
-                          </span>
-                        </td>
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  doc.status === 'Active' ? 'bg-emerald-500' : 'bg-amber-500'
+                                }`}
+                              />
+                              {doc.status || 'Active'}
+                            </span>
+                          </td>
 
                         {/* Actions (CRUD) */}
                         <td className="py-3.5 px-4 text-right whitespace-nowrap">
@@ -366,6 +425,7 @@ export default function StaffPage() {
                 )}
               </tbody>
             </table>
+            )}
           </div>
         </div>
       </div>

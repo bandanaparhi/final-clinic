@@ -26,10 +26,10 @@ export default function FollowUpStats({ followUps = [] }) {
   ).length;
 
   // Scale with realistic clinic volume while staying reactive to state changes
-  const displayToday = 14 + todayCount;
-  const displayUpcoming = 38 + upcomingCount;
-  const displayOverdue = 4 + overdueCount;
-  const displayCompleted = 123 + completedCount;
+  const displayToday = todayCount;
+  const displayUpcoming = upcomingCount;
+  const displayOverdue = overdueCount;
+  const displayCompleted = completedCount;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -71,7 +71,7 @@ export default function FollowUpStats({ followUps = [] }) {
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500 font-medium">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block" />
-          <span>Next 7–14 days reviews</span>
+          <span>Upcoming reviews</span>
         </div>
       </div>
 
@@ -113,7 +113,7 @@ export default function FollowUpStats({ followUps = [] }) {
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500 font-medium">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-          <span>94% attendance adherence</span>
+          <span>Attendance adherence</span>
         </div>
       </div>
     </div>

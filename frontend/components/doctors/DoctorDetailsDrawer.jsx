@@ -173,66 +173,93 @@ export default function DoctorDetailsDrawer({
               </div>
             </div>
 
-            {/* OPD Consultation Sessions (The 2 Slots) */}
+            {/* Day-by-Day OPD Consultation Schedule */}
             <div className="border border-slate-200/80 rounded-xl p-3.5 space-y-3">
               <div className="flex items-center justify-between">
                 <h5 className="font-bold text-[11px] text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-[#087E80]" />
-                  <span>OPD Consultation Schedule (2 Slots by Doctor)</span>
+                  <CalendarClock className="w-3.5 h-3.5 text-[#087E80]" />
+                  <span>Day-by-Day OPD Schedule</span>
                 </h5>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  Configured by Doctor
+                </span>
               </div>
 
-              {/* Slot 1 */}
-              <div className="bg-amber-50/50 border border-amber-200/80 rounded-lg p-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-bold text-xs text-amber-900">
-                    <Sun className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Slot 1: Morning Session</span>
-                  </div>
-                  <span className="font-mono font-bold text-xs text-[#087E80] bg-white px-2 py-0.5 rounded border border-teal-200">
-                    {slot1.startTime} – {slot1.endTime}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                  <span>Capacity: <strong className="text-slate-800">{slot1.maxCapacity} tokens / day</strong></span>
-                  <span className="text-emerald-700 font-semibold">Morning OPD</span>
-                </div>
-              </div>
+              {/* Day List */}
+              <div className="space-y-2">
+                {[
+                  { key: 'Mon', label: 'Monday' },
+                  { key: 'Tue', label: 'Tuesday' },
+                  { key: 'Wed', label: 'Wednesday' },
+                  { key: 'Thu', label: 'Thursday' },
+                  { key: 'Fri', label: 'Friday' },
+                  { key: 'Sat', label: 'Saturday' },
+                  { key: 'Sun', label: 'Sunday' },
+                ].map((d) => {
+                  const daySlotsConfig = (doctor.daySlots || doctor.day_slots || doctor.slot1?.day_slots)?.[d.key];
+                  const isEnabled = daySlotsConfig
+                    ? daySlotsConfig.enabled
+                    : (doctor.workingDays || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']).includes(d.key);
+                  const slots = daySlotsConfig?.slots || (isEnabled ? [slot1, slot2] : []);
 
-              {/* Slot 2 */}
-              <div className="bg-indigo-50/50 border border-indigo-200/80 rounded-lg p-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 font-bold text-xs text-indigo-900">
-                    <Moon className="w-3.5 h-3.5 text-indigo-500" />
-                    <span>Slot 2: Evening Session</span>
-                  </div>
-                  <span className="font-mono font-bold text-xs text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200">
-                    {slot2.startTime} – {slot2.endTime}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between">
-                  <span>Capacity: <strong className="text-slate-800">{slot2.maxCapacity} tokens / day</strong></span>
-                  <span className="text-indigo-700 font-semibold">Evening OPD</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Working Days */}
-            <div className="border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-              <h5 className="font-bold text-[11px] text-slate-400 uppercase tracking-wider">
-                Working Days
-              </h5>
-              <div className="flex flex-wrap gap-1.5">
-                {(doctor.workingDays || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']).map(
-                  (day) => (
-                    <span
-                      key={day}
-                      className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 text-[#087E80] border border-teal-200"
+                  return (
+                    <div
+                      key={d.key}
+                      className={`p-2.5 rounded-lg border transition-all ${
+                        isEnabled
+                          ? 'bg-slate-50/60 border-slate-200'
+                          : 'bg-slate-50/20 border-slate-100 opacity-60'
+                      }`}
                     >
-                      {day}
-                    </span>
-                  )
-                )}
+                      <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-8 text-[11px] font-bold ${isEnabled ? 'text-slate-800' : 'text-slate-400'}`}>
+                            {d.key}
+                          </span>
+                          <span className="text-[11px] text-slate-500 font-medium hidden sm:inline">
+                            {d.label}
+                          </span>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                            isEnabled
+                              ? 'bg-teal-50 text-[#087E80] border border-teal-200/70'
+                              : 'bg-slate-100 text-slate-500'
+                          }`}
+                        >
+                          {isEnabled ? `${slots.length} Slot${slots.length !== 1 ? 's' : ''}` : 'Off'}
+                        </span>
+                      </div>
+
+                      {isEnabled && slots.length > 0 ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-1.5 pl-0 sm:pl-2">
+                          {slots.map((s, idx) => (
+                            <div
+                              key={s.id || idx}
+                              className="bg-white border border-slate-200 rounded p-1.5 flex items-center justify-between text-[11px]"
+                            >
+                              <div className="truncate mr-2">
+                                <span className="font-semibold text-slate-700 block truncate">
+                                  {s.name || `Slot ${idx + 1}`}
+                                </span>
+                                <span className="text-[10px] text-slate-400">
+                                  Cap: {s.maxCapacity || 10} tokens
+                                </span>
+                              </div>
+                              <span className="font-mono font-bold text-[10px] text-[#087E80] bg-teal-50 px-1.5 py-0.5 rounded border border-teal-100 shrink-0">
+                                {s.startTime} - {s.endTime}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-slate-400 italic pl-2 mt-0.5">
+                          Doctor is not available on this day
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

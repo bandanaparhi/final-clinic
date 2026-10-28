@@ -29,8 +29,17 @@ import { useApp } from '@/context/AppContext';
 
 export default function Sidebar() {
   const pathname = usePathname();
-  const { isSidebarCollapsed, toggleSidebar, activeBranch, setActiveBranch } = useApp();
+  const {
+    isSidebarCollapsed,
+    isMobileSidebarOpen,
+    closeMobileSidebar,
+    toggleSidebar,
+    activeBranch,
+    setActiveBranch,
+  } = useApp();
   const [showBranchMenu, setShowBranchMenu] = useState(false);
+
+  const isCollapsed = isSidebarCollapsed && !isMobileSidebarOpen;
 
   const branches = ['Arogya Skin Clinic', 'Arogya Dental Care', 'Arogya Polyclinic'];
 
@@ -54,32 +63,36 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile overlay */}
-      {!isSidebarCollapsed && (
+      {isMobileSidebarOpen && (
         <div
-          onClick={toggleSidebar}
-          className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs z-40 lg:hidden"
+          onClick={closeMobileSidebar}
+          className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs z-40 lg:hidden animate-in fade-in duration-200"
         />
       )}
 
       <aside
         className={`fixed top-0 left-0 z-50 h-screen bg-white border-r border-slate-200 transition-all duration-200 flex flex-col justify-between select-none ${
-          isSidebarCollapsed
-            ? '-translate-x-full lg:translate-x-0 lg:w-[68px]'
-            : 'translate-x-0 w-[214px]'
+          isMobileSidebarOpen ? 'translate-x-0 w-[240px] shadow-2xl' : '-translate-x-full lg:translate-x-0'
+        } ${
+          isSidebarCollapsed ? 'lg:w-[68px]' : 'lg:w-[214px]'
         }`}
       >
         {/* Top Area: Logo & Branch Selector */}
         <div className="flex flex-col">
           {/* Logo Brand Header */}
           <div className="h-14 px-4 flex items-center justify-between border-b border-slate-100">
-            <Link href="/dashboard" className="flex items-center gap-2.5 overflow-hidden">
+            <Link
+              href="/dashboard"
+              onClick={closeMobileSidebar}
+              className="flex items-center gap-2.5 overflow-hidden"
+            >
               <div className="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
                 <div className="relative">
                   <Activity className="w-4 h-4 text-[#087E80]" />
                   <Sparkles className="w-2.5 h-2.5 text-[#087E80] absolute -top-1 -right-1" />
                 </div>
               </div>
-              {!isSidebarCollapsed && (
+              {!isCollapsed && (
                 <div className="flex items-center gap-1.5 overflow-hidden">
                   <span className="font-bold text-[15px] text-slate-900 tracking-tight">Goclinicbox</span>
                 </div>
@@ -87,7 +100,8 @@ export default function Sidebar() {
             </Link>
 
             <button
-              onClick={toggleSidebar}
+              onClick={closeMobileSidebar}
+              aria-label="Close sidebar menu"
               className="lg:hidden p-1 text-slate-400 hover:text-slate-600 rounded"
             >
               <X className="w-4 h-4" />
@@ -100,7 +114,7 @@ export default function Sidebar() {
               <button
                 onClick={() => setShowBranchMenu(!showBranchMenu)}
                 className={`w-full bg-slate-50 hover:bg-slate-100/80 border border-slate-200/70 rounded-lg p-2 flex items-center transition-colors text-left ${
-                  isSidebarCollapsed ? 'justify-center px-0' : 'justify-between'
+                  isCollapsed ? 'justify-center px-0' : 'justify-between'
                 }`}
                 title={activeBranch}
               >
@@ -108,7 +122,7 @@ export default function Sidebar() {
                   <div className="w-7 h-7 rounded-md bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
                     AC
                   </div>
-                  {!isSidebarCollapsed && (
+                  {!isCollapsed && (
                     <div className="truncate">
                       <div className="text-xs font-semibold text-slate-800 truncate leading-tight">
                         {activeBranch}
@@ -119,13 +133,13 @@ export default function Sidebar() {
                     </div>
                   )}
                 </div>
-                {!isSidebarCollapsed && (
+                {!isCollapsed && (
                   <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
                 )}
               </button>
 
               {/* Branch Dropdown */}
-              {showBranchMenu && !isSidebarCollapsed && (
+              {showBranchMenu && !isCollapsed && (
                 <div className="absolute top-full left-0 mt-1 w-full bg-white rounded-lg border border-slate-200 shadow-lg py-1 z-50">
                   <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
                     Select Branch
@@ -160,39 +174,37 @@ export default function Sidebar() {
                 (item.href === '/clients' && pathname.startsWith('/clients')) ||
                 (item.href === '/billing' && (pathname.startsWith('/billing') || pathname.startsWith('/invoices')));
 
+              const isCollapsedOnCurrentView = isSidebarCollapsed && !isMobileSidebarOpen;
+
               return (
                 <Link
                   key={item.name}
                   href={item.href}
-                  onClick={() => {
-                    if (typeof window !== 'undefined' && window.innerWidth < 1024 && !isSidebarCollapsed) {
-                      toggleSidebar();
-                    }
-                  }}
+                  onClick={closeMobileSidebar}
                   className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-all group relative ${
                     isActive
                       ? 'bg-teal-50 text-[#087E80] font-semibold'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  } ${isSidebarCollapsed ? 'justify-center px-0' : ''}`}
-                  title={isSidebarCollapsed ? item.name : undefined}
+                  } ${isCollapsedOnCurrentView ? 'justify-center px-0' : ''}`}
+                  title={isCollapsedOnCurrentView ? item.name : undefined}
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 transition-colors ${
                       isActive ? 'text-[#087E80]' : 'text-slate-400 group-hover:text-slate-600'
                     }`}
                   />
-                  {!isSidebarCollapsed && (
+                  {!isCollapsedOnCurrentView && (
                     <span className="truncate flex-1">{item.name}</span>
                   )}
 
-                  {!isSidebarCollapsed && item.badge && (
+                  {!isCollapsedOnCurrentView && item.badge && (
                     <span className="w-4 h-4 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                       {item.badge}
                     </span>
                   )}
 
                   {/* Collapsed Tooltip */}
-                  {isSidebarCollapsed && (
+                  {isCollapsedOnCurrentView && (
                     <div className="absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-xs rounded opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
                       {item.name}
                     </div>
@@ -207,14 +219,14 @@ export default function Sidebar() {
         <div className="p-3 border-t border-slate-200 bg-white">
           <div
             className={`flex items-center gap-2.5 ${
-              isSidebarCollapsed ? 'justify-center' : 'justify-between'
+              isCollapsed ? 'justify-center' : 'justify-between'
             }`}
           >
             <div className="flex items-center gap-2 overflow-hidden">
               <div className="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-semibold shrink-0 shadow-xs">
                 KC
               </div>
-              {!isSidebarCollapsed && (
+              {!isCollapsed && (
                 <div className="truncate">
                   <div className="text-xs font-semibold text-slate-900 truncate leading-tight">
                     Karan Choudhary
@@ -226,7 +238,7 @@ export default function Sidebar() {
               )}
             </div>
 
-            {!isSidebarCollapsed && (
+            {!isCollapsed && (
               <button
                 className="p-1 text-slate-400 hover:text-slate-600 rounded transition-colors"
                 title="Sign out"

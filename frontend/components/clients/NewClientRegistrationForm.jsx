@@ -34,7 +34,7 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
     address: '',
     city: '',
     pincode: '',
-    doctor: mockDoctors[0]?.name || 'Dr. Rohan Deshpande',
+    doctor: mockDoctors[0]?.name || '',
     department: 'Dermatology',
     chiefComplaint: '',
     allergies: 'None reported',
@@ -375,11 +375,15 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
                   }}
                   className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                 >
-                  {mockDoctors.map((doc) => (
-                    <option key={doc.id} value={doc.name}>
-                      {doc.name} — {doc.specialization} ({doc.room})
-                    </option>
-                  ))}
+                  {mockDoctors.length === 0 ? (
+                    <option value="">No doctors available</option>
+                  ) : (
+                    mockDoctors.map((doc) => (
+                      <option key={doc.id} value={doc.name}>
+                        {doc.name} — {doc.specialization} ({doc.room})
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
 

@@ -26,11 +26,5 @@ export const cleaningFrequencies = [
   "Quarterly Chronic Care",
 ];
 
-export const cleaningTeams = [
-  "Dr. Rohan Deshpande (Dermatology)",
-  "Dr. Meera Iyer (General Medicine)",
-  "Dr. Amit Kumar (Cardiology)",
-  "Dr. Priya Sharma (Gynecology)",
-  "Dr. Vikram Singh (Orthopedics)",
-  "Dr. Ananya Patel (Pediatrics)",
-];
+export const cleaningTeams = [];
+

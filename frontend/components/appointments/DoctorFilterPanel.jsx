@@ -62,31 +62,43 @@ export default function DoctorFilterPanel({
 
       {/* Doctor Checklist */}
       <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-        {/* All Doctors toggle */}
-        <div
-          onClick={handleToggleAll}
-          className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer select-none transition-colors"
-        >
-          <div
-            className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-all ${
-              isAllSelected
-                ? 'bg-[#087E80] border-[#087E80] text-white'
-                : selectedDoctorIds.length > 0
-                ? 'bg-teal-50 border-[#087E80] text-[#087E80]'
-                : 'border-slate-300 bg-white'
-            }`}
-          >
-            {isAllSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-            {!isAllSelected && selectedDoctorIds.length > 0 && (
-              <span className="w-1.5 h-0.5 bg-[#087E80] rounded" />
-            )}
+        {doctors.length === 0 ? (
+          <div className="py-4 text-center">
+            <p className="text-xs text-slate-500 font-medium">No doctors registered</p>
+            <p className="text-[10px] text-slate-400 mt-0.5">Add doctors under Staff</p>
           </div>
-          <span className="text-xs font-bold text-slate-800">All Doctors</span>
-        </div>
+        ) : (
+          <>
+            {/* All Doctors toggle */}
+            <div
+              onClick={handleToggleAll}
+              className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer select-none transition-colors"
+            >
+              <div
+                className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition-all ${
+                  isAllSelected
+                    ? 'bg-[#087E80] border-[#087E80] text-white'
+                    : selectedDoctorIds.length > 0
+                    ? 'bg-teal-50 border-[#087E80] text-[#087E80]'
+                    : 'border-slate-300 bg-white'
+                }`}
+              >
+                {isAllSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                {!isAllSelected && selectedDoctorIds.length > 0 && (
+                  <span className="w-1.5 h-0.5 bg-[#087E80] rounded" />
+                )}
+              </div>
+              <span className="text-xs font-bold text-slate-800">All Doctors</span>
+            </div>
 
-        {/* Individual Doctor Items */}
-        {filteredDoctors.map((doc) => {
-          const isSelected = selectedDoctorIds.includes(doc.id);
+            {/* Individual Doctor Items */}
+            {filteredDoctors.length === 0 ? (
+              <div className="py-4 text-center text-xs text-slate-400">
+                No matching doctors
+              </div>
+            ) : (
+          filteredDoctors.map((doc) => {
+            const isSelected = selectedDoctorIds.includes(doc.id);
 
           return (
             <div
@@ -138,7 +150,10 @@ export default function DoctorFilterPanel({
               )}
             </div>
           );
-        })}
+        })
+      )}
+          </>
+        )}
       </div>
     </div>
   );

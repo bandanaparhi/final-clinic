@@ -1,43 +1,322 @@
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
+from datetime import datetime
+import time
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import or_, func, desc
 
 from app.db.session import get_db
-from app.models.billing import Invoice
-from app.schemas.billing import InvoiceCreate, InvoiceResponse
+from app.models.billing import Invoice, Payment
+from app.models.service import ClinicalService
+from app.schemas.billing import (
+    InvoiceCreate,
+    InvoiceUpdate,
+    InvoiceResponse,
+    PaymentCreate,
+    PaymentResponse,
+    CancelInvoiceRequest,
+    RefundInvoiceRequest,
+    BillingAnalyticsResponse,
+)
 
 router = APIRouter()
 
 
+def format_invoice(inv: Invoice) -> Dict[str, Any]:
+    """Helper to convert Invoice ORM model to dictionary with both camelCase and snake_case."""
+    total_val = inv.total if inv.total is not None and inv.total > 0 else (inv.net_payable or 0.0)
+    subtotal_val = inv.subtotal if inv.subtotal is not None and inv.subtotal > 0 else (inv.gross_total or total_val)
+    amount_paid_val = inv.amount_paid if inv.amount_paid is not None else 0.0
+    balance_due_val = inv.balance_due if inv.balance_due is not None else max(0.0, total_val - amount_paid_val)
+    status_val = inv.payment_status or "Paid"
+    method_val = inv.payment_method or inv.payment_mode or "Cash"
+
+    # Default items if empty
+    items = inv.items or []
+    if not items:
+        if inv.services:
+            for s in inv.services:
+                items.append({
+                    "id": s.get("service_id") or f"SRV-{int(time.time()*1000)}",
+                    "description": s.get("name") or "Clinical Service",
+                    "category": "Consultation",
+                    "quantity": s.get("quantity") or 1,
+                    "unitPrice": s.get("rate") or 0.0,
+                    "unit_price": s.get("rate") or 0.0,
+                    "discount": 0.0,
+                    "discount_percent": 0.0,
+                    "total": s.get("total") or 0.0,
+                })
+        if inv.medicines:
+            for m in inv.medicines:
+                items.append({
+                    "id": m.get("medicine_id") or f"MED-{int(time.time()*1000)}",
+                    "description": m.get("name") or "Medicine",
+                    "category": "Medicines",
+                    "quantity": m.get("quantity") or 1,
+                    "unitPrice": m.get("unit_price") or 0.0,
+                    "unit_price": m.get("unit_price") or 0.0,
+                    "discount": m.get("discount_amount") or 0.0,
+                    "discount_percent": m.get("discount_percent") or 0.0,
+                    "total": m.get("net_total") or 0.0,
+                })
+
+    summary_service = inv.summary_service
+    if not summary_service and items:
+        summary_service = items[0].get("description") or "Clinical Consultation"
+
+    summary_items = inv.summary_items
+    if not summary_items and items:
+        has_meds = any(it.get("category") in ("Medicines", "Pharmacy") for it in items)
+        med_suffix = " (incl. Medicines)" if has_meds else ""
+        summary_items = f"{len(items)} items{med_suffix}"
+
+    return {
+        "id": inv.id,
+        "invoice_number": inv.invoice_number,
+        "invoiceNumber": inv.invoice_number,
+        "date": inv.date,
+        "time": inv.time or "10:30 AM",
+        "due_date": inv.due_date or inv.date,
+        "dueDate": inv.due_date or inv.date,
+        "invoice_type": inv.invoice_type or "Consultation",
+        "invoiceType": inv.invoice_type or "Consultation",
+        "patient_id": inv.patient_id,
+        "patientId": inv.patient_id,
+        "patient_name": inv.patient_name,
+        "patientName": inv.patient_name,
+        "patient_phone": inv.patient_phone,
+        "patientPhone": inv.patient_phone,
+        "doctor_id": inv.doctor_id,
+        "doctorId": inv.doctor_id,
+        "doctor_name": inv.doctor_name,
+        "doctorName": inv.doctor_name,
+        "doctor_specialty": inv.doctor_specialty or "General OPD",
+        "doctorSpecialty": inv.doctor_specialty or "General OPD",
+        "items": items,
+        "services": inv.services or [],
+        "medicines": inv.medicines or [],
+        "subtotal": subtotal_val,
+        "discount": inv.discount or 0.0,
+        "tax_percentage": inv.tax_percentage or 0.0,
+        "taxPercentage": inv.tax_percentage or 0.0,
+        "tax": inv.tax or inv.tax_total or 0.0,
+        "total": total_val,
+        "gross_total": inv.gross_total or subtotal_val,
+        "tax_total": inv.tax_total or inv.tax or 0.0,
+        "net_payable": total_val,
+        "amount_paid": amount_paid_val,
+        "amountPaid": amount_paid_val,
+        "balance_due": balance_due_val,
+        "balanceDue": balance_due_val,
+        "payment_mode": method_val,
+        "paymentMethod": method_val,
+        "payment_method": method_val,
+        "payment_status": status_val,
+        "status": status_val,
+        "transaction_reference": inv.transaction_reference,
+        "transactionReference": inv.transaction_reference,
+        "payment_date": inv.payment_date or inv.date,
+        "summary_service": summary_service,
+        "summary_items": summary_items,
+        "notes": inv.notes,
+        "created_at": inv.created_at,
+    }
+
+
+def format_payment(pay: Payment) -> Dict[str, Any]:
+    """Helper to convert Payment ORM model to dictionary."""
+    return {
+        "id": pay.id,
+        "invoiceId": pay.invoice_id,
+        "invoiceNumber": pay.invoice_number,
+        "patientId": pay.patient_id,
+        "patientName": pay.patient_name,
+        "amount": pay.amount,
+        "method": pay.method,
+        "transactionReference": pay.transaction_reference,
+        "date": pay.date,
+        "time": pay.time or "10:30 AM",
+        "status": pay.status,
+        "timeAgo": "Just now",
+        "notes": pay.notes,
+        "createdAt": pay.created_at,
+    }
+
+
 @router.get("/", response_model=List[InvoiceResponse])
 def get_invoices(
-    date: Optional[str] = Query(None, description="Filter by invoice date"),
+    date: Optional[str] = Query(None, description="Filter by exact date"),
+    from_date: Optional[str] = Query(None, description="Filter from date"),
+    to_date: Optional[str] = Query(None, description="Filter to date"),
     patient_name: Optional[str] = Query(None, description="Search by patient name"),
     payment_status: Optional[str] = Query(None, description="Filter by payment status"),
+    invoice_type: Optional[str] = Query(None, description="Filter by invoice type"),
+    search: Optional[str] = Query(None, description="General search keyword"),
     db: Session = Depends(get_db),
 ):
     """
-    List billing invoices with optional date, patient, and status filtering.
+    List billing invoices with rich date, patient, status, and text search filters.
     """
     query = db.query(Invoice)
 
     if date:
         query = query.filter(Invoice.date == date)
+    if from_date:
+        query = query.filter(Invoice.date >= from_date)
+    if to_date:
+        query = query.filter(Invoice.date <= to_date)
 
     if patient_name:
         query = query.filter(Invoice.patient_name.ilike(f"%{patient_name}%"))
 
-    if payment_status and payment_status != "All":
-        query = query.filter(Invoice.payment_status == payment_status)
+    if payment_status and payment_status != "ALL":
+        if payment_status == "Pending":
+            query = query.filter(or_(Invoice.payment_status == "Pending", Invoice.payment_status == "Partially Paid"))
+        else:
+            query = query.filter(Invoice.payment_status == payment_status)
 
-    return query.order_by(Invoice.created_at.desc()).all()
+    if invoice_type and invoice_type != "ALL":
+        query = query.filter(Invoice.invoice_type == invoice_type)
+
+    if search:
+        s = f"%{search}%"
+        query = query.filter(
+            or_(
+                Invoice.invoice_number.ilike(s),
+                Invoice.patient_name.ilike(s),
+                Invoice.patient_phone.ilike(s),
+            )
+        )
+
+    invoices = query.order_by(Invoice.created_at.desc()).all()
+    return [format_invoice(inv) for inv in invoices]
+
+
+@router.get("/analytics", response_model=BillingAnalyticsResponse)
+def get_billing_analytics(db: Session = Depends(get_db)):
+    """
+    Compute live billing metrics and payment method distributions directly from PostgreSQL.
+    """
+    invoices = db.query(Invoice).all()
+    payments = db.query(Payment).all()
+
+    total_invoices_count = len(invoices)
+    paid_invoices = [i for i in invoices if i.payment_status == "Paid"]
+    paid_count = len(paid_invoices)
+    paid_percent = round((paid_count / total_invoices_count) * 100) if total_invoices_count > 0 else 0
+
+    # Total revenue from payments or amount_paid
+    total_rev_payments = sum(p.amount for p in payments if p.status == "Completed")
+    total_rev_invoices = sum(i.amount_paid or i.total or 0.0 for i in invoices if i.payment_status in ("Paid", "Partially Paid"))
+    total_revenue = max(total_rev_payments, total_rev_invoices)
+
+    pending_invoices = [i for i in invoices if i.payment_status in ("Pending", "Partially Paid")]
+    pending_count = len(pending_invoices)
+    pending_amount = sum(i.balance_due or (i.total - (i.amount_paid or 0.0)) for i in pending_invoices)
+
+    cancelled_refunded = [i for i in invoices if i.payment_status in ("Cancelled", "Refunded")]
+    cancelled_refunded_count = len(cancelled_refunded)
+    refunded_amount = sum(i.total for i in invoices if i.payment_status == "Refunded")
+
+    # Payment Methods breakdown
+    method_counts: Dict[str, float] = {"UPI": 0.0, "Cash": 0.0, "Card": 0.0, "Bank Transfer": 0.0, "Others": 0.0}
+    if payments:
+        for p in payments:
+            if p.status == "Completed":
+                m = p.method or "UPI"
+                if m in method_counts:
+                    method_counts[m] += p.amount
+                else:
+                    method_counts["Others"] += p.amount
+    else:
+        for i in paid_invoices:
+            m = i.payment_method or i.payment_mode or "Cash"
+            amt = i.amount_paid or i.total or 0.0
+            if m in method_counts:
+                method_counts[m] += amt
+            else:
+                method_counts["Others"] += amt
+
+    total_method_vol = sum(method_counts.values())
+    method_colors = {
+        "UPI": "#087E80",
+        "Cash": "#3B82F6",
+        "Card": "#8B5CF6",
+        "Bank Transfer": "#38BDF8",
+        "Others": "#94A3B8",
+    }
+    method_icons = {
+        "UPI": "QrCode",
+        "Cash": "Banknote",
+        "Card": "CreditCard",
+        "Bank Transfer": "Building",
+        "Others": "MoreHorizontal",
+    }
+
+    payment_methods_list = []
+    for k, v in method_counts.items():
+        pct = round((v / total_method_vol) * 100) if total_method_vol > 0 else 0
+        payment_methods_list.append({
+            "id": k.lower().replace(" ", "_"),
+            "name": k,
+            "percentage": pct,
+            "amount": v,
+            "color": method_colors.get(k, "#64748B"),
+            "enabled": True,
+            "iconName": method_icons.get(k, "CreditCard"),
+        })
+
+    return {
+        "total_revenue": total_revenue,
+        "paid_invoices_count": paid_count,
+        "total_invoices_count": total_invoices_count,
+        "paid_percent": paid_percent,
+        "pending_count": pending_count,
+        "pending_amount": pending_amount,
+        "cancelled_refunded_count": cancelled_refunded_count,
+        "refunded_amount": refunded_amount,
+        "payment_methods": payment_methods_list,
+    }
+
+
+@router.get("/payments", response_model=List[PaymentResponse])
+def get_payments(db: Session = Depends(get_db)):
+    """
+    Retrieve real-time transaction ledger of all payments.
+    """
+    pays = db.query(Payment).order_by(Payment.created_at.desc()).all()
+    return [format_payment(p) for p in pays]
+
+
+@router.get("/services")
+def get_clinical_services(db: Session = Depends(get_db)):
+    """
+    Retrieve clinic service catalogue (Consultations, Procedures, Diagnostics).
+    """
+    services = db.query(ClinicalService).all()
+    return [
+        {
+            "id": s.id,
+            "code": s.id,
+            "name": s.name,
+            "category": s.category,
+            "department": s.department,
+            "price": s.price,
+            "duration": f"{s.duration_minutes} mins",
+            "duration_minutes": s.duration_minutes,
+            "tax_percent": s.tax_percent,
+            "description": s.description,
+            "specialty": s.department,
+        }
+        for s in services
+    ]
 
 
 @router.get("/{invoice_id}", response_model=InvoiceResponse)
 def get_invoice_by_id(invoice_id: str, db: Session = Depends(get_db)):
     """
-    Retrieve single invoice details.
+    Retrieve single invoice details by ID or Invoice Number.
     """
     inv = db.query(Invoice).filter(
         or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
@@ -47,91 +326,381 @@ def get_invoice_by_id(invoice_id: str, db: Session = Depends(get_db)):
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Invoice '{invoice_id}' not found",
         )
-    return inv
+    return format_invoice(inv)
 
 
 @router.post("/", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
     """
-    Generate an invoice. Automatically computes:
-    - Service subtotals
-    - Medicine subtotals
-    - Medicine-specific % discounts
-    - Gross total, GST, and final net payable
+    Generate an invoice in PostgreSQL.
+    - Computes sequential invoice number
+    - Derives line item subtotals, item-level discounts, GST tax, total
+    - Computes balance due based on initial payment
+    - Automatically records payment in payments ledger if amount_paid > 0
     """
     count = db.query(Invoice).count()
-    inv_id = payload.id or f"INV-2026-{101 + count}"
-    inv_number = payload.invoice_number or f"INV-2026-{101 + count}"
+    next_num = 1001 + count
+    inv_id = payload.id or f"INV-2026-{next_num}"
+    inv_number = payload.invoice_number or payload.invoiceNumber or f"INV-2026-{next_num}"
 
-    # Calculate services subtotal
-    subtotal_services = sum(
-        item.rate * item.quantity for item in payload.services
-    )
+    # Extract or build items list
+    items = payload.items or []
+    subtotal = 0.0
+    total_discount = 0.0
 
-    # Calculate medicines subtotal and medicine-specific % discounts
-    subtotal_medicines = 0.0
-    total_med_discount = 0.0
-    processed_medicines = []
+    if items:
+        processed_items = []
+        for idx, item in enumerate(items, start=1):
+            qty = int(item.get("quantity") or 1)
+            u_price = float(item.get("unitPrice") or item.get("unit_price") or 0.0)
+            raw_line = qty * u_price
+            disc_pct = float(item.get("discountPercent") or item.get("discount_percent") or 0.0)
+            disc_amt = float(item.get("discount") or 0.0)
+            if disc_pct > 0 and disc_amt == 0.0:
+                disc_amt = raw_line * (disc_pct / 100.0)
+            net_line = max(0.0, raw_line - disc_amt)
 
-    for med in payload.medicines:
-        line_raw = med.unit_price * med.quantity
-        disc_pct = max(0.0, min(100.0, med.discount_percent))
-        disc_amt = line_raw * (disc_pct / 100.0)
-        net_line = line_raw - disc_amt
+            subtotal += raw_line
+            total_discount += disc_amt
 
-        subtotal_medicines += line_raw
-        total_med_discount += disc_amt
-
-        processed_medicines.append(
-            {
-                "medicine_id": med.medicine_id,
-                "name": med.name,
-                "unit_price": med.unit_price,
-                "quantity": med.quantity,
+            processed_items.append({
+                "id": item.get("id") or idx,
+                "description": item.get("description") or "Item",
+                "category": item.get("category") or "Consultation",
+                "quantity": qty,
+                "unitPrice": u_price,
+                "unit_price": u_price,
+                "discount": disc_amt,
                 "discount_percent": disc_pct,
-                "discount_amount": disc_amt,
-                "net_total": net_line,
-            }
-        )
+                "discountPercent": disc_pct,
+                "total": net_line,
+            })
+        items = processed_items
+    else:
+        # Fallback to legacy services / medicines if provided
+        for s in (payload.services or []):
+            rate = float(s.get("rate") or 0.0)
+            q = int(s.get("quantity") or 1)
+            subtotal += rate * q
+            items.append({
+                "id": s.get("service_id") or f"SRV-{len(items)+1}",
+                "description": s.get("name") or "Clinical Service",
+                "category": "Consultation",
+                "quantity": q,
+                "unitPrice": rate,
+                "unit_price": rate,
+                "discount": 0.0,
+                "total": rate * q,
+            })
+        for m in (payload.medicines or []):
+            u_p = float(m.get("unit_price") or 0.0)
+            q = int(m.get("quantity") or 1)
+            d_p = float(m.get("discount_percent") or 0.0)
+            raw = u_p * q
+            d_amt = raw * (d_p / 100.0)
+            subtotal += raw
+            total_discount += d_amt
+            items.append({
+                "id": m.get("medicine_id") or f"MED-{len(items)+1}",
+                "description": m.get("name") or "Medicine",
+                "category": "Medicines",
+                "quantity": q,
+                "unitPrice": u_p,
+                "unit_price": u_p,
+                "discount": d_amt,
+                "discount_percent": d_p,
+                "discountPercent": d_p,
+                "total": max(0.0, raw - d_amt),
+            })
 
-    processed_services = [
-        {
-            "service_id": srv.service_id,
-            "name": srv.name,
-            "rate": srv.rate,
-            "quantity": srv.quantity,
-            "total": srv.rate * srv.quantity,
-        }
-        for srv in payload.services
-    ]
+    # Override with explicitly supplied subtotal/discount if provided
+    if payload.subtotal and payload.subtotal > 0:
+        subtotal = payload.subtotal
+    if payload.discount and payload.discount > 0:
+        total_discount = payload.discount
 
-    gross_total = subtotal_services + (subtotal_medicines - total_med_discount)
-    tax_total = gross_total * 0.18  # 18% standard GST
-    net_payable = gross_total + tax_total
+    tax_pct = payload.tax_percentage if payload.tax_percentage is not None else (payload.taxPercentage or 0.0)
+    taxable_amount = max(0.0, subtotal - total_discount)
+    tax_amt = payload.tax if payload.tax and payload.tax > 0 else (taxable_amount * (tax_pct / 100.0))
+    total_val = payload.total if payload.total and payload.total > 0 else (taxable_amount + tax_amt)
+
+    # Payments & Status derivation
+    p_status = payload.status or payload.payment_status or "Paid"
+    amt_paid = payload.amountPaid if payload.amountPaid is not None else (payload.amount_paid or 0.0)
+    if p_status == "Paid" and amt_paid == 0.0:
+        amt_paid = total_val
+
+    balance_due = max(0.0, total_val - amt_paid)
+    if balance_due <= 0.001 and amt_paid > 0:
+        p_status = "Paid"
+    elif amt_paid > 0:
+        p_status = "Partially Paid"
+    elif p_status != "Cancelled" and p_status != "Refunded":
+        p_status = "Pending"
+
+    p_method = payload.paymentMethod or payload.payment_method or payload.payment_mode or "Cash"
+    p_ref = payload.transactionReference or payload.transaction_reference or ""
+
+    summary_service = payload.summary_service
+    if not summary_service and items:
+        summary_service = items[0].get("description") or "Clinical Consultation"
+
+    summary_items = payload.summary_items
+    if not summary_items and items:
+        has_meds = any(it.get("category") in ("Medicines", "Pharmacy") for it in items)
+        med_suffix = " (incl. Medicines)" if has_meds else ""
+        summary_items = f"{len(items)} items{med_suffix}"
 
     invoice = Invoice(
         id=inv_id,
         invoice_number=inv_number,
         date=payload.date,
-        patient_id=payload.patient_id,
-        patient_name=payload.patient_name,
-        patient_phone=payload.patient_phone,
-        doctor_id=payload.doctor_id,
-        doctor_name=payload.doctor_name,
-        services=processed_services,
-        medicines=processed_medicines,
-        subtotal_services=subtotal_services,
-        subtotal_medicines=subtotal_medicines,
-        total_medicine_discount=total_med_discount,
-        gross_total=gross_total,
-        tax_total=tax_total,
-        net_payable=net_payable,
-        payment_mode=payload.payment_mode or "Cash",
-        payment_status=payload.payment_status or "Paid",
+        time=payload.time or "10:30 AM",
+        due_date=payload.dueDate or payload.due_date or payload.date,
+        invoice_type=payload.invoiceType or payload.invoice_type or "Consultation",
+        patient_id=payload.patientId or payload.patient_id,
+        patient_name=payload.patientName or payload.patient_name,
+        patient_phone=payload.patientPhone or payload.patient_phone,
+        doctor_id=payload.doctorId or payload.doctor_id,
+        doctor_name=payload.doctorName or payload.doctor_name,
+        doctor_specialty=payload.doctorSpecialty or payload.doctor_specialty or "General OPD",
+        items=items,
+        services=payload.services or [],
+        medicines=payload.medicines or [],
+        subtotal=subtotal,
+        discount=total_discount,
+        tax_percentage=tax_pct,
+        tax=tax_amt,
+        gross_total=subtotal,
+        tax_total=tax_amt,
+        net_payable=total_val,
+        total=total_val,
+        amount_paid=amt_paid,
+        balance_due=balance_due,
+        payment_mode=p_method,
+        payment_method=p_method,
+        payment_status=p_status,
+        transaction_reference=p_ref,
+        payment_date=payload.payment_date or payload.date,
+        summary_service=summary_service,
+        summary_items=summary_items,
         notes=payload.notes,
     )
 
     db.add(invoice)
+
+    # If payment collected, create payment entry
+    if amt_paid > 0:
+        pay_id = f"PAY-{datetime.utcnow().strftime('%Y%m%d')}-{int(time.time()*1000) % 10000:04d}"
+        payment_record = Payment(
+            id=pay_id,
+            invoice_id=inv_id,
+            invoice_number=inv_number,
+            patient_id=payload.patientId or payload.patient_id,
+            patient_name=payload.patientName or payload.patient_name,
+            amount=amt_paid,
+            method=p_method,
+            transaction_reference=p_ref or f"REC-{inv_number}",
+            date=payload.date,
+            time=payload.time or "10:30 AM",
+            status="Completed",
+            notes=f"Initial payment for {inv_number}",
+        )
+        db.add(payment_record)
+
     db.commit()
     db.refresh(invoice)
-    return invoice
+    return format_invoice(invoice)
+
+
+@router.put("/{invoice_id}", response_model=InvoiceResponse)
+def update_invoice(invoice_id: str, payload: InvoiceUpdate, db: Session = Depends(get_db)):
+    """
+    Update existing invoice line items, pricing, or details.
+    """
+    inv = db.query(Invoice).filter(
+        or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
+    ).first()
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Invoice '{invoice_id}' not found",
+        )
+
+    if payload.items is not None:
+        inv.items = payload.items
+        # Recompute totals from items
+        subtotal = sum(float(it.get("quantity", 1)) * float(it.get("unitPrice", it.get("unit_price", 0))) for it in payload.items)
+        discount = sum(float(it.get("discount", 0.0)) for it in payload.items)
+        inv.subtotal = subtotal
+        inv.discount = discount
+        inv.tax = max(0.0, subtotal - discount) * (inv.tax_percentage / 100.0)
+        inv.total = max(0.0, subtotal - discount) + inv.tax
+        inv.net_payable = inv.total
+        inv.balance_due = max(0.0, inv.total - (inv.amount_paid or 0.0))
+        if inv.balance_due <= 0.001 and inv.amount_paid > 0:
+            inv.payment_status = "Paid"
+        has_meds = any(it.get("category") in ("Medicines", "Pharmacy") for it in payload.items)
+        med_suffix = " (incl. Medicines)" if has_meds else ""
+        inv.summary_items = f"{len(payload.items)} items{med_suffix}"
+
+    if payload.subtotal is not None:
+        inv.subtotal = payload.subtotal
+    if payload.discount is not None:
+        inv.discount = payload.discount
+    if payload.tax is not None:
+        inv.tax = payload.tax
+    if payload.total is not None:
+        inv.total = payload.total
+        inv.net_payable = payload.total
+        inv.balance_due = max(0.0, inv.total - (inv.amount_paid or 0.0))
+
+    if payload.amount_paid is not None:
+        inv.amount_paid = payload.amount_paid
+        inv.balance_due = max(0.0, inv.total - inv.amount_paid)
+
+    if payload.payment_status or payload.status:
+        inv.payment_status = payload.status or payload.payment_status
+    if payload.payment_method or payload.payment_mode:
+        inv.payment_method = payload.payment_method or payload.payment_mode
+        inv.payment_mode = inv.payment_method
+
+    if payload.patient_name:
+        inv.patient_name = payload.patient_name
+    if payload.patient_phone:
+        inv.patient_phone = payload.patient_phone
+    if payload.doctor_name:
+        inv.doctor_name = payload.doctor_name
+    if payload.doctor_specialty:
+        inv.doctor_specialty = payload.doctor_specialty
+    if payload.notes:
+        inv.notes = payload.notes
+    if payload.transaction_reference:
+        inv.transaction_reference = payload.transaction_reference
+
+    db.commit()
+    db.refresh(inv)
+    return format_invoice(inv)
+
+
+@router.post("/{invoice_id}/payment", response_model=InvoiceResponse)
+def record_payment(invoice_id: str, payload: PaymentCreate, db: Session = Depends(get_db)):
+    """
+    Record payment against an invoice:
+    - Increments amount_paid
+    - Decrements balance_due
+    - Updates payment status to 'Paid' or 'Partially Paid'
+    - Creates new record in 'payments' table
+    """
+    inv = db.query(Invoice).filter(
+        or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
+    ).first()
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Invoice '{invoice_id}' not found",
+        )
+
+    if payload.payment_amount <= 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Payment amount must be greater than 0",
+        )
+
+    current_paid = inv.amount_paid or 0.0
+    new_paid = current_paid + payload.payment_amount
+    new_balance = max(0.0, inv.total - new_paid)
+
+    inv.amount_paid = new_paid
+    inv.balance_due = new_balance
+    inv.payment_method = payload.payment_method
+    inv.payment_mode = payload.payment_method
+    inv.transaction_reference = payload.transaction_reference
+    inv.payment_date = payload.date or datetime.utcnow().strftime("%Y-%m-%d")
+
+    if new_balance <= 0.001:
+        inv.payment_status = "Paid"
+    else:
+        inv.payment_status = "Partially Paid"
+
+    pay_id = f"PAY-{datetime.utcnow().strftime('%Y%m%d')}-{int(time.time()*1000) % 10000:04d}"
+    payment_record = Payment(
+        id=pay_id,
+        invoice_id=inv.id,
+        invoice_number=inv.invoice_number,
+        patient_id=inv.patient_id,
+        patient_name=inv.patient_name,
+        amount=payload.payment_amount,
+        method=payload.payment_method,
+        transaction_reference=payload.transaction_reference or f"REC-{pay_id}",
+        date=payload.date or datetime.utcnow().strftime("%Y-%m-%d"),
+        time=payload.time or "10:30 AM",
+        status="Completed",
+        notes=payload.notes or f"Outpatient receipt for {inv.invoice_number}",
+    )
+    db.add(payment_record)
+
+    db.commit()
+    db.refresh(inv)
+    return format_invoice(inv)
+
+
+@router.post("/{invoice_id}/cancel", response_model=InvoiceResponse)
+def cancel_invoice(invoice_id: str, payload: CancelInvoiceRequest, db: Session = Depends(get_db)):
+    """
+    Cancel invoice with cancellation reason.
+    """
+    inv = db.query(Invoice).filter(
+        or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
+    ).first()
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Invoice '{invoice_id}' not found",
+        )
+
+    inv.payment_status = "Cancelled"
+    inv.notes = f"{inv.notes or ''} [Cancelled: {payload.reason}]".strip()
+    db.commit()
+    db.refresh(inv)
+    return format_invoice(inv)
+
+
+@router.post("/{invoice_id}/refund", response_model=InvoiceResponse)
+def refund_invoice(invoice_id: str, payload: RefundInvoiceRequest, db: Session = Depends(get_db)):
+    """
+    Process refund on an invoice with refund reason, method, and amount.
+    """
+    inv = db.query(Invoice).filter(
+        or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
+    ).first()
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Invoice '{invoice_id}' not found",
+        )
+
+    inv.payment_status = "Refunded"
+    inv.notes = f"{inv.notes or ''} [Refunded ₹{payload.refund_amount} via {payload.refund_mode}: {payload.refund_reason}]".strip()
+
+    # Log refund transaction in payments
+    pay_id = f"REF-{datetime.utcnow().strftime('%Y%m%d')}-{int(time.time()*1000) % 10000:04d}"
+    refund_record = Payment(
+        id=pay_id,
+        invoice_id=inv.id,
+        invoice_number=inv.invoice_number,
+        patient_id=inv.patient_id,
+        patient_name=inv.patient_name,
+        amount=-abs(payload.refund_amount),
+        method=payload.refund_mode,
+        transaction_reference=f"REF-{pay_id}",
+        date=datetime.utcnow().strftime("%Y-%m-%d"),
+        time="10:30 AM",
+        status="Refunded",
+        notes=f"Refund: {payload.refund_reason}",
+    )
+    db.add(refund_record)
+
+    db.commit()
+    db.refresh(inv)
+    return format_invoice(inv)

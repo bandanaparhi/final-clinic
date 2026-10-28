@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Plus,
   PackagePlus,
@@ -9,6 +9,8 @@ import {
   AlertTriangle,
   ArrowDownRight,
   Filter,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import PharmacyStats from '@/components/pharmacy/PharmacyStats';
@@ -26,19 +28,28 @@ import DispensingHistoryTable from '@/components/pharmacy/DispensingHistoryTable
 import StockMovementsTable from '@/components/pharmacy/StockMovementsTable';
 import SupplierTable from '@/components/pharmacy/SupplierTable';
 
-import { initialMedicines } from '@/data/mockMedicines';
-import { initialPrescriptions } from '@/data/mockPrescriptions';
-import { initialDispensing } from '@/data/mockDispensing';
-import { initialStockMovements } from '@/data/mockStockMovements';
+import {
+  getMedicines,
+  createMedicine,
+  updateMedicine,
+  deleteMedicine,
+  receiveStockIn,
+  dispenseMedicines,
+  getStockMovements,
+  getDispensingHistory,
+} from '@/services/api';
 import { initialSuppliers } from '@/data/mockSuppliers';
+import { initialPrescriptions } from '@/data/mockPrescriptions';
 
 export default function PharmacyPage() {
-  // Core State
-  const [medicines, setMedicines] = useState(initialMedicines);
+  // Database-backed State
+  const [medicines, setMedicines] = useState([]);
   const [prescriptions, setPrescriptions] = useState(initialPrescriptions);
-  const [dispensingHistory, setDispensingHistory] = useState(initialDispensing);
-  const [stockMovements, setStockMovements] = useState(initialStockMovements);
+  const [dispensingHistory, setDispensingHistory] = useState([]);
+  const [stockMovements, setStockMovements] = useState([]);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
+  const [isLoading, setIsLoading] = useState(true);
+  const [toastMessage, setToastMessage] = useState(null);
 
   // Main Section Tab & Sub-filters
   const [mainTab, setMainTab] = useState('inventory'); // 'inventory' | 'prescriptions' | 'history' | 'movements' | 'suppliers'
@@ -61,27 +72,59 @@ export default function PharmacyPage() {
   const [detailsMedicine, setDetailsMedicine] = useState(null);
   const [deleteTargetMedicine, setDeleteTargetMedicine] = useState(null);
 
-  // Filtered Medicines calculation
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  // Fetch all data directly from PostgreSQL backend
+  const loadPharmacyData = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const [meds, movements, dispensing] = await Promise.all([
+        getMedicines(),
+        getStockMovements(),
+        getDispensingHistory(),
+      ]);
+      setMedicines(meds || []);
+      setStockMovements(movements || []);
+      setDispensingHistory(dispensing || []);
+    } catch (err) {
+      console.error('Failed to load pharmacy data from database:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadPharmacyData();
+  }, [loadPharmacyData]);
+
+  // Filtered Medicines calculation based on live database items
   const filteredMedicines = useMemo(() => {
+    const today = new Date();
     return medicines.filter((med) => {
+      const stock = Number(med.stockQuantity ?? med.stock_qty ?? 0);
+      const reorder = Number(med.minimumStock ?? med.reorder_level ?? 20);
+
       // 1. Sub-tab filter
       if (inventorySubTab === 'low-stock') {
-        if (med.stockQuantity > med.minimumStock && med.stockQuantity > 0) return false;
+        if (stock > reorder && stock > 0) return false;
       } else if (inventorySubTab === 'expiring') {
-        const expDate = new Date(med.expiryDate);
-        const today = new Date('2026-10-26');
+        if (!med.expiryDate && !med.expiry_date) return false;
+        const expDate = new Date(med.expiryDate || med.expiry_date);
         const diffDays = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
         if (diffDays < 0 || diffDays > 90) return false;
       } else if (inventorySubTab === 'expired') {
-        const expDate = new Date(med.expiryDate);
-        const today = new Date('2026-10-26');
+        if (!med.expiryDate && !med.expiry_date) return false;
+        const expDate = new Date(med.expiryDate || med.expiry_date);
         if (expDate >= today && med.status !== 'Expired') return false;
       }
 
       // 2. Search query (name, generic, brand, sku, manufacturer)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchesName = med.name.toLowerCase().includes(q);
+        const matchesName = med.name?.toLowerCase().includes(q);
         const matchesGeneric = med.genericName?.toLowerCase().includes(q);
         const matchesBrand = med.brandName?.toLowerCase().includes(q);
         const matchesSku = med.sku?.toLowerCase().includes(q) || med.id?.toLowerCase().includes(q);
@@ -99,9 +142,9 @@ export default function PharmacyPage() {
       // 4. Status filter
       if (statusFilter !== 'ALL') {
         if (statusFilter === 'Expired' && med.status !== 'Expired') return false;
-        if (statusFilter === 'Out of Stock' && (med.stockQuantity > 0 || med.status === 'Expired')) return false;
-        if (statusFilter === 'Low Stock' && (med.stockQuantity > med.minimumStock || med.stockQuantity === 0)) return false;
-        if (statusFilter === 'In Stock' && (med.stockQuantity <= med.minimumStock || med.status === 'Expired')) return false;
+        if (statusFilter === 'Out of Stock' && (stock > 0 || med.status === 'Expired')) return false;
+        if (statusFilter === 'Low Stock' && (stock > reorder || stock === 0)) return false;
+        if (statusFilter === 'In Stock' && (stock <= reorder || med.status === 'Expired')) return false;
       }
 
       // 5. Manufacturer filter
@@ -113,139 +156,83 @@ export default function PharmacyPage() {
     });
   }, [medicines, inventorySubTab, searchQuery, categoryFilter, statusFilter, manufacturerFilter]);
 
-  // Handlers for Add / Edit Medicine
-  const handleSaveMedicine = (medicineRecord) => {
-    if (editingMedicine) {
-      setMedicines((prev) =>
-        prev.map((m) => (m.id === medicineRecord.id ? medicineRecord : m))
-      );
+  // Handlers for Add / Edit Medicine (Persists to PostgreSQL)
+  const handleSaveMedicine = async (medicineRecord) => {
+    try {
+      if (editingMedicine) {
+        await updateMedicine(medicineRecord.id, medicineRecord);
+        showToast(`Updated medicine ${medicineRecord.name} in database.`);
+      } else {
+        await createMedicine(medicineRecord);
+        showToast(`Added new medicine ${medicineRecord.name} to database.`);
+      }
+      setIsAddMedicineOpen(false);
       setEditingMedicine(null);
-    } else {
-      setMedicines((prev) => [medicineRecord, ...prev]);
-      // Add Stock In movement
-      const newMovement = {
-        id: `MOV-${Date.now().toString().slice(-4)}`,
-        medicineId: medicineRecord.id,
-        medicineName: medicineRecord.name,
-        batchNumber: medicineRecord.batchNumber,
-        type: 'Stock In',
-        quantity: medicineRecord.stockQuantity,
-        date: '2026-10-26',
-        reference: medicineRecord.invoiceNumber || 'Initial Stock Registration',
-        performedBy: 'Pharmacy Store In-charge',
-      };
-      setStockMovements((prev) => [newMovement, ...prev]);
+      await loadPharmacyData();
+    } catch (err) {
+      console.error('Error saving medicine to database:', err);
+      alert(`Could not save medicine: ${err.message}`);
     }
   };
 
-  // Handler for Stock In Submission
-  const handleConfirmStockIn = (stockInData) => {
-    setMedicines((prev) =>
-      prev.map((med) => {
-        if (med.id === stockInData.medicineId) {
-          const newStock = med.stockQuantity + stockInData.quantity;
-          let newStatus = 'In Stock';
-          if (newStock <= med.minimumStock) {
-            newStatus = 'Low Stock';
-          }
-          return {
-            ...med,
-            stockQuantity: newStock,
-            batchNumber: stockInData.batchNumber || med.batchNumber,
-            purchasePrice: stockInData.purchasePrice || med.purchasePrice,
-            status: newStatus,
-          };
-        }
-        return med;
-      })
-    );
-
-    // Create Movement Log
-    const newMovement = {
-      id: `MOV-${Date.now().toString().slice(-4)}`,
-      medicineId: stockInData.medicineId,
-      medicineName: stockInData.medicineName,
-      batchNumber: stockInData.batchNumber,
-      type: 'Stock In',
-      quantity: stockInData.quantity,
-      date: stockInData.date,
-      reference: stockInData.invoiceNumber,
-      performedBy: 'Pharmacy Store In-charge',
-    };
-    setStockMovements((prev) => [newMovement, ...prev]);
-  };
-
-  // Handler for Dispense Submission
-  const handleConfirmDispense = (dispenseData) => {
-    // 1. Decrement medicine stock
-    setMedicines((prev) =>
-      prev.map((med) => {
-        if (med.id === dispenseData.medicineId) {
-          const newStock = Math.max(0, med.stockQuantity - dispenseData.quantity);
-          let newStatus = 'In Stock';
-          if (newStock === 0) {
-            newStatus = 'Out of Stock';
-          } else if (newStock <= med.minimumStock) {
-            newStatus = 'Low Stock';
-          }
-          return {
-            ...med,
-            stockQuantity: newStock,
-            status: newStatus,
-          };
-        }
-        return med;
-      })
-    );
-
-    // 2. Add to Dispensing History
-    const newDispensingRecord = {
-      id: `DSP-2026-${Math.floor(100 + Math.random() * 900)}`,
-      patientId: dispenseData.patientId,
-      patientName: dispenseData.patientName,
-      medicineId: dispenseData.medicineId,
-      medicineName: dispenseData.medicineName,
-      batchNumber: dispenseData.batchNumber,
-      quantity: dispenseData.quantity,
-      unitPrice: dispenseData.unitPrice,
-      total: dispenseData.total,
-      date: dispenseData.date,
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      dispensedBy: dispenseData.dispensedBy,
-      status: 'Completed',
-    };
-    setDispensingHistory((prev) => [newDispensingRecord, ...prev]);
-
-    // 3. Add to Stock Movements
-    const newMovement = {
-      id: `MOV-${Date.now().toString().slice(-4)}`,
-      medicineId: dispenseData.medicineId,
-      medicineName: dispenseData.medicineName,
-      batchNumber: dispenseData.batchNumber,
-      type: 'Dispensed',
-      quantity: -dispenseData.quantity,
-      date: dispenseData.date,
-      reference: `Outpatient Slip (${dispenseData.patientName})`,
-      performedBy: dispenseData.dispensedBy,
-    };
-    setStockMovements((prev) => [newMovement, ...prev]);
-
-    // 4. If linked to prescription, mark prescription as Dispensed
-    if (dispenseData.prescriptionId) {
-      setPrescriptions((prev) =>
-        prev.map((p) =>
-          p.id === dispenseData.prescriptionId ? { ...p, status: 'Dispensed' } : p
-        )
-      );
+  // Handler for Stock In Submission (Persists to PostgreSQL)
+  const handleConfirmStockIn = async (stockInData) => {
+    try {
+      await receiveStockIn(stockInData);
+      showToast(`Received ${stockInData.quantity} units for ${stockInData.medicineName}. Stored in database.`);
+      setIsStockInOpen(false);
+      setStockInTargetMedId(null);
+      await loadPharmacyData();
+    } catch (err) {
+      console.error('Error recording stock in:', err);
+      alert(`Could not record stock in: ${err.message}`);
     }
   };
 
-  // Handler for Deleting Medicine
-  const handleConfirmDelete = (id) => {
-    setMedicines((prev) => prev.filter((m) => m.id !== id));
+  // Handler for Dispense Submission (Persists to PostgreSQL)
+  const handleConfirmDispense = async (dispenseData) => {
+    try {
+      await dispenseMedicines({
+        patientId: dispenseData.patientId,
+        patientName: dispenseData.patientName,
+        doctorName: dispenseData.doctorName,
+        items: [
+          {
+            medicineId: dispenseData.medicineId,
+            quantity: dispenseData.quantity,
+            unitPrice: dispenseData.unitPrice,
+          },
+        ],
+        discountAmount: dispenseData.discount || 0,
+        paymentMode: 'Cash',
+        notes: dispenseData.notes,
+      });
+
+      showToast(`Dispensed ${dispenseData.quantity} units to ${dispenseData.patientName}. Stock updated in database.`);
+      setIsDispenseOpen(false);
+      setDispenseTargetMedId(null);
+      setDispensePrescriptionData(null);
+      await loadPharmacyData();
+    } catch (err) {
+      console.error('Error dispensing medicine:', err);
+      alert(`Could not dispense medicine: ${err.message}`);
+    }
   };
 
-  // Handler for Quick Actions in PharmacyAlerts
+  // Handler for Deleting Medicine (Persists to PostgreSQL)
+  const handleConfirmDelete = async (id) => {
+    try {
+      await deleteMedicine(id);
+      showToast('Medicine removed from database.');
+      setDeleteTargetMedicine(null);
+      await loadPharmacyData();
+    } catch (err) {
+      console.error('Error deleting medicine:', err);
+      alert(`Could not delete medicine: ${err.message}`);
+    }
+  };
+
+  // Quick Action triggers
   const handleQuickAction = (action) => {
     if (action === 'add') {
       setEditingMedicine(null);
@@ -268,13 +255,13 @@ export default function PharmacyPage() {
     setIsDispenseOpen(true);
   };
 
-  // Direct Stock In from Expiry Alert or Table
+  // Direct Stock In from Table or Expiry Alert
   const handleStockInMedicine = (med) => {
     setStockInTargetMedId(med.id);
     setIsStockInOpen(true);
   };
 
-  // Direct Dispense from Medicine Table
+  // Direct Dispense from Table
   const handleDispenseMedicine = (med) => {
     setDispenseTargetMedId(med.id);
     setDispensePrescriptionData(null);
@@ -291,10 +278,10 @@ export default function PharmacyPage() {
 
   // Export CSV function
   const handleExportCSV = () => {
-    const headers = ['Medicine Name,Brand,Category,SKU,Batch No,Stock,Unit Price,Expiry Date,Status'];
+    const headers = ['Medicine Name,Generic Name,Category,SKU,Batch No,Stock,Unit Price,Expiry Date,Status'];
     const rows = filteredMedicines.map(
       (m) =>
-        `"${m.name}","${m.brandName || ''}","${m.category}","${m.sku || m.id}","${m.batchNumber}",${m.stockQuantity},${m.sellingPrice},"${m.expiryDate}","${m.status}"`
+        `"${m.name}","${m.genericName || ''}","${m.category}","${m.sku || m.id}","${m.batchNumber || m.batch_no || ''}",${m.stockQuantity || m.stock_qty || 0},${m.unitPrice || m.unit_price || 0},"${m.expiryDate || m.expiry_date || ''}","${m.status}"`
     );
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
@@ -317,7 +304,7 @@ export default function PharmacyPage() {
         className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-2xs transition-colors shrink-0"
       >
         <PackagePlus className="w-3.5 h-3.5 text-emerald-600" />
-        <span>Stock In</span>
+        <span>Stock In (GRN)</span>
       </button>
 
       <button
@@ -329,7 +316,7 @@ export default function PharmacyPage() {
         className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg shadow-2xs transition-colors shrink-0"
       >
         <ShoppingBag className="w-3.5 h-3.5 text-[#087E80]" />
-        <span>Dispense Medicine</span>
+        <span>Dispense (POS)</span>
       </button>
 
       <button
@@ -347,12 +334,20 @@ export default function PharmacyPage() {
 
   return (
     <DashboardLayout
-      title="Pharmacy Management"
-      subtitle="Manage medicines, inventory, prescriptions, dispensing, and stock alerts."
-      searchPlaceholder="Search medicines by name, brand, or SKU..."
+      title="Pharmacy & Inventory Management"
+      subtitle="Live database tracking of drug catalogue, batch stock, dispensing POS, and movement audit."
+      searchPlaceholder="Search medicines by name, generic, brand, or SKU..."
       actionButton={headerActionButtons}
     >
       <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
+        {/* Toast Notification */}
+        {toastMessage && (
+          <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-medium">{toastMessage}</span>
+          </div>
+        )}
+
         {/* 1. Summary Cards */}
         <PharmacyStats medicines={medicines} />
 
@@ -364,79 +359,89 @@ export default function PharmacyPage() {
           onSubTabChange={setInventorySubTab}
         />
 
-        {/* 3. Conditional Content Based on Active Main Tab */}
-        {mainTab === 'inventory' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left Area (Table & Toolbar) - 8 or 9 Cols */}
-            <div className="lg:col-span-8 xl:col-span-9 space-y-3.5 min-w-0">
-              {/* Inventory Filter Toolbar */}
-              <InventoryToolbar
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                categoryFilter={categoryFilter}
-                onCategoryChange={setCategoryFilter}
-                statusFilter={statusFilter}
-                onStatusChange={setStatusFilter}
-                manufacturerFilter={manufacturerFilter}
-                onManufacturerChange={setManufacturerFilter}
-                onClearFilters={handleClearFilters}
-                onExport={handleExportCSV}
-                resultCount={filteredMedicines.length}
-              />
-
-              {/* Medicine Inventory Table */}
-              <MedicineTable
-                medicines={filteredMedicines}
-                onViewDetails={setDetailsMedicine}
-                onEditMedicine={(med) => {
-                  setEditingMedicine(med);
-                  setIsAddMedicineOpen(true);
-                }}
-                onStockIn={handleStockInMedicine}
-                onDispense={handleDispenseMedicine}
-                onDeleteMedicine={setDeleteTargetMedicine}
-              />
-            </div>
-
-            {/* Right Area (Quick Actions, Expiry Alerts, Medicine Categories) - 4 or 3 Cols */}
-            <div className="lg:col-span-4 xl:col-span-3 space-y-4">
-              <PharmacyAlerts
-                medicines={medicines}
-                onQuickAction={handleQuickAction}
-                onStockInMedicine={handleStockInMedicine}
-              />
-            </div>
+        {/* Loading Spinner */}
+        {isLoading ? (
+          <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-400">
+            <Loader2 className="w-6 h-6 animate-spin text-[#087E80]" />
+            <span className="text-xs font-medium">Loading inventory from PostgreSQL...</span>
           </div>
-        )}
+        ) : (
+          <>
+            {/* 3. Conditional Content Based on Active Main Tab */}
+            {mainTab === 'inventory' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left Area (Table & Toolbar) */}
+                <div className="lg:col-span-8 xl:col-span-9 space-y-3.5 min-w-0">
+                  {/* Inventory Filter Toolbar */}
+                  <InventoryToolbar
+                    searchQuery={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    categoryFilter={categoryFilter}
+                    onCategoryChange={setCategoryFilter}
+                    statusFilter={statusFilter}
+                    onStatusChange={setStatusFilter}
+                    manufacturerFilter={manufacturerFilter}
+                    onManufacturerChange={setManufacturerFilter}
+                    onClearFilters={handleClearFilters}
+                    onExport={handleExportCSV}
+                    resultCount={filteredMedicines.length}
+                  />
 
-        {mainTab === 'prescriptions' && (
-          <PrescriptionTable
-            prescriptions={prescriptions}
-            onDispensePrescription={handleDispenseFromPrescription}
-            onViewPrescription={(rx) => {
-              handleDispenseFromPrescription(rx);
-            }}
-          />
-        )}
+                  {/* Medicine Inventory Table */}
+                  <MedicineTable
+                    medicines={filteredMedicines}
+                    onViewDetails={setDetailsMedicine}
+                    onEditMedicine={(med) => {
+                      setEditingMedicine(med);
+                      setIsAddMedicineOpen(true);
+                    }}
+                    onStockIn={handleStockInMedicine}
+                    onDispense={handleDispenseMedicine}
+                    onDeleteMedicine={setDeleteTargetMedicine}
+                  />
+                </div>
 
-        {mainTab === 'history' && (
-          <DispensingHistoryTable dispensingList={dispensingHistory} />
-        )}
+                {/* Right Area (Quick Actions, Expiry Alerts) */}
+                <div className="lg:col-span-4 xl:col-span-3 space-y-4">
+                  <PharmacyAlerts
+                    medicines={medicines}
+                    onQuickAction={handleQuickAction}
+                    onStockInMedicine={handleStockInMedicine}
+                  />
+                </div>
+              </div>
+            )}
 
-        {mainTab === 'movements' && (
-          <StockMovementsTable movements={stockMovements} />
-        )}
+            {mainTab === 'prescriptions' && (
+              <PrescriptionTable
+                prescriptions={prescriptions}
+                onDispensePrescription={handleDispenseFromPrescription}
+                onViewPrescription={(rx) => {
+                  handleDispenseFromPrescription(rx);
+                }}
+              />
+            )}
 
-        {mainTab === 'suppliers' && (
-          <SupplierTable
-            suppliers={suppliers}
-            onAddSupplier={(newSup) => setSuppliers((prev) => [newSup, ...prev])}
-            onUpdateSupplier={(updatedSup) =>
-              setSuppliers((prev) =>
-                prev.map((s) => (s.id === updatedSup.id ? updatedSup : s))
-              )
-            }
-          />
+            {mainTab === 'history' && (
+              <DispensingHistoryTable dispensingList={dispensingHistory} />
+            )}
+
+            {mainTab === 'movements' && (
+              <StockMovementsTable movements={stockMovements} />
+            )}
+
+            {mainTab === 'suppliers' && (
+              <SupplierTable
+                suppliers={suppliers}
+                onAddSupplier={(newSup) => setSuppliers((prev) => [newSup, ...prev])}
+                onUpdateSupplier={(updatedSup) =>
+                  setSuppliers((prev) =>
+                    prev.map((s) => (s.id === updatedSup.id ? updatedSup : s))
+                  )
+                }
+              />
+            )}
+          </>
         )}
 
         {/* 4. Slide-over Drawers and Dialogs */}

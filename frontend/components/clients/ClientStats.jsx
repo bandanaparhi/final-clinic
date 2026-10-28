@@ -6,10 +6,10 @@ import { useApp } from '@/context/AppContext';
 export default function ClientStats() {
   const { clients } = useApp();
 
-  // Baseline 49 clients as sample data requested
-  const totalCount = 49 + (clients.length > 8 ? clients.length - 8 : 0);
-  const newThisMonth = 12 + (clients.length > 8 ? clients.length - 8 : 0);
-  const activeClients = 36;
+  // Dynamic count strictly based on registered clients
+  const totalCount = clients ? clients.length : 0;
+  const newThisMonth = clients ? clients.length : 0;
+  const activeClients = clients ? clients.length : 0;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">

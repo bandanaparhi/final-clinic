@@ -17,9 +17,8 @@ import {
   Percent,
   Tag,
 } from 'lucide-react';
-import { initialClients } from '@/data/mockClients';
-import { initialDoctors } from '@/data/mockDoctors';
 import { invoiceCategories } from '@/data/mockInvoices';
+import { getPatients, getDoctors } from '@/services/api';
 import SelectMedicineModal from './SelectMedicineModal';
 import SelectServiceModal from './SelectServiceModal';
 import MedicineDiscountModal from './MedicineDiscountModal';
@@ -31,18 +30,20 @@ export default function CreateInvoiceDrawer({
   initialData = null, // object for edit, null for create
 }) {
   const isEdit = Boolean(initialData);
+  const [patients, setPatients] = useState([]);
+  const [doctors, setDoctors] = useState([]);
   const [isMedicineModalOpen, setIsMedicineModalOpen] = useState(false);
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
 
   const [formData, setFormData] = useState({
     invoiceNumber: '',
-    patientId: 'PAT-0012',
-    patientName: 'Priya Sharma',
-    patientPhone: '+91 98201 45872',
-    doctorId: 'DOC-001',
-    doctorName: 'Dr. Rohan Deshpande',
-    doctorSpecialty: 'Dermatology',
+    patientId: '',
+    patientName: '',
+    patientPhone: '',
+    doctorId: '',
+    doctorName: '',
+    doctorSpecialty: '',
     date: '2026-10-26',
     time: '11:00 AM',
     dueDate: '2026-10-26',
@@ -69,63 +70,81 @@ export default function CreateInvoiceDrawer({
   const [errors, setErrors] = useState({});
 
   useEffect(() => {
-    if (initialData) {
-      setFormData({
-        invoiceNumber: initialData.invoiceNumber || initialData.id,
-        patientId: initialData.patientId || 'PAT-0012',
-        patientName: initialData.patientName || 'Patient',
-        patientPhone: initialData.patientPhone || '',
-        doctorId: initialData.doctorId || 'DOC-001',
-        doctorName: initialData.doctorName || 'Dr. Rohan Deshpande',
-        doctorSpecialty: initialData.doctorSpecialty || 'Dermatology',
-        date: initialData.date || '2026-10-26',
-        time: initialData.time || '11:00 AM',
-        dueDate: initialData.dueDate || '2026-10-26',
-        invoiceType: initialData.invoiceType || 'Consultation',
-        items: initialData.items && initialData.items.length > 0 ? initialData.items : [
-          { id: 1, description: 'Consultation', category: 'Consultation', quantity: 1, unitPrice: initialData.total, discount: 0, total: initialData.total },
-        ],
-        taxPercentage: initialData.tax ? Math.round((initialData.tax / (initialData.subtotal || 1)) * 100) : 0,
-        amountPaid: initialData.amountPaid !== undefined ? initialData.amountPaid : initialData.total,
-        paymentStatus: initialData.status || 'Paid',
-        paymentMethod: initialData.paymentMethod || 'UPI',
-        transactionReference: initialData.transactionReference || '',
-        notes: initialData.notes || '',
-      });
-    } else {
-      const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-      setFormData({
-        invoiceNumber: `INV-2026-${randomSuffix}`,
-        patientId: 'PAT-0012',
-        patientName: 'Priya Sharma',
-        patientPhone: '+91 98201 45872',
-        doctorId: 'DOC-001',
-        doctorName: 'Dr. Rohan Deshpande',
-        doctorSpecialty: 'Dermatology',
-        date: '2026-10-26',
-        time: '11:00 AM',
-        dueDate: '2026-10-26',
-        invoiceType: 'Consultation',
-        items: [
-          {
-            id: 1,
-            description: 'Consultation (Dermatology)',
-            category: 'Consultation',
-            quantity: 1,
-            unitPrice: 750,
-            discount: 0,
-            total: 750,
-          },
-        ],
-        taxPercentage: 0,
-        amountPaid: 0,
-        paymentStatus: 'Pending',
-        paymentMethod: '',
-        transactionReference: '',
-        notes: '',
+    let isMounted = true;
+    if (isOpen) {
+      Promise.all([getPatients(), getDoctors()]).then(([pts, docs]) => {
+        if (!isMounted) return;
+        setPatients(pts || []);
+        setDoctors(docs || []);
+
+        if (initialData) {
+          setFormData({
+            invoiceNumber: initialData.invoiceNumber || initialData.id,
+            patientId: initialData.patientId || pts[0]?.id || '',
+            patientName: initialData.patientName || pts[0]?.name || 'Patient',
+            patientPhone: initialData.patientPhone || pts[0]?.phone || '',
+            doctorId: initialData.doctorId || docs[0]?.id || '',
+            doctorName: initialData.doctorName || docs[0]?.name || '',
+            doctorSpecialty: initialData.doctorSpecialty || docs[0]?.specialization || 'General OPD',
+            date: initialData.date || new Date().toISOString().split('T')[0],
+            time: initialData.time || '11:00 AM',
+            dueDate: initialData.dueDate || initialData.date || new Date().toISOString().split('T')[0],
+            invoiceType: initialData.invoiceType || 'Consultation',
+            items: initialData.items && initialData.items.length > 0 ? initialData.items : [
+              { id: 1, description: 'Consultation', category: 'Consultation', quantity: 1, unitPrice: initialData.total, discount: 0, total: initialData.total },
+            ],
+            taxPercentage: initialData.taxPercentage || 0,
+            amountPaid: initialData.amountPaid !== undefined ? initialData.amountPaid : initialData.total,
+            paymentStatus: initialData.status || 'Paid',
+            paymentMethod: initialData.paymentMethod || 'UPI',
+            transactionReference: initialData.transactionReference || '',
+            notes: initialData.notes || '',
+          });
+        } else {
+          const firstPatient = pts[0] || null;
+          const firstDoctor = docs[0] || null;
+          const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+          const today = new Date().toISOString().split('T')[0];
+
+          setFormData({
+            invoiceNumber: `INV-2026-${randomSuffix}`,
+            patientId: firstPatient ? firstPatient.id : '',
+            patientName: firstPatient ? firstPatient.name : '',
+            patientPhone: firstPatient ? firstPatient.phone : '',
+            doctorId: firstDoctor ? firstDoctor.id : '',
+            doctorName: firstDoctor ? firstDoctor.name : '',
+            doctorSpecialty: firstDoctor ? (firstDoctor.specialization || 'General OPD') : '',
+            date: today,
+            time: '11:00 AM',
+            dueDate: today,
+            invoiceType: 'Consultation',
+            items: [
+              {
+                id: 1,
+                description: 'Consultation (OPD)',
+                category: 'Consultation',
+                quantity: 1,
+                unitPrice: 750,
+                discount: 0,
+                total: 750,
+              },
+            ],
+            taxPercentage: 0,
+            amountPaid: 750,
+            paymentStatus: 'Paid',
+            paymentMethod: 'UPI',
+            transactionReference: '',
+            notes: '',
+          });
+        }
+      }).catch((err) => {
+        console.error('Failed to load patients/doctors in invoice drawer:', err);
       });
     }
-    setErrors({});
+
+    return () => {
+      isMounted = false;
+    };
   }, [initialData, isOpen]);
 
   if (!isOpen) return null;
@@ -133,13 +152,13 @@ export default function CreateInvoiceDrawer({
   // Patient Selection Handler
   const handlePatientSelect = (e) => {
     const selectedId = e.target.value;
-    const client = initialClients.find((c) => c.id === selectedId);
+    const client = patients.find((c) => c.id === selectedId);
     if (client) {
       setFormData((prev) => ({
         ...prev,
         patientId: client.id,
         patientName: client.name,
-        patientPhone: client.phone || '+91 98201 45872',
+        patientPhone: client.phone || '',
       }));
     }
   };
@@ -147,13 +166,13 @@ export default function CreateInvoiceDrawer({
   // Doctor Selection Handler
   const handleDoctorSelect = (e) => {
     const docId = e.target.value;
-    const doc = initialDoctors.find((d) => d.id === docId);
+    const doc = doctors.find((d) => d.id === docId);
     if (doc) {
       setFormData((prev) => ({
         ...prev,
         doctorId: doc.id,
         doctorName: doc.name,
-        doctorSpecialty: doc.specialization || doc.specialty || 'General Practice',
+        doctorSpecialty: doc.specialization || 'General OPD',
       }));
     }
   };
@@ -324,7 +343,7 @@ export default function CreateInvoiceDrawer({
       patientId: formData.patientId,
       patientName: formData.patientName,
       patientPhone: formData.patientPhone,
-      patientAvatar: initialClients.find((c) => c.id === formData.patientId)?.avatar || null,
+      patientAvatar: patients.find((c) => c.id === formData.patientId)?.avatar || null,
       doctorId: formData.doctorId,
       doctorName: formData.doctorName,
       doctorSpecialty: formData.doctorSpecialty,
@@ -411,11 +430,15 @@ export default function CreateInvoiceDrawer({
                     onChange={handlePatientSelect}
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   >
-                    {initialClients.map((client) => (
-                      <option key={client.id} value={client.id}>
-                        {client.name} ({client.id})
-                      </option>
-                    ))}
+                    {patients.length === 0 ? (
+                      <option value="">No registered patients found</option>
+                    ) : (
+                      patients.map((client) => (
+                        <option key={client.id} value={client.id}>
+                          {client.name} ({client.id})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -440,11 +463,15 @@ export default function CreateInvoiceDrawer({
                     onChange={handleDoctorSelect}
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   >
-                    {initialDoctors.map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        {doc.name} — {doc.specialization || doc.specialty || 'General Practice'}
-                      </option>
-                    ))}
+                    {doctors.length === 0 ? (
+                      <option value="">No doctors registered</option>
+                    ) : (
+                      doctors.map((doc) => (
+                        <option key={doc.id} value={doc.id}>
+                          {doc.name} — {doc.specialization || 'General OPD'}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 

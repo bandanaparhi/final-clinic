@@ -58,7 +58,16 @@ def create_doctor(payload: DoctorCreate, db: Session = Depends(get_db)):
             detail=f"Doctor with ID '{doc_id}' already exists",
         )
 
-    doc = Doctor(id=doc_id, **payload.dict(exclude={"id"}))
+    create_data = payload.dict(exclude={"id"})
+    if "day_slots" in create_data and create_data["day_slots"]:
+        day_slots = create_data.pop("day_slots")
+        if not create_data.get("slot1"):
+            create_data["slot1"] = {}
+        create_data["slot1"]["day_slots"] = day_slots
+    else:
+        create_data.pop("day_slots", None)
+
+    doc = Doctor(id=doc_id, **create_data)
     db.add(doc)
     db.commit()
     db.refresh(doc)
@@ -80,9 +89,32 @@ def update_doctor(
         )
 
     update_data = payload.dict(exclude_unset=True)
+    if "day_slots" in update_data:
+        day_slots_val = update_data.pop("day_slots")
+        current_slot1 = dict(doc.slot1 or {})
+        current_slot1["day_slots"] = day_slots_val
+        doc.slot1 = current_slot1
+
     for field, value in update_data.items():
         setattr(doc, field, value)
 
     db.commit()
     db.refresh(doc)
     return doc
+
+
+@router.delete("/{doctor_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_doctor(doctor_id: str, db: Session = Depends(get_db)):
+    """
+    Remove a doctor from registry.
+    """
+    doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+    if not doc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Doctor with ID '{doctor_id}' not found",
+        )
+    db.delete(doc)
+    db.commit()
+    return None
+

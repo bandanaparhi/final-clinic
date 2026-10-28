@@ -1,24 +1,51 @@
 'use client';
 
 import React from 'react';
-import { Pill, AlertTriangle, Calendar, Database, TrendingUp } from 'lucide-react';
+import { Pill, AlertTriangle, Calendar, Database, PackageCheck } from 'lucide-react';
 
 export default function PharmacyStats({ medicines = [] }) {
-  // Compute dynamic stats from actual medicine data
-  const totalMedicines = 248 + (medicines.length > 15 ? medicines.length - 15 : 0);
-  const lowStockCount = medicines.filter(m => m.stockQuantity > 0 && m.stockQuantity <= m.minimumStock).length;
-  const outOfStockCount = medicines.filter(m => m.stockQuantity === 0).length;
-  const expiredCount = medicines.filter(m => m.expiryDaysRemaining < 0).length;
-  const expiringSoonCount = medicines.filter(m => m.expiryDaysRemaining >= 0 && m.expiryDaysRemaining <= 30).length;
-  const totalAlerts = expiredCount + expiringSoonCount;
+  const totalMedicines = medicines.length;
+  
+  const today = new Date();
+  
+  let lowStockCount = 0;
+  let outOfStockCount = 0;
+  let expiredCount = 0;
+  let expiringSoonCount = 0;
+  let inStockCount = 0;
+  let totalValue = 0;
 
-  // Calculate stock value
-  const totalValue = medicines.reduce((acc, m) => acc + (m.stockQuantity * m.sellingPrice), 0);
-  const formattedValue = (124580 + (totalValue > 5000 ? Math.round(totalValue) : 0)).toLocaleString('en-IN');
+  medicines.forEach((m) => {
+    const qty = Number(m.stockQuantity ?? m.stock_qty ?? 0);
+    const reorder = Number(m.minimumStock ?? m.reorder_level ?? 20);
+    const price = Number(m.unitPrice ?? m.unit_price ?? 0);
+    totalValue += qty * price;
+
+    if (m.expiryDate || m.expiry_date) {
+      const expDate = new Date(m.expiryDate || m.expiry_date);
+      const diffDays = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) {
+        expiredCount += 1;
+      } else if (diffDays <= 90) {
+        expiringSoonCount += 1;
+      }
+    }
+
+    if (qty <= 0) {
+      outOfStockCount += 1;
+    } else if (qty <= reorder) {
+      lowStockCount += 1;
+    } else {
+      inStockCount += 1;
+    }
+  });
+
+  const totalAlerts = expiredCount + expiringSoonCount;
+  const formattedValue = Math.round(totalValue).toLocaleString('en-IN');
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      {/* Card 1: Total Medicines */}
+      {/* Card 1: Total Catalogue Medicines */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500">Total Medicines</span>
@@ -34,15 +61,15 @@ export default function PharmacyStats({ medicines = [] }) {
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] text-emerald-600 font-semibold">
-          <TrendingUp className="w-3.5 h-3.5" />
-          <span>12% from last month</span>
+          <PackageCheck className="w-3.5 h-3.5" />
+          <span>{inStockCount} items in stock</span>
         </div>
       </div>
 
       {/* Card 2: Low Stock Items */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Low Stock Items</span>
+          <span className="text-xs font-medium text-slate-500">Low Stock & Out of Stock</span>
           <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
             <AlertTriangle className="w-4 h-4" />
           </div>
@@ -50,20 +77,22 @@ export default function PharmacyStats({ medicines = [] }) {
 
         <div className="my-1.5">
           <div className="text-2xl font-bold text-slate-900 tracking-tight">
-            {18 + (lowStockCount > 4 ? lowStockCount - 4 : 0)}
+            {lowStockCount + outOfStockCount}
           </div>
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 text-[11px] text-amber-600 font-medium">
           <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-          <span>{lowStockCount + outOfStockCount} items need restocking</span>
+          <span>
+            {lowStockCount} low stock · {outOfStockCount} out of stock
+          </span>
         </div>
       </div>
 
       {/* Card 3: Expired / Expiring Soon */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Expired / Expiring Soon</span>
+          <span className="text-xs font-medium text-slate-500">Expiry Warnings</span>
           <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-500">
             <Calendar className="w-4 h-4" />
           </div>
@@ -71,24 +100,24 @@ export default function PharmacyStats({ medicines = [] }) {
 
         <div className="my-1.5">
           <div className="text-2xl font-bold text-slate-900 tracking-tight">
-            {totalAlerts || 6}
+            {totalAlerts}
           </div>
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] font-medium text-slate-600">
           <span className="flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block" />
-            <span className="text-rose-600 font-semibold">{expiredCount || 3} expired</span>
+            <span className="text-rose-600 font-semibold">{expiredCount} expired</span>
           </span>
           <span>·</span>
           <span className="flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-            <span className="text-amber-700">{expiringSoonCount || 3} expiring in 30 days</span>
+            <span className="text-amber-700">{expiringSoonCount} expiring &lt;90d</span>
           </span>
         </div>
       </div>
 
-      {/* Card 4: Total Stock Value */}
+      {/* Card 4: Total Stock Valuation */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500">Total Stock Value</span>
@@ -104,7 +133,7 @@ export default function PharmacyStats({ medicines = [] }) {
         </div>
 
         <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 font-medium">
-          Based on current stock
+          Calculated from live database quantities
         </div>
       </div>
     </div>

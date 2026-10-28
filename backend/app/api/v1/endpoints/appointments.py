@@ -64,20 +64,71 @@ def get_appointment_by_id(appointment_id: str, db: Session = Depends(get_db)):
     return apt
 
 
+from app.models.patient import Patient
+from app.models.doctor import Doctor
+
 @router.post("/", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
 def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)):
     """
-    Book a new appointment with automatic sequential serial number and token for that date.
+    Book a new appointment with automatic database-managed token and patient UHID.
     """
-    # Calculate daily token/serial number: max serial on this date + 1
+    # 1. Validate that doctor exists in database
+    doctor = db.query(Doctor).filter(Doctor.id == payload.doctor_id).first()
+    if not doctor and payload.doctor_id:
+        # Fallback to check if any doctor exists
+        any_doc = db.query(Doctor).first()
+        if not any_doc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No doctors are registered in the database. Please register a doctor in Doctors & Staff first.",
+            )
+        doctor = any_doc
+
+    doc_id = doctor.id if doctor else payload.doctor_id
+    doc_name = doctor.name if doctor else payload.doctor_name
+    spec = doctor.specialization if doctor else payload.specialization
+
+    # 2. Database Patient ID / UHID Resolution
+    patient_id = payload.patient_id
+    if not patient_id and payload.patient_phone:
+        existing_patient = (
+            db.query(Patient)
+            .filter(
+                or_(
+                    Patient.mobile == payload.patient_phone,
+                    Patient.name == payload.patient_name,
+                )
+            )
+            .first()
+        )
+        if existing_patient:
+            patient_id = existing_patient.id
+        else:
+            pat_count = db.query(Patient).count()
+            patient_id = f"UHID-2026-{1001 + pat_count}"
+            new_patient = Patient(
+                id=patient_id,
+                name=payload.patient_name,
+                mobile=payload.patient_phone,
+                doctor=doc_name,
+                type=spec or "General OPD",
+            )
+            db.add(new_patient)
+            db.flush()
+    elif not patient_id:
+        pat_count = db.query(Patient).count()
+        patient_id = f"UHID-2026-{1001 + pat_count}"
+
+    # 3. Calculate daily sequential token/serial number from database
     max_serial = (
         db.query(func.max(Appointment.serial_no))
         .filter(Appointment.date == payload.date)
         .scalar()
     ) or 0
     next_serial = max_serial + 1
+    token = f"#{next_serial}"
 
-    # Auto-generate appointment ID if not provided
+    # 4. Generate sequential Appointment ID from database
     apt_id = payload.id
     if not apt_id:
         total_apts = db.query(Appointment).count()
@@ -87,15 +138,31 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
     start_min = payload.start_minutes or 540
     end_min = payload.end_minutes or 570
 
-    token = payload.token or f"#{next_serial}"
+    apt_data = payload.dict(
+        exclude={
+            "id",
+            "serial_no",
+            "token",
+            "start_minutes",
+            "end_minutes",
+            "patient_id",
+            "doctor_id",
+            "doctor_name",
+            "specialization",
+        }
+    )
 
     apt = Appointment(
         id=apt_id,
         serial_no=next_serial,
         token=token,
+        patient_id=patient_id,
+        doctor_id=doc_id,
+        doctor_name=doc_name,
+        specialization=spec,
         start_minutes=start_min,
         end_minutes=end_min,
-        **payload.dict(exclude={"id", "serial_no", "token", "start_minutes", "end_minutes"})
+        **apt_data,
     )
     db.add(apt)
     db.commit()

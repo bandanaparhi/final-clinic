@@ -29,7 +29,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
             </p>
           </div>
         ) : (
-          <table className="w-full text-left border-collapse">
+          <table className="w-full min-w-[850px] text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-100 bg-white">
                 <th className="py-2.5 px-4 text-[10px] font-bold text-slate-400 uppercase tracking-wider whitespace-nowrap">
@@ -138,7 +138,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
                   {/* Column 5: Consulting Doctor */}
                   <td className="py-3 px-4 whitespace-nowrap">
                     <div className="font-semibold text-slate-800">
-                      {client.doctor || client.lastServiceTeam || 'Dr. Rohan Deshpande'}
+                      {client.doctor || client.lastServiceTeam || '—'}
                     </div>
                   </td>
 

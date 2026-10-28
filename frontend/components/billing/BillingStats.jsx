@@ -3,25 +3,45 @@
 import React from 'react';
 import { Wallet, CheckCircle2, Clock, XCircle, ArrowUpRight } from 'lucide-react';
 
-export default function BillingStats({ invoices = [] }) {
-  // Derive metrics dynamically from invoices with realistic fallback
-  const totalRevenue = invoices
-    .filter((inv) => inv.status === 'Paid' || inv.status === 'Partially Paid')
-    .reduce((sum, inv) => sum + (inv.amountPaid || inv.total || 0), 0) || 124580;
+export default function BillingStats({ invoices = [], analytics = null }) {
+  // Derive metrics dynamically from PostgreSQL analytics or live invoices
+  const totalRevenue = analytics?.total_revenue !== undefined
+    ? analytics.total_revenue
+    : invoices
+        .filter((inv) => inv.status === 'Paid' || inv.status === 'Partially Paid')
+        .reduce((sum, inv) => sum + (inv.amountPaid || inv.total || 0), 0);
 
-  const paidInvoicesCount = invoices.filter((inv) => inv.status === 'Paid').length || 156;
-  const totalInvoicesCount = invoices.length || 190;
-  const paidPercent = Math.round((paidInvoicesCount / totalInvoicesCount) * 100) || 82;
+  const paidInvoicesCount = analytics?.paid_invoices_count !== undefined
+    ? analytics.paid_invoices_count
+    : invoices.filter((inv) => inv.status === 'Paid').length;
+
+  const totalInvoicesCount = analytics?.total_invoices_count !== undefined
+    ? analytics.total_invoices_count
+    : invoices.length;
+
+  const paidPercent = totalInvoicesCount > 0
+    ? Math.round((paidInvoicesCount / totalInvoicesCount) * 100)
+    : 0;
 
   const pendingInvoices = invoices.filter((inv) => inv.status === 'Pending' || inv.status === 'Partially Paid');
-  const pendingCount = pendingInvoices.length || 28;
-  const pendingAmount = pendingInvoices.reduce((sum, inv) => sum + (inv.balanceDue || inv.total || 0), 0) || 24350;
+  const pendingCount = analytics?.pending_count !== undefined
+    ? analytics.pending_count
+    : pendingInvoices.length;
+
+  const pendingAmount = analytics?.pending_amount !== undefined
+    ? analytics.pending_amount
+    : pendingInvoices.reduce((sum, inv) => sum + (inv.balanceDue || inv.total || 0), 0);
 
   const cancelledOrRefunded = invoices.filter((inv) => inv.status === 'Cancelled' || inv.status === 'Refunded');
-  const cancelledRefundedCount = cancelledOrRefunded.length || 6;
-  const refundedAmount = cancelledOrRefunded
-    .filter((inv) => inv.status === 'Refunded')
-    .reduce((sum, inv) => sum + (inv.total || 0), 0) || 4200;
+  const cancelledRefundedCount = analytics?.cancelled_refunded_count !== undefined
+    ? analytics.cancelled_refunded_count
+    : cancelledOrRefunded.length;
+
+  const refundedAmount = analytics?.refunded_amount !== undefined
+    ? analytics.refunded_amount
+    : cancelledOrRefunded
+        .filter((inv) => inv.status === 'Refunded')
+        .reduce((sum, inv) => sum + (inv.total || 0), 0);
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
@@ -39,7 +59,7 @@ export default function BillingStats({ invoices = [] }) {
           </div>
           <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
             <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>18% from last month</span>
+            <span>Live Database Collections</span>
           </div>
         </div>
       </div>
@@ -58,7 +78,7 @@ export default function BillingStats({ invoices = [] }) {
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>{paidPercent}% of total invoices</span>
+            <span>{paidPercent}% of {totalInvoicesCount} total invoices</span>
           </div>
         </div>
       </div>
@@ -66,7 +86,7 @@ export default function BillingStats({ invoices = [] }) {
       {/* Card 3: Pending Payments */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Pending Payments</span>
+          <span className="text-xs font-medium text-slate-500">Pending Receivables</span>
           <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
             <Clock className="w-4 h-4" />
           </div>
@@ -85,7 +105,7 @@ export default function BillingStats({ invoices = [] }) {
       {/* Card 4: Cancelled/Refunded */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Cancelled/Refunded</span>
+          <span className="text-xs font-medium text-slate-500">Cancelled / Refunded</span>
           <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-500">
             <XCircle className="w-4 h-4" />
           </div>
@@ -95,7 +115,6 @@ export default function BillingStats({ invoices = [] }) {
             {cancelledRefundedCount}
           </div>
           <div className="mt-1 flex items-center gap-1 text-[11px] text-rose-600 font-medium">
-            <span>✕</span>
             <span>₹{refundedAmount.toLocaleString('en-IN')} refunded</span>
           </div>
         </div>

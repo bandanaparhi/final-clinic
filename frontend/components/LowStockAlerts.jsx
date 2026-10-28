@@ -19,40 +19,46 @@ export default function LowStockAlerts() {
       </div>
 
       {/* Rows */}
-      <div className="space-y-3 pt-1">
-        {stockAlerts.map((item) => {
-          const percentage = Math.min(Math.round((item.current / item.min) * 100), 100);
-          const isCritical = item.severity === 'critical' || item.current <= item.min * 0.2;
+      {stockAlerts.length === 0 ? (
+        <div className="py-6 text-center text-xs text-slate-400">
+          0 low stock alerts · All supplies optimal
+        </div>
+      ) : (
+        <div className="space-y-3 pt-1">
+          {stockAlerts.map((item) => {
+            const percentage = Math.min(Math.round((item.current / item.min) * 100), 100);
+            const isCritical = item.severity === 'critical' || item.current <= item.min * 0.2;
 
-          return (
-            <div key={item.id} className="group">
-              <div className="flex items-center justify-between text-xs mb-1">
-                <span className="text-slate-700 font-medium group-hover:text-slate-900 transition-colors">
-                  {item.name}
-                </span>
-                <span className="text-[11px] text-slate-400 font-mono">
-                  <span className={`font-semibold ${isCritical ? 'text-rose-600' : 'text-slate-700'}`}>
-                    {item.current}
+            return (
+              <div key={item.id} className="group">
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="text-slate-700 font-medium group-hover:text-slate-900 transition-colors">
+                    {item.name}
                   </span>
-                  {' '}/ {item.min}
-                </span>
-              </div>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    <span className={`font-semibold ${isCritical ? 'text-rose-600' : 'text-slate-700'}`}>
+                      {item.current}
+                    </span>
+                    {' '}/ {item.min}
+                  </span>
+                </div>
 
-              {/* Thin horizontal stock bar matching screenshot */}
-              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    isCritical
-                      ? 'bg-rose-500'
-                      : 'bg-amber-500'
-                  }`}
-                  style={{ width: `${Math.max(percentage, 6)}%` }}
-                />
+                {/* Thin horizontal stock bar matching screenshot */}
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${
+                      isCritical
+                        ? 'bg-rose-500'
+                        : 'bg-amber-500'
+                    }`}
+                    style={{ width: `${Math.max(percentage, 6)}%` }}
+                  />
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

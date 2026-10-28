@@ -1,53 +1,55 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, CalendarClock, Clock, Calendar, Sun, Moon } from 'lucide-react';
-import { mockDoctors } from '@/data/mockDoctors';
+import { X, CalendarClock, Clock, Calendar, Sun, Moon, AlertCircle } from 'lucide-react';
+import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
 
 export default function RescheduleAppointmentModal({
   appointment,
   isOpen,
   onClose,
   onSaveReschedule,
+  doctors = [],
 }) {
   const [newDate, setNewDate] = useState('2026-10-26');
-  const [selectedSlot, setSelectedSlot] = useState('SLOT_1'); // 'SLOT_1' | 'SLOT_2'
+  const [selectedSlotId, setSelectedSlotId] = useState('');
   const [newTime, setNewTime] = useState('09:00 AM');
 
-  // Doctor slot configurations
-  const doc = mockDoctors.find((d) => d.id === appointment?.doctorId) || mockDoctors[0];
+  // Doctor resolution strictly from database doctors or appointment metadata
+  const doc =
+    doctors.find((d) => d.id === appointment?.doctorId) ||
+    doctors.find((d) => d.name === appointment?.doctorName) ||
+    null;
 
-  const slot1Config = doc?.slot1 || {
-    name: 'Morning OPD',
-    startTime: '09:00 AM',
-    endTime: '01:00 PM',
-  };
-
-  const slot2Config = doc?.slot2 || {
-    name: 'Evening OPD',
-    startTime: '04:00 PM',
-    endTime: '08:00 PM',
-  };
+  const dayKey = getDayKeyFromDate(newDate);
+  const availableSlots = getDoctorSlotsForDay(doc, newDate);
+  const isDoctorAvailable = availableSlots.length > 0;
 
   useEffect(() => {
     if (appointment) {
       setNewDate(appointment.date || '2026-10-26');
       setNewTime(appointment.startTime || '09:00 AM');
-      const isEvening =
-        appointment.startTime &&
-        appointment.startTime.toLowerCase().includes('pm') &&
-        !appointment.startTime.includes('12:');
-      setSelectedSlot(isEvening ? 'SLOT_2' : 'SLOT_1');
+      if (appointment.slotId) {
+        setSelectedSlotId(appointment.slotId);
+      }
     }
   }, [appointment]);
 
-  const handleSlotSelect = (slotKey) => {
-    setSelectedSlot(slotKey);
-    if (slotKey === 'SLOT_1') {
-      setNewTime(slot1Config.startTime);
+  useEffect(() => {
+    if (availableSlots.length > 0) {
+      const match = availableSlots.find((s) => s.id === selectedSlotId);
+      if (!match) {
+        setSelectedSlotId(availableSlots[0].id);
+        setNewTime(availableSlots[0].startTime);
+      }
     } else {
-      setNewTime(slot2Config.startTime);
+      setSelectedSlotId('');
     }
+  }, [availableSlots, selectedSlotId, newDate]);
+
+  const handleSlotSelect = (slot) => {
+    setSelectedSlotId(slot.id);
+    setNewTime(slot.startTime);
   };
 
   useEffect(() => {
@@ -65,12 +67,19 @@ export default function RescheduleAppointmentModal({
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    const activeSlotConfig = selectedSlot === 'SLOT_1' ? slot1Config : slot2Config;
+    const activeSlotConfig =
+      availableSlots.find((s) => s.id === selectedSlotId) ||
+      availableSlots[0] || {
+        id: selectedSlotId || 'SLOT_1',
+        name: 'OPD Slot',
+        startTime: newTime || '09:00 AM',
+        endTime: '01:00 PM',
+      };
 
     onSaveReschedule(appointment.id, {
       date: newDate,
-      slotId: selectedSlot,
-      slotName: selectedSlot === 'SLOT_1' ? 'Slot 1: Morning OPD' : 'Slot 2: Evening OPD',
+      slotId: activeSlotConfig.id,
+      slotName: activeSlotConfig.name || 'OPD Slot',
       slotRange: `${activeSlotConfig.startTime} – ${activeSlotConfig.endTime}`,
       startTime: newTime || activeSlotConfig.startTime,
       endTime: activeSlotConfig.endTime,
@@ -96,7 +105,7 @@ export default function RescheduleAppointmentModal({
                 Reschedule Appointment
               </h3>
               <p className="text-[10px] text-slate-500">
-                {appointment.patientName} · {appointment.doctorName}
+                {appointment.patientName} · {appointment.doctorName || appointment.doctor || 'Doctor'}
               </p>
             </div>
           </div>
@@ -111,8 +120,11 @@ export default function RescheduleAppointmentModal({
         {/* Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs text-slate-800">
           <div>
-            <label className="block text-slate-700 font-semibold mb-1">
-              New Date
+            <label className="block text-slate-700 font-semibold mb-1 flex items-center justify-between">
+              <span>New Appointment Date</span>
+              <span className="text-[11px] font-semibold text-[#087E80]">
+                Day: {dayKey}
+              </span>
             </label>
             <input
               type="date"
@@ -123,54 +135,59 @@ export default function RescheduleAppointmentModal({
             />
           </div>
 
-          {/* 2-Slot Selector */}
+          {/* Slot Selector */}
           <div>
-            <label className="block text-slate-700 font-semibold mb-1.5">
-              Select Doctor OPD Slot (2 slots)
+            <label className="block text-slate-700 font-semibold mb-1.5 flex items-center justify-between">
+              <span>Doctor OPD Slot</span>
+              <span className="text-slate-400 font-normal">
+                {isDoctorAvailable
+                  ? `(${availableSlots.length} slot${availableSlots.length > 1 ? 's' : ''} on ${dayKey})`
+                  : `(Doctor Off on ${dayKey})`}
+              </span>
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              {/* Slot 1: Morning */}
-              <div
-                onClick={() => handleSlotSelect('SLOT_1')}
-                className={`p-2.5 rounded-lg border cursor-pointer select-none transition-all ${
-                  selectedSlot === 'SLOT_1'
-                    ? 'border-[#087E80] bg-teal-50/50 ring-1 ring-[#087E80]'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-slate-900 font-bold text-[11px] mb-1">
-                  <Sun className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Slot 1: Morning</span>
-                </div>
-                <div className="font-mono font-bold text-xs text-[#087E80]">
-                  {slot1Config.startTime} – {slot1Config.endTime}
-                </div>
-              </div>
 
-              {/* Slot 2: Evening */}
-              <div
-                onClick={() => handleSlotSelect('SLOT_2')}
-                className={`p-2.5 rounded-lg border cursor-pointer select-none transition-all ${
-                  selectedSlot === 'SLOT_2'
-                    ? 'border-[#087E80] bg-indigo-50/40 ring-1 ring-[#087E80]'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 text-slate-900 font-bold text-[11px] mb-1">
-                  <Moon className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Slot 2: Evening</span>
-                </div>
-                <div className="font-mono font-bold text-xs text-indigo-700">
-                  {slot2Config.startTime} – {slot2Config.endTime}
-                </div>
+            {!isDoctorAvailable ? (
+              <div className="p-3 rounded-lg border border-amber-200 bg-amber-50/50 flex items-center gap-2 text-amber-800 text-[11px]">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Doctor has no available slots on {dayKey}. Please select another date.</span>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {availableSlots.map((slot) => {
+                  const isSelected = selectedSlotId === slot.id;
+                  const isEvening = slot.name.toLowerCase().includes('evening') || slot.name.toLowerCase().includes('night');
+                  return (
+                    <div
+                      key={slot.id}
+                      onClick={() => handleSlotSelect(slot)}
+                      className={`p-2.5 rounded-lg border cursor-pointer select-none transition-all ${
+                        isSelected
+                          ? 'border-[#087E80] bg-teal-50/50 ring-1 ring-[#087E80]'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-slate-900 font-bold text-[11px] mb-1">
+                        {isEvening ? (
+                          <Moon className="w-3.5 h-3.5 text-indigo-500" />
+                        ) : (
+                          <Sun className="w-3.5 h-3.5 text-amber-500" />
+                        )}
+                        <span>{slot.name}</span>
+                      </div>
+                      <div className="font-mono font-bold text-xs text-[#087E80]">
+                        {slot.startTime} – {slot.endTime}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Consultation arrival time */}
           <div>
             <label className="block text-slate-700 font-semibold mb-1">
-              Consultation Arrival Time
+              Consultation Time
             </label>
             <div className="relative">
               <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
@@ -178,29 +195,9 @@ export default function RescheduleAppointmentModal({
                 type="text"
                 value={newTime}
                 onChange={(e) => setNewTime(e.target.value)}
-                placeholder={selectedSlot === 'SLOT_1' ? slot1Config.startTime : slot2Config.startTime}
                 className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                 required
               />
-            </div>
-            <div className="flex flex-wrap gap-1 mt-1.5">
-              {(selectedSlot === 'SLOT_1'
-                ? ['09:00 AM', '09:30 AM', '10:00 AM', '11:00 AM', '12:00 PM']
-                : ['04:00 PM', '04:30 PM', '05:00 PM', '06:00 PM', '07:00 PM']
-              ).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setNewTime(t)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-mono font-medium transition-colors ${
-                    newTime === t
-                      ? 'bg-[#087E80] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
             </div>
           </div>
 
@@ -214,7 +211,8 @@ export default function RescheduleAppointmentModal({
             </button>
             <button
               type="submit"
-              className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-semibold text-xs shadow-xs transition-colors"
+              disabled={!isDoctorAvailable}
+              className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs shadow-xs transition-colors"
             >
               Update Slot
             </button>

@@ -10,12 +10,12 @@ class PatientBase(BaseModel):
     age: Optional[int] = 34
     gender: Optional[str] = "Male"
     blood_group: Optional[str] = "B+"
-    type: Optional[str] = "Dermatology OPD"  # Department / Specialty
+    type: Optional[str] = None  # Department / Specialty
     mobile: str = Field(..., example="9845011092")
     formatted_mobile: Optional[str] = None
     email: Optional[str] = None
     address: Optional[str] = None
-    doctor: Optional[str] = "Dr. Rohan Deshpande"  # Consulting Doctor
+    doctor: Optional[str] = None  # Consulting Doctor
     diagnosis: Optional[str] = None
     allergies: Optional[str] = None
     vitals: Optional[Dict[str, Any]] = None

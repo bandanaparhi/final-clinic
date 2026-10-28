@@ -1,0 +1,125 @@
+{
+  "doctors": [
+    {
+      "id": "DOC-893",
+      "name": "Dr. jiyu",
+      "specialization": "Dermatology",
+      "avatar": "J",
+      "avatar_bg": "bg-emerald-600",
+      "available": true,
+      "status": "Active",
+      "room": "OPD-159",
+      "phone": "+91 98450 58700",
+      "email": "jiyu@clinic.com",
+      "working_days": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      "slot1": {
+        "name": "Morning OPD",
+        "startTime": "09:00 AM",
+        "endTime": "01:00 PM",
+        "maxCapacity": 10
+      },
+      "slot2": {
+        "name": "Evening OPD",
+        "startTime": "04:00 PM",
+        "endTime": "08:00 PM",
+        "maxCapacity": 10
+      },
+      "day_slots": {
+        "Mon": {
+          "enabled": true,
+          "slots": [
+            { "id": "Mon_s1", "name": "Morning OPD", "startTime": "09:00 AM", "endTime": "01:00 PM", "maxCapacity": 10 },
+            { "id": "Mon_s2", "name": "Evening OPD", "startTime": "04:00 PM", "endTime": "08:00 PM", "maxCapacity": 10 }
+          ]
+        },
+        "Tue": {
+          "enabled": true,
+          "slots": [
+            { "id": "Tue_s1", "name": "Morning OPD", "startTime": "09:00 AM", "endTime": "01:00 PM", "maxCapacity": 10 },
+            { "id": "Tue_s2", "name": "Evening OPD", "startTime": "04:00 PM", "endTime": "08:00 PM", "maxCapacity": 10 }
+          ]
+        },
+        "Wed": {
+          "enabled": true,
+          "slots": [
+            { "id": "Wed_s1", "name": "Morning OPD", "startTime": "09:00 AM", "endTime": "01:00 PM", "maxCapacity": 10 },
+            { "id": "Wed_s2", "name": "Evening OPD", "startTime": "04:00 PM", "endTime": "08:00 PM", "maxCapacity": 10 }
+          ]
+        },
+        "Thu": {
+          "enabled": true,
+          "slots": [
+            { "id": "Thu_s1", "name": "Morning OPD", "startTime": "09:00 AM", "endTime": "01:00 PM", "maxCapacity": 10 },
+            { "id": "Thu_s2", "name": "Evening OPD", "startTime": "04:00 PM", "endTime": "08:00 PM", "maxCapacity": 10 }
+          ]
+        },
+        "Fri": {
+          "enabled": true,
+          "slots": [
+            { "id": "Fri_s1", "name": "Morning OPD", "startTime": "09:00 AM", "endTime": "01:00 PM", "maxCapacity": 10 },
+            { "id": "Fri_1793217221351", "name": "Evening OPD", "startTime": "04:00 PM", "endTime": "08:00 PM", "maxCapacity": 10 }
+          ]
+        },
+        "Sat": {
+          "enabled": true,
+          "slots": [
+            { "id": "Sat_s1", "name": "Morning OPD", "startTime": "09:00 AM", "endTime": "01:00 PM", "maxCapacity": 10 }
+          ]
+        },
+        "Sun": {
+          "enabled": true,
+          "slots": []
+        }
+      }
+    }
+  ],
+  "patients": [
+    {
+      "id": "UHID-2026-1001",
+      "name": "Vikram Malhotra",
+      "mobile": "+91 98765 01234",
+      "doctor": "Dr. jiyu",
+      "type": "Dermatology"
+    }
+  ],
+  "appointments": [
+    {
+      "id": "APT-501",
+      "serial_no": 1,
+      "token": "#1",
+      "patient_id": "PAT-201",
+      "patient_name": "e",
+      "patient_phone": "+91 98450 00000",
+      "doctor_id": "DOC-893",
+      "doctor_name": "Dr. jiyu",
+      "specialization": "Dermatology",
+      "date": "2026-10-26",
+      "start_time": "09:00 AM",
+      "end_time": "01:00 PM",
+      "start_minutes": 540,
+      "end_minutes": 570,
+      "status": "Scheduled",
+      "appointment_type": "General Consultation",
+      "notes": "New clinic consultation booked via calendar."
+    },
+    {
+      "id": "APT-502",
+      "serial_no": 2,
+      "token": "#2",
+      "patient_id": "UHID-2026-1001",
+      "patient_name": "Vikram Malhotra",
+      "patient_phone": "+91 98765 01234",
+      "doctor_id": "DOC-893",
+      "doctor_name": "Dr. jiyu",
+      "specialization": "Dermatology",
+      "date": "2026-10-26",
+      "start_time": "09:00 AM",
+      "end_time": "01:00 PM",
+      "start_minutes": 540,
+      "end_minutes": 780,
+      "status": "Scheduled",
+      "appointment_type": "General Consultation",
+      "notes": "Patient booked consultation directly"
+    }
+  ]
+}

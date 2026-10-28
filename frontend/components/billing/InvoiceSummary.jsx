@@ -6,24 +6,24 @@ import { ChevronDown } from 'lucide-react';
 export default function InvoiceSummary({ invoices = [] }) {
   const [period, setPeriod] = useState('This Month');
 
-  // Compute live counts and amounts
-  const totalInvoices = invoices.length || 190;
+  // Compute live counts and amounts from database invoices
+  const totalInvoices = invoices.length;
 
   const paidInvoices = invoices.filter((i) => i.status === 'Paid');
-  const paidCount = paidInvoices.length || 156;
-  const paidAmount = paidInvoices.reduce((sum, i) => sum + (i.total || 0), 0) || 124580;
+  const paidCount = paidInvoices.length;
+  const paidAmount = paidInvoices.reduce((sum, i) => sum + (i.amountPaid || i.total || 0), 0);
 
   const pendingInvoices = invoices.filter((i) => i.status === 'Pending' || i.status === 'Partially Paid');
-  const pendingCount = pendingInvoices.length || 28;
-  const pendingAmount = pendingInvoices.reduce((sum, i) => sum + (i.balanceDue || i.total || 0), 0) || 24350;
+  const pendingCount = pendingInvoices.length;
+  const pendingAmount = pendingInvoices.reduce((sum, i) => sum + (i.balanceDue || i.total || 0), 0);
 
   const cancelledInvoices = invoices.filter((i) => i.status === 'Cancelled');
-  const cancelledCount = cancelledInvoices.length || 4;
-  const cancelledAmount = cancelledInvoices.reduce((sum, i) => sum + (i.total || 0), 0) || 3200;
+  const cancelledCount = cancelledInvoices.length;
+  const cancelledAmount = cancelledInvoices.reduce((sum, i) => sum + (i.total || 0), 0);
 
   const refundedInvoices = invoices.filter((i) => i.status === 'Refunded');
-  const refundedCount = refundedInvoices.length || 2;
-  const refundedAmount = refundedInvoices.reduce((sum, i) => sum + (i.total || 0), 0) || 1000;
+  const refundedCount = refundedInvoices.length;
+  const refundedAmount = refundedInvoices.reduce((sum, i) => sum + (i.total || 0), 0);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">

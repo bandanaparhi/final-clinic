@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Plus } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
@@ -18,15 +18,23 @@ import CancelInvoiceDialog from '@/components/billing/CancelInvoiceDialog';
 import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
 
-import { initialInvoices } from '@/data/mockInvoices';
-import { initialPayments } from '@/data/mockPayments';
-import { initialPaymentMethods } from '@/data/mockPaymentMethods';
+import {
+  getInvoices,
+  createInvoice,
+  updateInvoice,
+  recordInvoicePayment,
+  cancelInvoice,
+  refundInvoice,
+  getBillingAnalytics,
+  getBillingPayments,
+} from '@/services/api';
 
 export default function BillingPage() {
-  // Main State
-  const [invoices, setInvoices] = useState(initialInvoices);
-  const [payments, setPayments] = useState(initialPayments);
-  const [paymentMethods, setPaymentMethods] = useState(initialPaymentMethods);
+  // Main Database State
+  const [invoices, setInvoices] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [analytics, setAnalytics] = useState(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'pending' | 'paid' | 'cancelled' | 'refunded'
@@ -44,6 +52,30 @@ export default function BillingPage() {
   const [cancelTargetInvoice, setCancelTargetInvoice] = useState(null);
   const [refundTargetInvoice, setRefundTargetInvoice] = useState(null);
   const [isPaymentMethodsModalOpen, setIsPaymentMethodsModalOpen] = useState(false);
+
+  // Fetch billing data directly from PostgreSQL database
+  const loadBillingData = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      const [invoicesData, analyticsData, paymentsData] = await Promise.all([
+        getInvoices(),
+        getBillingAnalytics(),
+        getBillingPayments(),
+      ]);
+
+      setInvoices(invoicesData || []);
+      setAnalytics(analyticsData || null);
+      setPayments(paymentsData || []);
+    } catch (err) {
+      console.error('Failed to load billing data from database:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadBillingData();
+  }, [loadBillingData]);
 
   // Compute counts for tab badges
   const counts = useMemo(() => {
@@ -68,9 +100,9 @@ export default function BillingPage() {
       // 2. Search query (invoice number, patient name, phone)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchesNum = inv.invoiceNumber.toLowerCase().includes(q);
-        const matchesPatient = inv.patientName.toLowerCase().includes(q);
-        const matchesPhone = inv.patientPhone?.toLowerCase().includes(q);
+        const matchesNum = (inv.invoiceNumber || '').toLowerCase().includes(q);
+        const matchesPatient = (inv.patientName || '').toLowerCase().includes(q);
+        const matchesPhone = (inv.patientPhone || '').toLowerCase().includes(q);
         if (!matchesNum && !matchesPatient && !matchesPhone) return false;
       }
 
@@ -101,96 +133,78 @@ export default function BillingPage() {
     });
   }, [invoices, activeTab, searchQuery, statusFilter, typeFilter, fromDate, toDate]);
 
-  // Create / Update Invoice handler
-  const handleSaveInvoice = (invoiceRecord) => {
-    setInvoices((prev) => {
-      const exists = prev.some((i) => i.id === invoiceRecord.id);
-      if (exists) {
-        return prev.map((i) => (i.id === invoiceRecord.id ? invoiceRecord : i));
-      }
-      return [invoiceRecord, ...prev];
-    });
-
-    if (detailsInvoice && detailsInvoice.id === invoiceRecord.id) {
-      setDetailsInvoice(invoiceRecord);
-    }
-    setEditingInvoice(null);
-
-    // If created or updated as Paid, log to recent payments
-    if (invoiceRecord.status === 'Paid' || (invoiceRecord.amountPaid && invoiceRecord.amountPaid > 0)) {
-      const newPayment = {
-        id: `PAY-${Date.now().toString().slice(-4)}`,
-        invoiceId: invoiceRecord.id,
-        invoiceNumber: invoiceRecord.invoiceNumber,
-        patientName: invoiceRecord.patientName,
-        patientAvatar: invoiceRecord.patientAvatar,
-        amount: invoiceRecord.amountPaid || invoiceRecord.total,
-        timeAgo: 'Just now',
-        method: invoiceRecord.paymentMethod || 'UPI',
-        date: '26 Oct 2026',
-        status: 'Completed',
-        transactionReference: invoiceRecord.transactionReference || 'INSTANT-REC',
-      };
-      setPayments((prev) => [newPayment, ...prev]);
-    }
-  };
-
-  // Record Payment handler
-  const handleSavePayment = (paymentData) => {
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.id === paymentData.invoiceId) {
-          return {
-            ...inv,
-            amountPaid: paymentData.newAmountPaid,
-            balanceDue: paymentData.newBalance,
-            status: paymentData.newStatus,
-            paymentMethod: paymentData.paymentMethod,
-            transactionReference: paymentData.transactionReference,
-            paymentDate: paymentData.date,
-          };
+  // Create / Update Invoice handler (persists to PostgreSQL)
+  const handleSaveInvoice = async (invoiceRecord) => {
+    try {
+      const exists = invoices.some((i) => i.id === invoiceRecord.id);
+      if (editingInvoice || exists) {
+        const updated = await updateInvoice(invoiceRecord.id, invoiceRecord);
+        setInvoices((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+        if (detailsInvoice && detailsInvoice.id === updated.id) {
+          setDetailsInvoice(updated);
         }
-        return inv;
-      })
-    );
-
-    // Append to Recent Payments
-    const newPaymentEntry = {
-      id: `PAY-${Date.now().toString().slice(-4)}`,
-      invoiceId: paymentData.invoiceId,
-      invoiceNumber: paymentData.invoiceId,
-      patientName: paymentData.patientName,
-      patientAvatar: paymentData.patientAvatar,
-      amount: paymentData.paymentAmount,
-      timeAgo: 'Just now',
-      method: paymentData.paymentMethod,
-      date: paymentData.date,
-      status: 'Completed',
-      transactionReference: paymentData.transactionReference,
-    };
-    setPayments((prev) => [newPaymentEntry, ...prev]);
+      } else {
+        const created = await createInvoice(invoiceRecord);
+        setInvoices((prev) => [created, ...prev]);
+      }
+      setEditingInvoice(null);
+      await loadBillingData();
+    } catch (err) {
+      console.error('Error saving invoice to database:', err);
+      alert(`Failed to save invoice: ${err.message || 'Server error'}`);
+    }
   };
 
-  // Cancel Invoice handler
-  const handleConfirmCancel = (invoiceId, reason) => {
-    setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === invoiceId
-          ? { ...inv, status: 'Cancelled', notes: `${inv.notes || ''} [Cancelled: ${reason}]` }
-          : inv
-      )
-    );
+  // Record Payment handler (persists to PostgreSQL)
+  const handleSavePayment = async (paymentData) => {
+    try {
+      const updated = await recordInvoicePayment(paymentData.invoiceId, paymentData);
+      setInvoices((prev) => prev.map((inv) => (inv.id === updated.id ? updated : inv)));
+      if (detailsInvoice && detailsInvoice.id === updated.id) {
+        setDetailsInvoice(updated);
+      }
+      setPaymentTargetInvoice(null);
+      await loadBillingData();
+    } catch (err) {
+      console.error('Error recording payment in database:', err);
+      alert(`Failed to record payment: ${err.message || 'Server error'}`);
+    }
   };
 
-  // Refund handler
-  const handleConfirmRefund = ({ invoiceId, refundAmount, refundReason, refundMode }) => {
-    setInvoices((prev) =>
-      prev.map((inv) =>
-        inv.id === invoiceId
-          ? { ...inv, status: 'Refunded', notes: `${inv.notes || ''} [Refunded ₹${refundAmount} via ${refundMode}: ${refundReason}]` }
-          : inv
-      )
-    );
+  // Cancel Invoice handler (persists to PostgreSQL)
+  const handleConfirmCancel = async (invoiceId, reason) => {
+    try {
+      const updated = await cancelInvoice(invoiceId, reason);
+      setInvoices((prev) => prev.map((inv) => (inv.id === updated.id ? updated : inv)));
+      if (detailsInvoice && detailsInvoice.id === updated.id) {
+        setDetailsInvoice(updated);
+      }
+      setCancelTargetInvoice(null);
+      await loadBillingData();
+    } catch (err) {
+      console.error('Error cancelling invoice in database:', err);
+      alert(`Failed to cancel invoice: ${err.message || 'Server error'}`);
+    }
+  };
+
+  // Refund handler (persists to PostgreSQL)
+  const handleConfirmRefund = async ({ invoiceId, refundAmount, refundReason, refundMode }) => {
+    try {
+      const updated = await refundInvoice(invoiceId, {
+        refundAmount,
+        refundReason,
+        refundMode,
+      });
+      setInvoices((prev) => prev.map((inv) => (inv.id === updated.id ? updated : inv)));
+      if (detailsInvoice && detailsInvoice.id === updated.id) {
+        setDetailsInvoice(updated);
+      }
+      setRefundTargetInvoice(null);
+      await loadBillingData();
+    } catch (err) {
+      console.error('Error processing refund in database:', err);
+      alert(`Failed to process refund: ${err.message || 'Server error'}`);
+    }
   };
 
   // Clear filters
@@ -219,30 +233,30 @@ export default function BillingPage() {
     document.body.removeChild(link);
   };
 
-  // Primary Header Action Button
+  // Create Invoice Button in Header
   const createInvoiceButton = (
     <button
       onClick={() => {
         setEditingInvoice(null);
         setIsCreateDrawerOpen(true);
       }}
-      className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
+      className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors shrink-0"
     >
-      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-      <span>+ Create Invoice</span>
+      <Plus className="w-4 h-4" />
+      <span>Create Invoice</span>
     </button>
   );
 
   return (
     <DashboardLayout
       title="Billing & Invoicing"
-      subtitle="Manage patient invoices, payments, refunds, and billing history."
+      subtitle="Comprehensive clinical OPD billing, itemized invoices, payment collections, and receipts."
       searchPlaceholder="Search patients by name, mobile or UHID..."
       actionButton={createInvoiceButton}
     >
       <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
         {/* 1. Four Summary Cards */}
-        <BillingStats invoices={invoices} />
+        <BillingStats invoices={invoices} analytics={analytics} />
 
         {/* 2. Horizontal Tabs */}
         <InvoiceTabs
@@ -253,7 +267,7 @@ export default function BillingPage() {
 
         {/* 3. Main Grid (Table & Right Column Widgets) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column (Table & Filters) - 8 or 9 cols */}
+          {/* Left Column (Table & Filters) */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-3.5 min-w-0">
             {/* Toolbar */}
             <InvoiceToolbar
@@ -287,7 +301,7 @@ export default function BillingPage() {
             />
           </div>
 
-          {/* Right Column (Quick Actions, Donut Chart, Recent Payments, Invoice Summary) - 4 or 3 cols */}
+          {/* Right Column (Quick Actions, Donut Chart, Recent Payments, Invoice Summary) */}
           <div className="lg:col-span-4 xl:col-span-3 space-y-4">
             {/* Quick Actions */}
             <QuickActions
@@ -316,15 +330,15 @@ export default function BillingPage() {
 
             {/* Payment Methods Donut Chart */}
             <PaymentMethodsChart
-              methods={paymentMethods}
-              totalRevenue={124580}
+              methods={analytics?.payment_methods || []}
+              totalRevenue={analytics?.total_revenue || 0}
             />
 
             {/* Recent Payments Feed */}
             <RecentPayments
               payments={payments}
               onSelectPayment={(pay) => {
-                const matched = invoices.find((i) => i.id === pay.invoiceId);
+                const matched = invoices.find((i) => i.id === pay.invoiceId || i.invoiceNumber === pay.invoiceNumber);
                 if (matched) setDetailsInvoice(matched);
               }}
             />
@@ -379,8 +393,10 @@ export default function BillingPage() {
         <ManagePaymentMethodsModal
           isOpen={isPaymentMethodsModalOpen}
           onClose={() => setIsPaymentMethodsModalOpen(false)}
-          methods={paymentMethods}
-          onSaveMethods={setPaymentMethods}
+          methods={analytics?.payment_methods || []}
+          onSaveMethods={() => {
+            setIsPaymentMethodsModalOpen(false);
+          }}
         />
       </div>
     </DashboardLayout>

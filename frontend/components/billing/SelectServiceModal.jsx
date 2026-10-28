@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   Search,
@@ -15,38 +15,57 @@ import {
   Activity,
   Layers,
 } from 'lucide-react';
-import { clinicalServicesCatalog } from '@/data/mockClinicalServices';
+import { getClinicalServices } from '@/services/api';
 
 export default function SelectServiceModal({
   isOpen,
   onClose,
   onAddService,
 }) {
+  const [services, setServices] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedService, setSelectedService] = useState(null);
   const [quantity, setQuantity] = useState(1);
 
+  // Load services from PostgreSQL database
+  useEffect(() => {
+    if (isOpen) {
+      getClinicalServices()
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            setServices(data);
+          }
+        })
+        .catch((err) => {
+          console.error('Error fetching clinical services for modal:', err);
+        });
+    }
+  }, [isOpen]);
+
   // Categories
-  const categories = ['ALL', 'Consultation', 'Procedure', 'Laboratory Tests'];
+  const categories = useMemo(() => {
+    const cats = services.map((s) => s.category).filter(Boolean);
+    return ['ALL', ...Array.from(new Set(cats))];
+  }, [services]);
 
   // Filtered services
   const filteredServices = useMemo(() => {
-    return clinicalServicesCatalog.filter((s) => {
+    return services.filter((s) => {
       if (selectedCategory !== 'ALL' && s.category !== selectedCategory) {
         return false;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchName = s.name.toLowerCase().includes(q);
-        const matchCode = s.code.toLowerCase().includes(q);
-        const matchSpec = s.specialty.toLowerCase().includes(q);
-        const matchDesc = s.description.toLowerCase().includes(q);
+        const matchName = s.name?.toLowerCase().includes(q);
+        const matchCode = s.code?.toLowerCase().includes(q);
+        const matchSpec = s.specialty?.toLowerCase().includes(q);
+        const matchDesc = s.description?.toLowerCase().includes(q);
         if (!matchName && !matchCode && !matchSpec && !matchDesc) return false;
       }
       return true;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [services, searchQuery, selectedCategory]);
 
   if (!isOpen) return null;
 

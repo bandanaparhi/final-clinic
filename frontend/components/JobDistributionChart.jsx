@@ -13,8 +13,8 @@ export default function JobDistributionChart() {
   }, []);
 
   // Calculate distributions from data
-  const completedCount = jobs.filter((j) => j.status === 'Completed').length + 15; // base mock baseline
-  const inProgressCount = jobs.filter((j) => j.status === 'In Progress').length + 4;
+  const completedCount = jobs.filter((j) => j.status === 'Completed').length;
+  const inProgressCount = jobs.filter((j) => j.status === 'In Progress').length;
   const scheduledCount = jobs.filter((j) => j.status === 'Scheduled').length;
   const totalJobs = completedCount + inProgressCount + scheduledCount;
 
@@ -22,22 +22,24 @@ export default function JobDistributionChart() {
     {
       name: 'Completed',
       value: completedCount,
-      percentage: `${Math.round((completedCount / totalJobs) * 100)}%`,
+      percentage: totalJobs > 0 ? `${Math.round((completedCount / totalJobs) * 100)}%` : '0%',
       color: '#087E80',
     },
     {
       name: 'In Progress',
       value: inProgressCount,
-      percentage: `${Math.round((inProgressCount / totalJobs) * 100)}%`,
+      percentage: totalJobs > 0 ? `${Math.round((inProgressCount / totalJobs) * 100)}%` : '0%',
       color: '#F59E0B',
     },
     {
       name: 'Scheduled',
       value: scheduledCount,
-      percentage: `${Math.round((scheduledCount / totalJobs) * 100)}%`,
+      percentage: totalJobs > 0 ? `${Math.round((scheduledCount / totalJobs) * 100)}%` : '0%',
       color: '#3B82F6',
     },
   ];
+
+  const chartData = totalJobs > 0 ? data : [{ name: 'None', value: 1, color: '#E2E8F0' }];
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/80 p-5 shadow-card flex flex-col justify-between">
@@ -57,16 +59,16 @@ export default function JobDistributionChart() {
           <ResponsiveContainer width="100%" height="100%">
             <PieChart>
               <Pie
-                data={data}
+                data={chartData}
                 cx="50%"
                 cy="50%"
                 innerRadius={48}
                 outerRadius={68}
-                paddingAngle={3}
+                paddingAngle={totalJobs > 0 ? 3 : 0}
                 dataKey="value"
                 stroke="none"
               >
-                {data.map((entry, index) => (
+                {chartData.map((entry, index) => (
                   <Cell key={`cell-${index}`} fill={entry.color} />
                 ))}
               </Pie>

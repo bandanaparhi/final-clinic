@@ -1,31 +1,95 @@
 'use client';
 
-import React, { createContext, useContext, useState, useMemo } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import {
-  initialStockAlerts,
   initialUpcomingActivities,
   revenueChartData,
   jobDistributionData,
 } from '@/data/mockData';
 import { initialCleaningJobs } from '@/data/mockJobs';
 import { initialClients } from '@/data/mockClients';
+import {
+  getAppointments,
+  createAppointment,
+  updateAppointment,
+  deleteAppointment,
+  getMedicines,
+} from '@/services/api';
 
 const AppContext = createContext(null);
+
+function appointmentToJob(apt) {
+  const patientName = apt.patient_name || apt.patientName || 'Patient';
+  const initials = patientName
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+
+  const colors = [
+    'bg-teal-600',
+    'bg-purple-600',
+    'bg-amber-500',
+    'bg-rose-500',
+    'bg-indigo-600',
+    'bg-emerald-600',
+  ];
+  const serial = apt.serial_no || apt.serialNo || 1;
+  const randomBg = colors[serial % colors.length];
+
+  return {
+    id: apt.id,
+    token: apt.token || `#${serial}`,
+    serialNo: serial,
+    client: patientName,
+    clientAgeGender: '28y M',
+    phone: apt.patient_phone || apt.patientPhone || '+91 98450 12345',
+    avatar: initials || 'PT',
+    avatarBg: randomBg,
+    location: 'OPD Cabin 101',
+    team: apt.doctor_name || apt.doctorName || 'Unassigned Doctor',
+    service: apt.appointment_type || apt.appointmentType || 'General Consultation',
+    source: 'OPD Walk-in',
+    paymentStatus: 'Paid',
+    status: apt.status || 'Scheduled',
+    statusColor:
+      apt.status === 'Completed'
+        ? 'emerald'
+        : apt.status === 'In Progress' || apt.status === 'In Consultation'
+        ? 'amber'
+        : apt.status === 'Cancelled'
+        ? 'rose'
+        : 'blue',
+    price: '₹800',
+    date: apt.date || '2026-10-26',
+    time: apt.start_time || apt.startTime || '10:00 AM',
+    formattedDateTime: `${apt.date || '26 Oct 2026'} · ${apt.start_time || apt.startTime || '10:00 AM'}`,
+    notes: apt.notes || 'Routine consultation and clinical review.',
+    checklist: [
+      { task: 'Vital signs recording & triage', done: true },
+      { task: 'Doctor clinical consultation', done: false },
+      { task: 'Electronic prescription & diagnosis note', done: false },
+      { task: 'Dispensing & next review scheduling', done: false },
+    ],
+  };
+}
 
 export function AppProvider({ children }) {
   const [jobs, setJobs] = useState(initialCleaningJobs);
   const [clients, setClients] = useState(initialClients);
-  const [stockAlerts, setStockAlerts] = useState(initialStockAlerts);
+  const [stockAlerts, setStockAlerts] = useState([]);
   const [upcomingActivities, setUpcomingActivities] = useState(initialUpcomingActivities);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isNewJobModalOpen, setIsNewJobModalOpen] = useState(false);
   const [revenuePeriod, setRevenuePeriod] = useState('Month');
   const [activeBranch, setActiveBranch] = useState('Arogya Skin Clinic');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   // Appointments / Jobs Page States
-  const [activeView, setActiveView] = useState('list'); // 'list' | 'board' | 'calendar'
+  const [activeView, setActiveView] = useState('list'); // 'list' | 'calendar'
   const [selectedDate, setSelectedDate] = useState('26/10/2026');
   const [statusFilter, setStatusFilter] = useState('All statuses');
   const [serviceFilter, setServiceFilter] = useState('All services');
@@ -46,32 +110,51 @@ export function AppProvider({ children }) {
   // Blank Form / Agreement Viewers
   const [activeDocPreview, setActiveDocPreview] = useState(null); // 'registration' | 'agreement' | null
 
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: 'Pharmacy Stock Alert',
-      message: 'Examination Gloves (Latex Free) below threshold: only 2 boxes remaining.',
-      time: '10m ago',
-      unread: true,
-      type: 'warning',
-    },
-    {
-      id: 2,
-      title: 'Consultation Completed',
-      message: 'Dr. Rohan Deshpande completed consultation for Rahul Aryan.',
-      time: '25m ago',
-      unread: true,
-      type: 'success',
-    },
-    {
-      id: 3,
-      title: 'Follow-up Due',
-      message: 'Ananya Sharma has a post-procedure review scheduled today at 10:30 AM.',
-      time: '1h ago',
-      unread: false,
-      type: 'info',
-    },
-  ]);
+  const [notifications, setNotifications] = useState([]);
+
+  const refreshStockAlerts = () => {
+    getMedicines()
+      .then((data) => {
+        if (Array.isArray(data)) {
+          const alerts = data
+            .filter((m) => (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10))
+            .map((m) => ({
+              id: m.id,
+              name: m.name,
+              current: m.stockQuantity ?? 0,
+              min: m.minimumStock ?? 10,
+              severity:
+                (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10) * 0.25
+                  ? 'critical'
+                  : 'warning',
+            }));
+          setStockAlerts(alerts);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load stock alerts into AppContext:', err);
+      });
+  };
+
+  // Load appointments and inventory alerts from PostgreSQL database on mount
+  useEffect(() => {
+    let isMounted = true;
+    getAppointments()
+      .then((data) => {
+        if (isMounted && Array.isArray(data) && data.length > 0) {
+          setJobs(data.map(appointmentToJob));
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load appointments into AppContext:', err);
+      });
+
+    refreshStockAlerts();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const addJob = (jobData) => {
     const initials = (jobData.client || 'NC')
@@ -109,8 +192,8 @@ export function AppProvider({ children }) {
       avatar: initials,
       avatarBg: randomBg,
       location: jobData.location || 'Cabin OPD-101',
-      team: jobData.team || 'Dr. Rohan Deshpande',
-      service: jobData.service || 'Dermatology Consultation',
+      team: jobData.team || 'Unassigned Doctor',
+      service: jobData.service || 'OPD Consultation',
       source: jobData.source || 'OPD Walk-in',
       paymentStatus: jobData.paymentStatus || 'Paid',
       status: jobData.status || 'Scheduled',
@@ -137,6 +220,30 @@ export function AppProvider({ children }) {
 
     setJobs((prev) => [newJob, ...prev]);
 
+    // Persist permanently to PostgreSQL database
+    createAppointment({
+      patientName: jobData.client,
+      patientPhone: jobData.phone,
+      doctorName: jobData.team,
+      date: jobData.date,
+      startTime: jobData.time,
+      appointmentType: jobData.service,
+      notes: jobData.notes,
+      status: jobData.status || 'Scheduled',
+    })
+      .then((saved) => {
+        if (saved && saved.id) {
+          setJobs((prev) =>
+            prev.map((j) =>
+              j.id === newJob.id ? { ...j, id: saved.id, token: saved.token } : j
+            )
+          );
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to persist job to database:', err);
+      });
+
     setNotifications((prev) => [
       {
         id: Date.now(),
@@ -152,10 +259,21 @@ export function AppProvider({ children }) {
 
   const updateJob = (updatedJob) => {
     setJobs((prev) => prev.map((j) => (j.id === updatedJob.id ? { ...j, ...updatedJob } : j)));
+    updateAppointment(updatedJob.id, {
+      status: updatedJob.status,
+      date: updatedJob.date,
+      startTime: updatedJob.time,
+      notes: updatedJob.notes,
+    }).catch((err) => {
+      console.error('Failed to update job in database:', err);
+    });
   };
 
   const deleteJob = (jobId) => {
     setJobs((prev) => prev.filter((j) => j.id !== jobId));
+    deleteAppointment(jobId).catch((err) => {
+      console.error('Failed to delete job from database:', err);
+    });
   };
 
   const assignTeam = (jobId, newTeam) => {
@@ -193,7 +311,7 @@ export function AppProvider({ children }) {
       avatar: initials,
       avatarBg: randomBg,
       type: clientData.type || 'General OPD',
-      doctor: clientData.doctor || 'Dr. Rohan Deshpande',
+      doctor: clientData.doctor || '',
       bloodGroup: clientData.bloodGroup || 'O+',
       diagnosis: clientData.diagnosis || 'Initial OPD Evaluation',
       allergies: clientData.allergies || 'None reported',
@@ -206,7 +324,7 @@ export function AppProvider({ children }) {
       jobsCount: clientData.jobsCount || 1,
       lastServiceDate: '26 Oct 2026',
       lastServiceType: clientData.lastServiceType || 'OPD Consultation',
-      lastServiceTeam: clientData.doctor || 'Dr. Rohan Deshpande',
+      lastServiceTeam: clientData.doctor || '',
       notes: clientData.notes || 'Routine consultation and review.',
       gender: clientData.gender || 'Not Specified',
       patientCategory: clientData.patientCategory || 'General OPD',
@@ -240,7 +358,15 @@ export function AppProvider({ children }) {
   };
 
   const toggleSidebar = () => {
-    setIsSidebarCollapsed((prev) => !prev);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setIsMobileSidebarOpen((prev) => !prev);
+    } else {
+      setIsSidebarCollapsed((prev) => !prev);
+    }
+  };
+
+  const closeMobileSidebar = () => {
+    setIsMobileSidebarOpen(false);
   };
 
   const toggleNotifications = () => {
@@ -280,6 +406,9 @@ export function AppProvider({ children }) {
         searchQuery,
         setSearchQuery,
         isSidebarCollapsed,
+        isMobileSidebarOpen,
+        setIsMobileSidebarOpen,
+        closeMobileSidebar,
         toggleSidebar,
         isNewJobModalOpen,
         setIsNewJobModalOpen,
@@ -325,6 +454,7 @@ export function AppProvider({ children }) {
         setSelectedClientForDelete,
         activeDocPreview,
         setActiveDocPreview,
+        refreshStockAlerts,
       }}
     >
       {children}

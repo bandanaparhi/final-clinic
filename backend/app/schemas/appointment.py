@@ -4,14 +4,14 @@ from datetime import datetime
 
 
 class AppointmentBase(BaseModel):
-    serial_no: Optional[int] = 1
-    token: Optional[str] = "#1"
+    serial_no: Optional[int] = None
+    token: Optional[str] = None
     patient_id: Optional[str] = None
     patient_name: str = Field(..., example="Rahul Aryan")
     patient_phone: Optional[str] = "+91 98111 22334"
     doctor_id: str = Field(..., example="DOC-101")
-    doctor_name: str = Field(..., example="Dr. Rohan Deshpande")
-    specialization: Optional[str] = "Dermatology"
+    doctor_name: str = Field(..., example="Dr. Aryan Sharma")
+    specialization: Optional[str] = "General OPD"
     date: str = Field(..., example="2026-10-26")
     start_time: str = Field(..., example="9:00 AM")
     end_time: str = Field(..., example="9:30 AM")

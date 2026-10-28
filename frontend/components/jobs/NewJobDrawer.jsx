@@ -28,7 +28,7 @@ export default function NewJobDrawer() {
     locationType: 'OPD Cabin 101',
     frequency: 'Initial OPD Visit',
     address: 'Arogya Skin Clinic, OPD Wing A',
-    team: cleaningTeams[0],
+    team: cleaningTeams[0] || '',
     notes: '',
     teamNotified: true,
     paymentReceived: true,
@@ -177,7 +177,7 @@ export default function NewJobDrawer() {
       locationType: 'OPD Cabin 101',
       frequency: 'Initial OPD Visit',
       address: 'Arogya Skin Clinic, OPD Wing A',
-      team: cleaningTeams[0],
+      team: cleaningTeams[0] || '',
       notes: '',
       teamNotified: true,
       paymentReceived: true,
@@ -394,11 +394,15 @@ export default function NewJobDrawer() {
                   }}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200/90 rounded-md text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] shadow-2xs"
                 >
-                  {cleaningTeams.map((t) => (
-                    <option key={t} value={t}>
-                      {t}
-                    </option>
-                  ))}
+                  {cleaningTeams.length === 0 ? (
+                    <option value="">No doctors configured</option>
+                  ) : (
+                    cleaningTeams.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))
+                  )}
                 </select>
               </FormField>
 

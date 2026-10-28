@@ -180,7 +180,7 @@ export default function ClientDetailsDrawer() {
                 <div>
                   <span className="text-slate-400 block">Attending Doctor</span>
                   <span className="font-semibold text-slate-800">
-                    {patient.doctor || patient.lastServiceTeam || 'Dr. Rohan Deshpande'}
+                    {patient.doctor || patient.lastServiceTeam || '—'}
                   </span>
                 </div>
                 <div>

@@ -9,27 +9,65 @@ class Invoice(Base):
     id = Column(String, primary_key=True, index=True)  # 'INV-2026-101'
     invoice_number = Column(String, unique=True, index=True)
     date = Column(String, nullable=False, index=True)  # '2026-10-26'
+    time = Column(String, nullable=True)  # '10:30 AM'
+    due_date = Column(String, nullable=True)  # '2026-10-26'
+    invoice_type = Column(String, default="Consultation")  # 'Consultation', 'Procedure', 'Medicines', etc.
+
     patient_id = Column(String, nullable=True, index=True)
     patient_name = Column(String, nullable=False, index=True)
     patient_phone = Column(String, nullable=True)
     doctor_id = Column(String, nullable=True)
     doctor_name = Column(String, nullable=True)
-    
-    # Line items stored as structured JSON
-    # services: [{'serviceId': '...', 'name': '...', 'qty': 1, 'rate': 800, 'total': 800}]
-    services = Column(JSON, default=list)
-    
-    # medicines: [{'medicineId': '...', 'name': '...', 'qty': 2, 'unitPrice': 150, 'discountPercent': 10, 'netTotal': 270}]
-    medicines = Column(JSON, default=list)
+    doctor_specialty = Column(String, nullable=True)
 
+    # Line items stored as structured JSON list
+    # items: [{'id': 1, 'description': '...', 'category': 'Consultation', 'quantity': 1, 'unitPrice': 800, 'discount': 0, 'total': 800}]
+    items = Column(JSON, default=list)
+
+    # Legacy breakdown columns maintained for backwards compatibility
+    services = Column(JSON, default=list)
+    medicines = Column(JSON, default=list)
     subtotal_services = Column(Float, default=0.0)
     subtotal_medicines = Column(Float, default=0.0)
     total_medicine_discount = Column(Float, default=0.0)
+
+    # Financial breakdown
+    subtotal = Column(Float, default=0.0)
+    discount = Column(Float, default=0.0)
+    tax_percentage = Column(Float, default=0.0)
+    tax = Column(Float, default=0.0)
     gross_total = Column(Float, default=0.0)
     tax_total = Column(Float, default=0.0)
     net_payable = Column(Float, default=0.0)
-    
-    payment_mode = Column(String, default="Cash")  # 'Cash', 'UPI', 'Card', 'NetBanking'
-    payment_status = Column(String, default="Paid")  # 'Paid', 'Pending', 'Partially Paid'
+    total = Column(Float, default=0.0)
+    amount_paid = Column(Float, default=0.0)
+    balance_due = Column(Float, default=0.0)
+
+    payment_mode = Column(String, default="Cash")  # 'Cash', 'UPI', 'Card', 'Bank Transfer'
+    payment_method = Column(String, default="Cash")  # Alias matching UI property
+    payment_status = Column(String, default="Paid")  # 'Paid', 'Pending', 'Partially Paid', 'Cancelled', 'Refunded'
+    transaction_reference = Column(String, nullable=True)
+    payment_date = Column(String, nullable=True)
+
+    summary_service = Column(String, nullable=True)
+    summary_items = Column(String, nullable=True)
+    notes = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+
+    id = Column(String, primary_key=True, index=True)  # 'PAY-2026-001'
+    invoice_id = Column(String, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_number = Column(String, nullable=False, index=True)
+    patient_id = Column(String, nullable=True)
+    patient_name = Column(String, nullable=False)
+    amount = Column(Float, nullable=False, default=0.0)
+    method = Column(String, nullable=False, default="UPI")  # 'UPI', 'Cash', 'Card', 'Bank Transfer'
+    transaction_reference = Column(String, nullable=True)
+    date = Column(String, nullable=False)  # '2026-10-26'
+    time = Column(String, nullable=True)
+    status = Column(String, default="Completed")  # 'Completed', 'Refunded', 'Failed'
     notes = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

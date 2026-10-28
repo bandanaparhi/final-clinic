@@ -16,7 +16,7 @@ export default function NewJobModal() {
     location: 'Cabin OPD-101',
     date: '2026-10-26',
     time: '10:00 AM',
-    team: mockDoctors[0]?.name || 'Dr. Rohan Deshpande',
+    team: mockDoctors[0]?.name || '',
     price: '₹800',
     notes: '',
   });
@@ -63,7 +63,7 @@ export default function NewJobModal() {
       location: 'Cabin OPD-101',
       date: '2026-10-26',
       time: '10:00 AM',
-      team: mockDoctors[0]?.name || 'Dr. Rohan Deshpande',
+      team: mockDoctors[0]?.name || '',
       price: '₹800',
       notes: '',
     });
@@ -168,11 +168,15 @@ export default function NewJobModal() {
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
               >
-                {mockDoctors.map((doc) => (
-                  <option key={doc.id} value={doc.name}>
-                    {doc.name} ({doc.specialization})
-                  </option>
-                ))}
+                {mockDoctors.length === 0 ? (
+                  <option value="">No doctors registered</option>
+                ) : (
+                  mockDoctors.map((doc) => (
+                    <option key={doc.id} value={doc.name}>
+                      {doc.name} ({doc.specialization})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 
