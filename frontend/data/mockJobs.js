@@ -3,12 +3,13 @@ export const initialCleaningJobs = [];
 export const cleaningServices = [
   "All services",
   "Dermatology Consultation",
+  "Chemical Peel & Glow Facial",
+  "Cardiology & 12-Lead ECG",
+  "Pediatric Growth & Wellness Screening",
   "General Medicine Review",
-  "Chemical Peels & Glow",
-  "Cardiology Consultation",
-  "PRP Hair Restoration",
-  "Laser Skin Resurfacing",
-  "Wart & Skin Tag Removal",
+  "PRP Hair Restoration Session",
+  "Cardiac Stress Echo Examination",
+  "Infant MMR Booster Vaccination",
 ];
 
 export const jobStatuses = [
@@ -19,4 +20,8 @@ export const jobStatuses = [
   "Cancelled",
 ];
 
-export const availableTeams = [];
+export const availableTeams = [
+  "Dr. jiyu",
+  "Dr. Rajesh Sharma",
+  "Dr. Priya Venkat",
+];

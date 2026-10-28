@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import { ArrowUpRight, Eye, X, CheckCircle2 } from 'lucide-react';
-import { initialPayments } from '@/data/mockPayments';
 
 export default function RecentPayments({
   payments = [],

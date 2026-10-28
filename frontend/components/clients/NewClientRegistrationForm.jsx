@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ChevronLeft,
   Check,
@@ -16,9 +16,11 @@ import {
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { mockDoctors } from '@/data/mockDoctors';
+import { getDoctors } from '@/services/api';
 
 export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
   const { addClient } = useApp();
+  const [doctorsList, setDoctorsList] = useState(mockDoctors);
 
   const [formData, setFormData] = useState({
     firstName: '',
@@ -34,17 +36,30 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
     address: '',
     city: '',
     pincode: '',
-    doctor: mockDoctors[0]?.name || '',
-    department: 'Dermatology',
+    doctor: mockDoctors[0]?.name || 'Dr. jiyu',
+    department: mockDoctors[0]?.specialization || 'Dermatology',
     chiefComplaint: '',
     allergies: 'None reported',
     medicalHistory: '',
-    consultationFee: '800',
+    consultationFee: '700',
     paymentMode: 'UPI',
     emergencyContactName: '',
     emergencyRelationship: 'Spouse',
     emergencyPhone: '',
   });
+
+  useEffect(() => {
+    getDoctors().then((docs) => {
+      if (Array.isArray(docs) && docs.length > 0) {
+        setDoctorsList(docs);
+        setFormData((prev) => ({
+          ...prev,
+          doctor: prev.doctor || docs[0].name,
+          department: prev.department || docs[0].specialization,
+        }));
+      }
+    }).catch(console.error);
+  }, []);
 
   const [errors, setErrors] = useState({});
 
@@ -366,19 +381,20 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
                 <select
                   value={formData.doctor}
                   onChange={(e) => {
-                    const doc = mockDoctors.find(d => d.name === e.target.value);
+                    const doc = doctorsList.find(d => d.name === e.target.value);
                     setFormData({
                       ...formData,
                       doctor: e.target.value,
                       department: doc ? doc.specialization : formData.department,
+                      consultationFee: doc?.consultation_fee ? doc.consultation_fee.replace(/[^0-9]/g, '') : formData.consultationFee,
                     });
                   }}
                   className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                 >
-                  {mockDoctors.length === 0 ? (
+                  {doctorsList.length === 0 ? (
                     <option value="">No doctors available</option>
                   ) : (
-                    mockDoctors.map((doc) => (
+                    doctorsList.map((doc) => (
                       <option key={doc.id} value={doc.name}>
                         {doc.name} — {doc.specialization} ({doc.room})
                       </option>

@@ -8,6 +8,7 @@ import {
 } from '@/data/mockData';
 import { initialCleaningJobs } from '@/data/mockJobs';
 import { initialClients } from '@/data/mockClients';
+import { mockDoctors } from '@/data/mockDoctors';
 import {
   getAppointments,
   createAppointment,
@@ -18,6 +19,7 @@ import {
   getPatients,
   createPatient,
   deletePatient,
+  getDoctors,
 } from '@/services/api';
 
 const AppContext = createContext(null);
@@ -82,6 +84,7 @@ function appointmentToJob(apt) {
 export function AppProvider({ children }) {
   const [jobs, setJobs] = useState([]);
   const [clients, setClients] = useState([]);
+  const [doctors, setDoctors] = useState(mockDoctors);
   const [stockAlerts, setStockAlerts] = useState([]);
   const [upcomingActivities, setUpcomingActivities] = useState([]);
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
@@ -144,12 +147,17 @@ export function AppProvider({ children }) {
 
   const refreshDashboardData = async () => {
     try {
-      const [metrics, apts, pts, meds] = await Promise.all([
+      const [metrics, apts, pts, meds, docs] = await Promise.all([
         getDashboardMetrics(),
         getAppointments(),
         getPatients(),
         getMedicines(),
+        getDoctors(),
       ]);
+
+      if (Array.isArray(docs) && docs.length > 0) {
+        setDoctors(docs);
+      }
 
       if (metrics) {
         setDashboardMetrics(metrics);
@@ -485,6 +493,8 @@ export function AppProvider({ children }) {
         updateJob,
         deleteJob,
         assignTeam,
+        doctors,
+        setDoctors,
         clients,
         setClients,
         addClient,

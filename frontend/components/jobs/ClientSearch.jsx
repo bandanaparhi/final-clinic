@@ -3,11 +3,21 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Search, User, Phone, MapPin, X, Check } from 'lucide-react';
 import { mockClients } from '@/data/mockClients';
+import { getPatients } from '@/services/api';
 
 export default function ClientSearch({ onSelectClient, selectedClientName = '' }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [isOpen, setIsOpen] = useState(false);
+  const [clientsList, setClientsList] = useState(mockClients);
   const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    getPatients().then((pts) => {
+      if (Array.isArray(pts) && pts.length > 0) {
+        setClientsList(pts);
+      }
+    }).catch(console.error);
+  }, []);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -19,12 +29,13 @@ export default function ClientSearch({ onSelectClient, selectedClientName = '' }
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const filteredClients = mockClients.filter((c) => {
+  const filteredClients = clientsList.filter((c) => {
     if (!searchTerm.trim()) return true;
     const q = searchTerm.toLowerCase();
     return (
-      c.name.toLowerCase().includes(q) ||
-      c.mobile.includes(q) ||
+      (c.name && c.name.toLowerCase().includes(q)) ||
+      (c.mobile && c.mobile.includes(q)) ||
+      (c.phone && c.phone.includes(q)) ||
       (c.address && c.address.toLowerCase().includes(q))
     );
   });

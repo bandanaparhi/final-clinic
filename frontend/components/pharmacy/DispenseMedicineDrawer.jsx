@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, ShoppingBag, AlertCircle, CheckCircle, Calculator, User, AlertTriangle } from 'lucide-react';
 import { initialClients } from '@/data/mockClients';
+import { getPatients } from '@/services/api';
 
 export default function DispenseMedicineDrawer({
   isOpen,
@@ -12,9 +13,10 @@ export default function DispenseMedicineDrawer({
   prescriptionData = null,
   onSubmitDispense,
 }) {
+  const [patientsList, setPatientsList] = useState(initialClients);
   const [formData, setFormData] = useState({
-    patientId: 'UHID-2026-001',
-    patientName: 'Priya Sharma',
+    patientId: initialClients[0]?.id || 'UHID-2026-1001',
+    patientName: initialClients[0]?.name || 'Vikram Malhotra',
     medicineId: '',
     quantity: '1',
     unitPrice: '0',
@@ -25,6 +27,16 @@ export default function DispenseMedicineDrawer({
   });
 
   const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (isOpen) {
+      getPatients().then((pts) => {
+        if (Array.isArray(pts) && pts.length > 0) {
+          setPatientsList(pts);
+        }
+      }).catch(console.error);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -219,7 +231,7 @@ export default function DispenseMedicineDrawer({
                     onChange={handlePatientSelect}
                     className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-md bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   >
-                    {initialClients?.map((pat) => (
+                    {patientsList?.map((pat) => (
                       <option key={pat.id} value={pat.id}>
                         {pat.name} ({pat.id})
                       </option>

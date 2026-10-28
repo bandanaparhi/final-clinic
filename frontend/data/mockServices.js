@@ -1,21 +1,20 @@
 export const cleaningServicesData = [
-  { name: "Dermatology Consultation", baseFee: 800 },
-  { name: "Laser Skin Resurfacing", baseFee: 3500 },
-  { name: "PRP Hair Restoration", baseFee: 4200 },
-  { name: "Chemical Peels & Glow", baseFee: 2200 },
-  { name: "General Medicine Review", baseFee: 700 },
-  { name: "Cardiology Consultation", baseFee: 1200 },
-  { name: "Wart & Skin Tag Removal", baseFee: 1500 },
-  { name: "Minor Dermato-Surgery", baseFee: 2800 },
+  { name: "Dermatology Consultation", baseFee: 700 },
+  { name: "General Medicine Review", baseFee: 600 },
+  { name: "Cardiology & 12-Lead ECG", baseFee: 1200 },
+  { name: "Pediatric Growth & Wellness Screening", baseFee: 500 },
+  { name: "Chemical Peel & Glow Facial", baseFee: 2200 },
+  { name: "PRP Hair Restoration Session", baseFee: 4200 },
+  { name: "Cardiac Stress Echo Examination", baseFee: 3200 },
+  { name: "Infant MMR Booster Vaccination", baseFee: 950 },
 ];
 
 export const locationTypes = [
   "OPD Cabin 101",
   "OPD Cabin 102",
   "OPD Cabin 103",
-  "Minor OT Room",
-  "Laser Suite 1",
-  "Procedure Room",
+  "Minor Procedure Suite",
+  "Cardiac Diagnostics Lab",
 ];
 
 export const cleaningFrequencies = [
@@ -26,5 +25,8 @@ export const cleaningFrequencies = [
   "Quarterly Chronic Care",
 ];
 
-export const cleaningTeams = [];
-
+export const cleaningTeams = [
+  "Dr. jiyu",
+  "Dr. Rajesh Sharma",
+  "Dr. Priya Venkat",
+];
