@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
@@ -30,6 +32,7 @@ import {
 } from '@/services/api';
 
 export default function BillingPage() {
+  const router = useRouter();
   // Main Database State
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -235,16 +238,13 @@ export default function BillingPage() {
 
   // Create Invoice Button in Header
   const createInvoiceButton = (
-    <button
-      onClick={() => {
-        setEditingInvoice(null);
-        setIsCreateDrawerOpen(true);
-      }}
+    <Link
+      href="/invoices/new"
       className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors shrink-0"
     >
       <Plus className="w-4 h-4" />
       <span>Create Invoice</span>
-    </button>
+    </Link>
   );
 
   return (
@@ -306,8 +306,7 @@ export default function BillingPage() {
             {/* Quick Actions */}
             <QuickActions
               onCreateInvoice={() => {
-                setEditingInvoice(null);
-                setIsCreateDrawerOpen(true);
+                router.push('/invoices/new');
               }}
               onGenerateReceipt={() => {
                 if (filteredInvoices.length > 0) {
@@ -323,8 +322,7 @@ export default function BillingPage() {
               }}
               onManagePaymentMethods={() => setIsPaymentMethodsModalOpen(true)}
               onAddMedicineBill={() => {
-                setEditingInvoice(null);
-                setIsCreateDrawerOpen(true);
+                router.push('/invoices/new?type=Pharmacy');
               }}
             />
 

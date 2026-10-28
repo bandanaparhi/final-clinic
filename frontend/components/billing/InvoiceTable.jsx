@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Eye,
   Printer,
@@ -16,6 +17,7 @@ import {
   Download,
   CheckSquare,
   Pill,
+  Plus,
 } from 'lucide-react';
 
 export default function InvoiceTable({
@@ -190,7 +192,16 @@ export default function InvoiceTable({
             {currentInvoices.length === 0 ? (
               <tr>
                 <td colSpan="9" className="py-16 text-center text-slate-400">
-                  No invoices found matching the selected filters.
+                  <div className="flex flex-col items-center justify-center gap-2">
+                    <p className="text-xs">No invoices found matching the selected filters.</p>
+                    <Link
+                      href="/invoices/new"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors mt-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Create New Invoice</span>
+                    </Link>
+                  </div>
                 </td>
               </tr>
             ) : (
