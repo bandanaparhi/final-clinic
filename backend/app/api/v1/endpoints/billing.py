@@ -338,10 +338,14 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
     - Computes balance due based on initial payment
     - Automatically records payment in payments ledger if amount_paid > 0
     """
-    count = db.query(Invoice).count()
-    next_num = 1001 + count
-    inv_id = payload.id or f"INV-2026-{next_num}"
-    inv_number = payload.invoice_number or payload.invoiceNumber or f"INV-2026-{next_num}"
+    inv_number = payload.invoice_number or payload.invoiceNumber
+    if not inv_number:
+        dt_str = (payload.date or "").replace("-", "")
+        if len(dt_str) == 8:
+            inv_number = f"INV-{dt_str[:4]}-{dt_str[4:]}"
+        else:
+            inv_number = datetime.now().strftime("INV-%Y-%m%d")
+    inv_id = payload.id or inv_number
 
     # Extract or build items list
     items = payload.items or []

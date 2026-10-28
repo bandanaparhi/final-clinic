@@ -29,12 +29,44 @@ import {
   Check,
   Search,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { getPatients, getDoctors, getInvoices, createInvoice } from '@/services/api';
 import SelectMedicineModal from '@/components/billing/SelectMedicineModal';
 import SelectServiceModal from '@/components/billing/SelectServiceModal';
 import MedicineDiscountModal from '@/components/billing/MedicineDiscountModal';
+
+// Helper to auto-assign invoice number format: INV-YYYY-MMDD (e.g. INV-2026-1026 for 2026-10-26)
+export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
+  const targetDate = selectedDate || new Date().toISOString().split('T')[0];
+  const parts = targetDate.split('-');
+  const yyyy = parts[0] || '2026';
+  const mm = (parts[1] || '10').padStart(2, '0');
+  const dd = (parts[2] || '26').padStart(2, '0');
+  const baseNumber = `INV-${yyyy}-${mm}${dd}`;
+
+  const existingNumbers = new Set(
+    (existingInvs || []).map((inv) =>
+      (inv.invoiceNumber || inv.invoice_number || inv.id || '').toString().trim().toUpperCase()
+    )
+  );
+
+  // If base number doesn't exist yet, return directly (e.g. INV-2026-1026)
+  if (!existingNumbers.has(baseNumber.toUpperCase())) {
+    return baseNumber;
+  }
+
+  // If already exists, find next sequential suffix: -01, -02, etc.
+  let seq = 1;
+  while (
+    existingNumbers.has(`${baseNumber}-${String(seq).padStart(2, '0')}`.toUpperCase()) ||
+    existingNumbers.has(`${baseNumber}-${seq}`.toUpperCase())
+  ) {
+    seq++;
+  }
+  return `${baseNumber}-${String(seq).padStart(2, '0')}`;
+};
 
 function NewInvoiceForm() {
   const router = useRouter();
@@ -59,12 +91,13 @@ function NewInvoiceForm() {
 
   // Form State
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [isManualInvoiceNumber, setIsManualInvoiceNumber] = useState(false);
+  const [existingInvoices, setExistingInvoices] = useState([]);
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [time, setTime] = useState(() => {
     const now = new Date();
     return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
   });
-  const [dueDate, setDueDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [invoiceType] = useState('Consultation');
 
   // Patient & Doctor State
@@ -158,18 +191,11 @@ function NewInvoiceForm() {
 
         setPatients(ptsList);
         setDoctors(docsList);
+        setExistingInvoices(invsList);
 
-        // Derive next sequential invoice number (e.g. INV-2026-1008)
-        let maxSeq = 1000;
-        invsList.forEach((inv) => {
-          const match = (inv.invoiceNumber || inv.id || '').match(/\d+/g);
-          if (match) {
-            const num = parseInt(match[match.length - 1], 10);
-            if (!isNaN(num) && num > maxSeq) maxSeq = num;
-          }
-        });
-        const nextInvoiceNo = `INV-2026-${maxSeq + 1}`;
-        setInvoiceNumber(nextInvoiceNo);
+        // Auto-assign invoice number in format INV-YYYY-MMDD (e.g. INV-2026-1026)
+        const autoInvoiceNo = generateDateInvoiceNo(date, invsList);
+        setInvoiceNumber(autoInvoiceNo);
 
         // Preselect patient if matched or default to first
         if (ptsList.length > 0) {
@@ -418,8 +444,11 @@ function NewInvoiceForm() {
     const otherItemCount = items.length - 1;
     const summaryItems = otherItemCount > 0 ? `${otherItemCount} additional item${otherItemCount > 1 ? 's' : ''}` : '';
 
+    const cleanInvoiceNumber = invoiceNumber.trim();
     const payload = {
-      invoiceNumber: invoiceNumber.trim(),
+      id: cleanInvoiceNumber,
+      invoiceNumber: cleanInvoiceNumber,
+      invoice_number: cleanInvoiceNumber,
       patientId: patientId || undefined,
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim() || undefined,
@@ -428,7 +457,8 @@ function NewInvoiceForm() {
       doctorSpecialty: doctorSpecialty || 'General OPD',
       date: date,
       time: time || '10:30 AM',
-      dueDate: dueDate || date,
+      dueDate: date,
+      due_date: date,
       invoiceType: invoiceType,
       items: items,
       summaryService,
@@ -526,24 +556,52 @@ function NewInvoiceForm() {
                 <span>Invoice Metadata</span>
               </div>
               <span className="text-[11px] font-mono text-slate-400">
-                Auto-assigned sequential serial
+                Auto-assigned (e.g. INV-2026-1026)
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* Invoice Number */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Invoice Number <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={invoiceNumber}
-                  onChange={(e) => setInvoiceNumber(e.target.value)}
-                  placeholder="e.g. INV-2026-1008"
-                  className="w-full text-xs font-mono font-bold px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                  required
-                />
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Invoice Number <span className="text-rose-500">*</span>
+                  </label>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#087E80] bg-teal-50 px-2 py-0.5 rounded-full border border-teal-200/60">
+                    <Sparkles className="w-2.5 h-2.5" />
+                    Auto-assigned
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={invoiceNumber}
+                    onChange={(e) => {
+                      setInvoiceNumber(e.target.value);
+                      setIsManualInvoiceNumber(true);
+                    }}
+                    placeholder="e.g. INV-2026-1026"
+                    className="w-full text-xs font-mono font-bold px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
+                    required
+                  />
+                  {isManualInvoiceNumber && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsManualInvoiceNumber(false);
+                        setInvoiceNumber(generateDateInvoiceNo(date, existingInvoices));
+                      }}
+                      title="Reset to auto-assigned format"
+                      className="absolute right-2 top-2 text-[10px] font-medium text-[#087E80] hover:bg-teal-50 flex items-center gap-1 bg-white px-2 py-1 rounded border border-teal-200 shadow-sm transition-all"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Format: <span className="font-mono text-slate-600">INV-YYYY-MMDD</span> (e.g. <span className="font-mono font-medium text-slate-700">INV-2026-1026</span>)
+                </p>
               </div>
 
               {/* Invoice Date */}
@@ -556,26 +614,19 @@ function NewInvoiceForm() {
                   <input
                     type="date"
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
+                    onChange={(e) => {
+                      const newDate = e.target.value;
+                      setDate(newDate);
+                      if (!isManualInvoiceNumber) {
+                        setInvoiceNumber(generateDateInvoiceNo(newDate, existingInvoices));
+                      }
+                    }}
                     className="w-full text-xs pl-8 pr-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
                   />
                 </div>
-              </div>
-
-              {/* Due Date */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Payment Due Date
-                </label>
-                <div className="relative">
-                  <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    type="date"
-                    value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
-                    className="w-full text-xs pl-8 pr-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                  />
-                </div>
+                <p className="text-[11px] text-slate-400 mt-1">
+                  Changing date automatically syncs the invoice number
+                </p>
               </div>
             </div>
           </div>
