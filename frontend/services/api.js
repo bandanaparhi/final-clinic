@@ -956,5 +956,16 @@ export async function getClinicalServices() {
   }
 }
 
+export async function getDashboardMetrics() {
+  try {
+    const res = await requestApi('/dashboard/metrics');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching dashboard metrics:', err);
+    return null;
+  }
+}
+
 
 

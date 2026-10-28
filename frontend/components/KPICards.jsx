@@ -6,14 +6,23 @@ import { Calendar, Users, Wallet, UserCheck } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function KPICards() {
-  const { jobs, clients } = useApp();
+  const { jobs, clients, dashboardMetrics } = useApp();
 
-  // Dynamic calculations strictly based on state
-  const totalJobsToday = jobs ? jobs.length : 0;
-  const completedJobs = jobs ? jobs.filter((j) => j.status === 'Completed').length : 0;
-  const pendingJobs = jobs ? jobs.filter((j) => j.status === 'In Progress' || j.status === 'Scheduled').length : 0;
-  const cancelledJobs = jobs ? jobs.filter((j) => j.status === 'Cancelled').length : 0;
-  const activePatients = clients ? clients.length : 0;
+  // Dynamic calculations strictly based on database state
+  const totalJobsToday = dashboardMetrics?.today_appointments ?? (jobs ? jobs.length : 0);
+  const completedJobs = dashboardMetrics?.completed_appointments ?? (jobs ? jobs.filter((j) => j.status === 'Completed').length : 0);
+  const pendingJobs = dashboardMetrics?.pending_appointments ?? (jobs ? jobs.filter((j) => j.status === 'In Progress' || j.status === 'Scheduled').length : 0);
+  const cancelledJobs = dashboardMetrics?.cancelled_appointments ?? (jobs ? jobs.filter((j) => j.status === 'Cancelled').length : 0);
+  
+  const activePatients = dashboardMetrics?.active_patients ?? (clients ? clients.length : 0);
+  const newPatientsThisWeek = dashboardMetrics?.new_patients_this_week ?? activePatients;
+
+  const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
+  const todayTransactions = dashboardMetrics?.today_transactions ?? 0;
+
+  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty ?? 0;
+  const availableDoctors = dashboardMetrics?.available_doctors ?? 0;
+  const inConsultationDoctors = dashboardMetrics?.in_consultation_doctors ?? 0;
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -54,75 +63,89 @@ export default function KPICards() {
       </Link>
 
       {/* Card 2: Active Patients */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
+      <Link
+        href="/patients"
+        className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-blue-500/60 hover:shadow-md transition-all cursor-pointer group block"
+      >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Active Patients</span>
-          <div className="w-7 h-7 rounded-md bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
+          <span className="text-xs font-medium text-slate-500 group-hover:text-blue-600 transition-colors">
+            Active Patients
+          </span>
+          <div className="w-7 h-7 rounded-md bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-all">
             <Users className="w-3.5 h-3.5" />
           </div>
         </div>
 
         <div className="my-2">
-          <div className="text-2xl font-bold text-slate-900 tracking-tight">
+          <div className="text-2xl font-bold text-slate-900 tracking-tight group-hover:text-blue-600 transition-colors">
             {activePatients}
           </div>
         </div>
 
-        {/* Flat Sparkline for zero state */}
-        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-medium">
-          <span>0 active patients</span>
-          <span>0 new this week</span>
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+          <span>{activePatients} registered</span>
+          <span className="text-blue-600">{newPatientsThisWeek} active this week</span>
         </div>
-      </div>
+      </Link>
 
       {/* Card 3: Revenue Today */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
+      <Link
+        href="/billing"
+        className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-amber-500/60 hover:shadow-md transition-all cursor-pointer group block"
+      >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Revenue Today</span>
-          <div className="w-7 h-7 rounded-md bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
+          <span className="text-xs font-medium text-slate-500 group-hover:text-amber-600 transition-colors">
+            Revenue Today
+          </span>
+          <div className="w-7 h-7 rounded-md bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 group-hover:bg-amber-600 group-hover:text-white transition-all">
             <Wallet className="w-3.5 h-3.5" />
           </div>
         </div>
 
         <div className="my-2">
-          <div className="text-2xl font-bold text-slate-900 tracking-tight">
-            ₹0
+          <div className="text-2xl font-bold text-slate-900 tracking-tight group-hover:text-amber-600 transition-colors">
+            ₹{todayRevenue.toLocaleString()}
           </div>
         </div>
 
-        {/* Flat Sparkline for zero state */}
-        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400 font-medium">
-          <span>₹0 collected today</span>
-          <span>0 transactions</span>
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
+          <span className="text-amber-700 font-semibold">₹{todayRevenue.toLocaleString()} collected today</span>
+          <span>{todayTransactions} transaction{todayTransactions === 1 ? '' : 's'}</span>
         </div>
-      </div>
+      </Link>
 
       {/* Card 4: Doctors on Duty */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
+      <Link
+        href="/doctors"
+        className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-rose-500/60 hover:shadow-md transition-all cursor-pointer group block"
+      >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Doctors on Duty</span>
-          <div className="w-7 h-7 rounded-md bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
+          <span className="text-xs font-medium text-slate-500 group-hover:text-rose-600 transition-colors">
+            Doctors on Duty
+          </span>
+          <div className="w-7 h-7 rounded-md bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-all">
             <UserCheck className="w-3.5 h-3.5" />
           </div>
         </div>
 
         <div className="my-2">
-          <div className="text-2xl font-bold text-slate-900 tracking-tight">
-            0
+          <div className="text-2xl font-bold text-slate-900 tracking-tight group-hover:text-rose-600 transition-colors">
+            {doctorsOnDuty}
           </div>
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-slate-300 inline-block" />
-            <span>0 available</span>
+            <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+            <span>{availableDoctors} available</span>
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-slate-300 inline-block" />
-            <span>0 in consultation</span>
+            <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
+            <span>{inConsultationDoctors} in consultation</span>
           </span>
         </div>
-      </div>
+      </Link>
     </div>
   );
 }
+

@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import {
   initialUpcomingActivities,
-  revenueChartData,
+  revenueChartData as fallbackRevenueChartData,
   jobDistributionData,
 } from '@/data/mockData';
 import { initialCleaningJobs } from '@/data/mockJobs';
@@ -14,6 +14,8 @@ import {
   updateAppointment,
   deleteAppointment,
   getMedicines,
+  getDashboardMetrics,
+  getPatients,
 } from '@/services/api';
 
 const AppContext = createContext(null);
@@ -76,10 +78,12 @@ function appointmentToJob(apt) {
 }
 
 export function AppProvider({ children }) {
-  const [jobs, setJobs] = useState(initialCleaningJobs);
-  const [clients, setClients] = useState(initialClients);
+  const [jobs, setJobs] = useState([]);
+  const [clients, setClients] = useState([]);
   const [stockAlerts, setStockAlerts] = useState([]);
-  const [upcomingActivities, setUpcomingActivities] = useState(initialUpcomingActivities);
+  const [upcomingActivities, setUpcomingActivities] = useState([]);
+  const [dashboardMetrics, setDashboardMetrics] = useState(null);
+  const [revenueChartData, setRevenueChartData] = useState(fallbackRevenueChartData);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -136,25 +140,77 @@ export function AppProvider({ children }) {
       });
   };
 
-  // Load appointments and inventory alerts from PostgreSQL database on mount
-  useEffect(() => {
-    let isMounted = true;
-    getAppointments()
-      .then((data) => {
-        if (isMounted && Array.isArray(data) && data.length > 0) {
-          setJobs(data.map(appointmentToJob));
+  const refreshDashboardData = async () => {
+    try {
+      const [metrics, apts, pts, meds] = await Promise.all([
+        getDashboardMetrics(),
+        getAppointments(),
+        getPatients(),
+        getMedicines(),
+      ]);
+
+      if (metrics) {
+        setDashboardMetrics(metrics);
+        if (metrics.revenue_chart_data) {
+          setRevenueChartData(metrics.revenue_chart_data);
         }
-      })
-      .catch((err) => {
-        console.error('Failed to load appointments into AppContext:', err);
-      });
+        if (Array.isArray(metrics.upcoming_activities) && metrics.upcoming_activities.length > 0) {
+          setUpcomingActivities(metrics.upcoming_activities);
+        }
+      }
 
-    refreshStockAlerts();
+      if (Array.isArray(apts)) {
+        setJobs(apts.map(appointmentToJob));
+      }
 
-    return () => {
-      isMounted = false;
-    };
+      if (Array.isArray(pts)) {
+        const clientList = pts.map((p) => ({
+          id: p.id,
+          name: p.name,
+          client: p.name,
+          mobile: p.mobile || p.phone,
+          phone: p.mobile || p.phone,
+          age: p.age,
+          gender: p.gender,
+          bloodGroup: p.blood_group || p.bloodGroup,
+          doctor: p.doctor,
+          type: p.type || 'General OPD',
+          diagnosis: p.diagnosis || '',
+          allergies: p.allergies || '',
+          vitals: p.vitals || {},
+          avatar: p.avatar || 'PT',
+          avatarBg: p.avatar_bg || 'bg-teal-600',
+          email: p.email || '',
+          address: p.address || '',
+        }));
+        setClients(clientList);
+      }
+
+      if (Array.isArray(meds)) {
+        const alerts = meds
+          .filter((m) => (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10))
+          .map((m) => ({
+            id: m.id,
+            name: m.name,
+            current: m.stockQuantity ?? 0,
+            min: m.minimumStock ?? 10,
+            severity:
+              (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10) * 0.25
+                ? 'critical'
+                : 'warning',
+          }));
+        setStockAlerts(alerts);
+      }
+    } catch (err) {
+      console.error('Error refreshing dashboard data in AppContext:', err);
+    }
+  };
+
+  // Load appointments, patients, metrics and stock alerts strictly from DB on mount
+  useEffect(() => {
+    refreshDashboardData();
   }, []);
+
 
   const addJob = (jobData) => {
     const initials = (jobData.client || 'NC')
@@ -455,6 +511,9 @@ export function AppProvider({ children }) {
         activeDocPreview,
         setActiveDocPreview,
         refreshStockAlerts,
+        dashboardMetrics,
+        setDashboardMetrics,
+        refreshDashboardData,
       }}
     >
       {children}

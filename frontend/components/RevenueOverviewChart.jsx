@@ -13,22 +13,27 @@ import {
 import { useApp } from '@/context/AppContext';
 
 export default function RevenueOverviewChart() {
-  const { revenuePeriod, setRevenuePeriod, revenueChartData } = useApp();
+  const { revenuePeriod, setRevenuePeriod, revenueChartData, dashboardMetrics } = useApp();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  const data = revenueChartData[revenuePeriod] || revenueChartData.Month;
+  const data = (revenueChartData && revenueChartData[revenuePeriod]) || revenueChartData?.Month || [];
+
+  const todayRev = dashboardMetrics?.today_revenue ?? 0;
+  const weekRev = dashboardMetrics?.week_revenue ?? todayRev;
+  const monthRev = dashboardMetrics?.month_revenue ?? todayRev;
 
   const periodStats = {
-    Day: { value: '₹0', subtitle: 'today' },
-    Week: { value: '₹0', subtitle: 'this week' },
-    Month: { value: '₹0', subtitle: 'this month' },
+    Day: { value: `₹${todayRev.toLocaleString()}`, subtitle: 'today' },
+    Week: { value: `₹${weekRev.toLocaleString()}`, subtitle: 'this week' },
+    Month: { value: `₹${monthRev.toLocaleString()}`, subtitle: 'this month' },
   };
 
   const currentStat = periodStats[revenuePeriod] || periodStats.Month;
+
 
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {

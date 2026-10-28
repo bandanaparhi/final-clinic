@@ -6,9 +6,6 @@ import { useApp } from '@/context/AppContext';
 
 export default function UpcomingActivities() {
   const { upcomingActivities } = useApp();
-  const [showDemoEmpty, setShowDemoEmpty] = useState(false);
-
-  const activities = showDemoEmpty ? [] : upcomingActivities;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card mt-4">
@@ -17,22 +14,19 @@ export default function UpcomingActivities() {
         <h2 className="text-xs font-semibold text-slate-800">
           Upcoming Activities
         </h2>
-        <button
-          onClick={() => setShowDemoEmpty(!showDemoEmpty)}
-          className="text-[10px] text-slate-400 hover:text-slate-600 transition-colors"
-          title="Toggle view"
-        >
-          {showDemoEmpty ? 'Show items' : 'Empty view'}
-        </button>
+        <span className="text-[10px] font-medium text-slate-400">
+          {upcomingActivities.length} scheduled
+        </span>
       </div>
 
-      {activities.length === 0 ? (
+      {upcomingActivities.length === 0 ? (
+
         <div className="py-6 text-center text-xs text-slate-400">
           No activities scheduled in the next 7 days.
         </div>
       ) : (
         <div className="space-y-3 pt-1">
-          {activities.map((act) => (
+          {upcomingActivities.map((act) => (
             <div
               key={act.id}
               className="flex items-start justify-between gap-2 text-xs"
