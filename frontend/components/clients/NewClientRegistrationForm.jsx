@@ -538,43 +538,28 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
               </div>
             </div>
 
-            {/* Row 2: Chief Complaint & Known Drug Allergies */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Chief Complaint / Reason for Visit <span className="text-rose-500 font-bold">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formData.chiefComplaint}
-                  onChange={(e) => {
-                    setFormData({ ...formData, chiefComplaint: e.target.value });
-                    if (errors.chiefComplaint) setErrors({ ...errors, chiefComplaint: undefined });
-                  }}
-                  placeholder="e.g. Skin rash, acne flare-up, hair thinning"
-                  className={`w-full min-w-0 px-3 py-1.5 text-xs bg-white border rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 ${
-                    errors.chiefComplaint
-                      ? 'border-rose-400 focus:ring-rose-400'
-                      : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80]'
-                  }`}
-                />
-                {errors.chiefComplaint && (
-                  <p className="text-[10px] text-rose-500 mt-1">{errors.chiefComplaint}</p>
-                )}
-              </div>
-
-              <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Known Drug Allergies
-                </label>
-                <input
-                  type="text"
-                  value={formData.allergies}
-                  onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                  placeholder="e.g. Penicillin, Sulfa, None reported"
-                  className="w-full min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-                />
-              </div>
+            {/* Row 2: Chief Complaint */}
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Chief Complaint / Reason for Visit <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <input
+                type="text"
+                value={formData.chiefComplaint}
+                onChange={(e) => {
+                  setFormData({ ...formData, chiefComplaint: e.target.value });
+                  if (errors.chiefComplaint) setErrors({ ...errors, chiefComplaint: undefined });
+                }}
+                placeholder="e.g. Skin rash, acne flare-up, hair thinning"
+                className={`w-full min-w-0 px-3 py-1.5 text-xs bg-white border rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 ${
+                  errors.chiefComplaint
+                    ? 'border-rose-400 focus:ring-rose-400'
+                    : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80]'
+                }`}
+              />
+              {errors.chiefComplaint && (
+                <p className="text-[10px] text-rose-500 mt-1">{errors.chiefComplaint}</p>
+              )}
             </div>
 
             {/* Row 3: Pre-existing Conditions / Medical History */}

@@ -146,21 +146,6 @@ export default function ClientDetailsDrawer() {
               </a>
             </div>
 
-            {/* Clinical Alerts / Drug Allergies */}
-            {patient.allergies && (
-              <div className="bg-rose-50/70 border border-rose-200/80 rounded-xl p-3 flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                <div>
-                  <div className="text-[11px] font-bold text-rose-800 uppercase tracking-wide">
-                    Known Drug Allergies
-                  </div>
-                  <div className="text-xs text-rose-700 font-medium mt-0.5">
-                    {patient.allergies}
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* Vitals Summary Card */}
             {(patient.vitals || patient.weight) && (
               <div className="border border-slate-200/80 rounded-xl p-3.5 bg-white space-y-2">

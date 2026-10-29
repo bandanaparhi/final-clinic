@@ -60,7 +60,6 @@ function NewAppointmentForm() {
   const [gender, setGender] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
-  const [allergies, setAllergies] = useState('');
   const [notes, setNotes] = useState('');
 
   const [errors, setErrors] = useState({});
@@ -176,7 +175,6 @@ function NewAppointmentForm() {
       patientAge: age ? parseInt(age, 10) : undefined,
       patientEmail: email.trim() || undefined,
       patientAddress: address.trim() || undefined,
-      patientAllergies: allergies.trim() || undefined,
       doctorId: currentDoctor.id,
       doctorName: currentDoctor.name,
       specialization: currentDoctor.specialization || 'General OPD',
@@ -424,22 +422,6 @@ function NewAppointmentForm() {
                   placeholder="e.g. 104 Anand Vihar, Pune"
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
-                  className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                />
-              </div>
-
-              {/* Allergies / Medical Alerts (Optional) */}
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
-                  <HeartPulse className="w-3 h-3 text-amber-500" />
-                  <span>Allergies &amp; Drug Alerts</span>
-                  <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Penicillin allergy, Sulfa drugs, Diabetic (optional)"
-                  value={allergies}
-                  onChange={(e) => setAllergies(e.target.value)}
                   className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
                 />
               </div>

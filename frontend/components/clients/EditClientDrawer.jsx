@@ -407,19 +407,6 @@ export default function EditClientDrawer() {
             </div>
 
             <div>
-              <label className="block text-slate-700 font-semibold mb-1 flex items-center gap-1 text-rose-600">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                <span>Known Drug Allergies</span>
-              </label>
-              <input
-                type="text"
-                value={formData.allergies}
-                onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                className="w-full px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50/30 text-xs text-rose-900 focus:outline-none focus:ring-1 focus:ring-rose-400"
-              />
-            </div>
-
-            <div>
               <label className="block text-slate-700 font-semibold mb-1">
                 Clinical Notes / Advice
               </label>
