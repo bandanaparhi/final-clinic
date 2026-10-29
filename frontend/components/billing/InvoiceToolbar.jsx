@@ -12,6 +12,9 @@ export default function InvoiceToolbar({
   onToDateChange,
   typeFilter = 'ALL',
   onTypeChange,
+  serviceFilter = 'ALL',
+  onServiceChange,
+  services = [],
   onClearFilters,
   onExport,
   resultCount = 0,
@@ -20,7 +23,8 @@ export default function InvoiceToolbar({
     Boolean(searchQuery) ||
     Boolean(fromDate) ||
     Boolean(toDate) ||
-    typeFilter !== 'ALL';
+    typeFilter !== 'ALL' ||
+    serviceFilter !== 'ALL';
 
   return (
     <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-2xs space-y-2.5">
@@ -81,7 +85,7 @@ export default function InvoiceToolbar({
           )}
         </div>
 
-        {/* Invoice Type Dropdown */}
+        {/* Invoice Type Dropdown (Doctor Consultation, Medicine) */}
         <div>
           <select
             value={typeFilter}
@@ -89,12 +93,25 @@ export default function InvoiceToolbar({
             className="text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] text-slate-700"
           >
             <option value="ALL">All Invoice Types</option>
-            <option value="Consultation">Consultation</option>
-            <option value="Procedure">Procedure</option>
-            <option value="Medicines">Medicines</option>
-            <option value="Laboratory Tests">Laboratory Tests</option>
-            <option value="Follow-up">Follow-up</option>
-            <option value="Other">Other</option>
+            <option value="Consultation">Doctor Consultation</option>
+            <option value="Medicines">Medicine</option>
+          </select>
+        </div>
+
+        {/* Services Filter Dropdown (Services patient paid for) */}
+        <div>
+          <select
+            value={serviceFilter}
+            onChange={(e) => onServiceChange(e.target.value)}
+            className="text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] text-slate-700 max-w-[210px] truncate"
+            title="Filter by service or procedure paid by patient"
+          >
+            <option value="ALL">All Services</option>
+            {services.map((srv) => (
+              <option key={srv} value={srv}>
+                {srv}
+              </option>
+            ))}
           </select>
         </div>
 

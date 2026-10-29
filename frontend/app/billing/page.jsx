@@ -26,6 +26,7 @@ import {
   refundInvoice,
   getBillingAnalytics,
   getBillingPayments,
+  getClinicalServices,
 } from '@/services/api';
 
 export default function BillingPage() {
@@ -33,6 +34,7 @@ export default function BillingPage() {
   // Main Database State
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [clinicalServices, setClinicalServices] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -43,6 +45,7 @@ export default function BillingPage() {
   const [toDate, setToDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
+  const [serviceFilter, setServiceFilter] = useState('ALL');
 
   // Drawers and Modals
   const [isCreateDrawerOpen, setIsCreateDrawerOpen] = useState(false);
@@ -58,15 +61,17 @@ export default function BillingPage() {
   const loadBillingData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const [invoicesData, analyticsData, paymentsData] = await Promise.all([
+      const [invoicesData, analyticsData, paymentsData, servicesData] = await Promise.all([
         getInvoices(),
         getBillingAnalytics(),
         getBillingPayments(),
+        getClinicalServices(),
       ]);
 
       setInvoices(invoicesData || []);
       setAnalytics(analyticsData || null);
       setPayments(paymentsData || []);
+      setClinicalServices(servicesData || []);
     } catch (err) {
       console.error('Failed to load billing data from database:', err);
     } finally {
@@ -88,6 +93,35 @@ export default function BillingPage() {
       refunded: invoices.filter((i) => i.status === 'Refunded').length,
     };
   }, [invoices]);
+
+  // Available unique clinical services that patients pay for
+  const serviceOptions = useMemo(() => {
+    const set = new Set();
+    // 1. From catalog services
+    (clinicalServices || []).forEach((s) => {
+      if (s.name) set.add(s.name.trim());
+    });
+    // 2. From actual invoices and invoice items
+    (invoices || []).forEach((inv) => {
+      if (inv.summaryService) set.add(inv.summaryService.trim());
+      if (inv.summary_service) set.add(inv.summary_service.trim());
+      if (Array.isArray(inv.items)) {
+        inv.items.forEach((it) => {
+          const desc = it.description || it.name;
+          if (desc && !String(it.category || '').toLowerCase().includes('pharm')) {
+            set.add(desc.trim());
+          }
+        });
+      }
+      if (Array.isArray(inv.services)) {
+        inv.services.forEach((s) => {
+          const name = s.name || s.description;
+          if (name) set.add(name.trim());
+        });
+      }
+    });
+    return Array.from(set).sort();
+  }, [clinicalServices, invoices]);
 
   // Combined Filters Logic
   const filteredInvoices = useMemo(() => {
@@ -113,12 +147,60 @@ export default function BillingPage() {
         if (statusFilter !== 'Pending' && inv.status !== statusFilter) return false;
       }
 
-      // 4. Invoice Type filter
-      if (typeFilter !== 'ALL' && inv.invoiceType !== typeFilter) {
-        return false;
+      // 4. Invoice Type filter (Doctor Consultation vs Medicine)
+      if (typeFilter !== 'ALL') {
+        if (typeFilter === 'Consultation') {
+          const isConsult =
+            inv.invoiceType === 'Consultation' ||
+            inv.invoice_type === 'Consultation' ||
+            inv.items?.some((it) => {
+              const c = String(it.category || '').toLowerCase();
+              const d = String(it.description || '').toLowerCase();
+              return (
+                c.includes('consult') ||
+                c.includes('doctor') ||
+                c.includes('opd') ||
+                d.includes('consult') ||
+                d.includes('doctor')
+              );
+            });
+          if (!isConsult) return false;
+        } else if (typeFilter === 'Medicines') {
+          const isMed =
+            inv.invoiceType === 'Pharmacy' ||
+            inv.invoice_type === 'Pharmacy' ||
+            inv.invoiceType === 'Medicines' ||
+            (Number(inv.subtotalMedicines) || 0) > 0 ||
+            (Number(inv.subtotal_medicines) || 0) > 0 ||
+            inv.items?.some((it) => {
+              const c = String(it.category || '').toLowerCase();
+              return c.includes('med') || c.includes('pharm');
+            });
+          if (!isMed) return false;
+        } else if (inv.invoiceType !== typeFilter && inv.invoice_type !== typeFilter) {
+          return false;
+        }
       }
 
-      // 5. Date range
+      // 5. Service Paid filter (matches the exact clinical service patient paid for)
+      if (serviceFilter !== 'ALL') {
+        const sf = serviceFilter.toLowerCase();
+        const matchesSummary =
+          (inv.summaryService || '').toLowerCase() === sf ||
+          (inv.summary_service || '').toLowerCase() === sf;
+        const matchesItems = inv.items?.some((it) => {
+          const d = String(it.description || '').toLowerCase();
+          const n = String(it.name || '').toLowerCase();
+          return d === sf || n === sf;
+        });
+        const matchesServices = inv.services?.some((s) => {
+          const d = String(s.name || s.description || '').toLowerCase();
+          return d === sf;
+        });
+        if (!matchesSummary && !matchesItems && !matchesServices) return false;
+      }
+
+      // 6. Date range
       if (fromDate) {
         const invDate = new Date(inv.date);
         const from = new Date(fromDate);
@@ -132,7 +214,7 @@ export default function BillingPage() {
 
       return true;
     });
-  }, [invoices, activeTab, searchQuery, statusFilter, typeFilter, fromDate, toDate]);
+  }, [invoices, activeTab, searchQuery, statusFilter, typeFilter, serviceFilter, fromDate, toDate]);
 
   // Create / Update Invoice handler (persists to PostgreSQL)
   const handleSaveInvoice = async (invoiceRecord) => {
@@ -215,6 +297,7 @@ export default function BillingPage() {
     setToDate('');
     setStatusFilter('ALL');
     setTypeFilter('ALL');
+    setServiceFilter('ALL');
   };
 
   // Export CSV
@@ -278,6 +361,9 @@ export default function BillingPage() {
             onToDateChange={setToDate}
             typeFilter={typeFilter}
             onTypeChange={setTypeFilter}
+            serviceFilter={serviceFilter}
+            onServiceChange={setServiceFilter}
+            services={serviceOptions}
             onClearFilters={handleClearFilters}
             onExport={() => setIsExportModalOpen(true)}
             resultCount={filteredInvoices.length}
