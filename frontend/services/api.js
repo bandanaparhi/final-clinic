@@ -334,6 +334,18 @@ export async function getPatients(search = '') {
   }
 }
 
+export async function getPatient(patientId) {
+  try {
+    const res = await requestApi(`/patients/${encodeURIComponent(patientId)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return normalizePatient(data);
+  } catch (err) {
+    console.error(`Error fetching patient ${patientId}:`, err);
+    return null;
+  }
+}
+
 export async function createPatient(patientData) {
   try {
     const rawMobile = patientData.mobile ? patientData.mobile.replace(/[^0-9]/g, '').slice(-10) : '';

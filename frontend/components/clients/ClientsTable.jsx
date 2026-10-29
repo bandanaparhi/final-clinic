@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Eye, Edit2, Trash2, Phone, MessageCircle } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
@@ -183,15 +184,14 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
                         <Eye className="w-3.5 h-3.5" />
                       </button>
 
-                      {/* Edit Client */}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedClientForEdit(client)}
-                        className="p-1 rounded border border-slate-200 text-slate-500 hover:text-amber-600 hover:border-amber-300 hover:bg-slate-50 transition-colors"
-                        title="Edit patient details"
+                      {/* Edit Client — Dedicated Edit Page */}
+                      <Link
+                        href={`/clients/${encodeURIComponent(client.id)}/edit`}
+                        className="p-1 rounded border border-slate-200 text-slate-500 hover:text-[#087E80] hover:border-teal-300 hover:bg-teal-50 transition-colors"
+                        title="Edit patient details on dedicated page"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
-                      </button>
+                      </Link>
 
                       {/* Delete Client */}
                       <button

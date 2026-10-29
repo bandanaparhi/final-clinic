@@ -273,6 +273,13 @@ export default function ClientDetailsDrawer() {
             </button>
             <div className="flex items-center gap-2">
               <Link
+                href={`/clients/${encodeURIComponent(patient.id)}/edit`}
+                onClick={() => setSelectedClientForDetails(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:text-[#087E80] hover:border-teal-200 hover:bg-teal-50/50 font-semibold text-xs transition-colors"
+              >
+                Edit Profile
+              </Link>
+              <Link
                 href="/follow-ups"
                 onClick={() => setSelectedClientForDetails(null)}
                 className="px-3 py-1.5 rounded-lg border border-teal-200 text-[#087E80] hover:bg-teal-50 font-semibold text-xs transition-colors"
