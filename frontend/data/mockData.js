@@ -22,12 +22,12 @@ export const revenueChartData = {
   ],
   Day: [
     { label: "08 AM", revenue: 0, jobs: 0 },
-    { label: "10 AM", revenue: 2900, jobs: 2 },
-    { label: "12 PM", revenue: 4100, jobs: 3 },
-    { label: "02 PM", revenue: 4100, jobs: 4 },
-    { label: "04 PM", revenue: 4100, jobs: 4 },
-    { label: "06 PM", revenue: 4100, jobs: 4 },
-    { label: "Now", revenue: 4100, jobs: 4 },
+    { label: "10 AM", revenue: 0, jobs: 0 },
+    { label: "12 PM", revenue: 0, jobs: 0 },
+    { label: "02 PM", revenue: 0, jobs: 0 },
+    { label: "04 PM", revenue: 0, jobs: 0 },
+    { label: "06 PM", revenue: 0, jobs: 0 },
+    { label: "Now", revenue: 0, jobs: 0 },
   ],
 };
 

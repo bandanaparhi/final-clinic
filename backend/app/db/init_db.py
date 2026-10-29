@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from app.models.doctor import Doctor
 from app.models.patient import Patient
 from app.models.service import ClinicalService
@@ -10,6 +10,7 @@ from app.models.billing import Invoice, Payment
 
 def init_db(db: Session) -> None:
     today_str = date.today().isoformat()
+    yesterday_str = (date.today() - timedelta(days=1)).isoformat()
 
     # 1. Seed Doctors if not present (Exactly 3 unique specialist doctors)
     if db.query(Doctor).count() == 0:
@@ -315,9 +316,9 @@ def init_db(db: Session) -> None:
             {
                 "id": "INV-2026-1026",
                 "invoice_number": "INV-2026-1026",
-                "date": today_str,
+                "date": yesterday_str,
                 "time": "09:45 AM",
-                "due_date": today_str,
+                "due_date": yesterday_str,
                 "invoice_type": "Consultation",
                 "patient_id": "UHID-2026-1001",
                 "patient_name": "Vikram Malhotra",
@@ -337,15 +338,15 @@ def init_db(db: Session) -> None:
                 "payment_mode": "Cash",
                 "payment_method": "Cash",
                 "payment_status": "Paid",
-                "payment_date": today_str,
+                "payment_date": yesterday_str,
                 "summary_service": "Dermatology Consultation",
             },
             {
                 "id": "INV-2026-1028",
                 "invoice_number": "INV-2026-1028",
-                "date": today_str,
+                "date": yesterday_str,
                 "time": "10:45 AM",
-                "due_date": today_str,
+                "due_date": yesterday_str,
                 "invoice_type": "Cosmetology",
                 "patient_id": "UHID-2026-1002",
                 "patient_name": "Pooja Sharma",
@@ -365,15 +366,15 @@ def init_db(db: Session) -> None:
                 "payment_mode": "UPI",
                 "payment_method": "UPI",
                 "payment_status": "Paid",
-                "payment_date": today_str,
+                "payment_date": yesterday_str,
                 "summary_service": "Chemical Peel & Glow Facial",
             },
             {
                 "id": "INV-2026-1029",
                 "invoice_number": "INV-2026-1029",
-                "date": today_str,
+                "date": yesterday_str,
                 "time": "11:45 AM",
-                "due_date": today_str,
+                "due_date": yesterday_str,
                 "invoice_type": "Diagnostic",
                 "patient_id": "UHID-2026-1003",
                 "patient_name": "Ramesh Iyer",
@@ -393,7 +394,7 @@ def init_db(db: Session) -> None:
                 "payment_mode": "UPI",
                 "payment_method": "UPI",
                 "payment_status": "Paid",
-                "payment_date": today_str,
+                "payment_date": yesterday_str,
                 "summary_service": "Cardiology & 12-Lead ECG",
             },
         ]

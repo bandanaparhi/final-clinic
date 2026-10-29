@@ -48,12 +48,8 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
     all_invoices = db.query(Invoice).all()
     today_invoices = [inv for inv in all_invoices if inv.date == today_str]
     
-    if today_invoices:
-        today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in today_invoices)
-        today_transactions = len(today_invoices)
-    else:
-        today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in all_invoices)
-        today_transactions = len(all_invoices)
+    today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in today_invoices)
+    today_transactions = len(today_invoices)
 
     total_revenue = sum((inv.net_payable or 0.0) for inv in all_invoices)
     week_revenue = total_revenue
@@ -65,6 +61,11 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
     )
 
     # 6. Dynamic Revenue Chart Data calculated from DB
+    today_morning_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["08", "09", "10"]))
+    today_midday_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["11", "12", "01"]))
+    today_afternoon_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["02", "03", "04"]))
+    today_evening_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["05", "06", "07"]))
+
     morning_rev = sum(inv.net_payable or 0.0 for inv in all_invoices if any(h in (inv.time or "") for h in ["08", "09", "10"]))
     midday_rev = sum(inv.net_payable or 0.0 for inv in all_invoices if any(h in (inv.time or "") for h in ["11", "12", "01"]))
     afternoon_rev = sum(inv.net_payable or 0.0 for inv in all_invoices if any(h in (inv.time or "") for h in ["02", "03", "04"]))
@@ -77,12 +78,12 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
 
     day_chart = [
         {"label": "08 AM", "revenue": 0, "jobs": 0},
-        {"label": "10 AM", "revenue": round(morning_rev, 2), "jobs": morning_jobs},
-        {"label": "12 PM", "revenue": round(morning_rev + midday_rev, 2), "jobs": morning_jobs + midday_jobs},
-        {"label": "02 PM", "revenue": round(morning_rev + midday_rev + afternoon_rev, 2), "jobs": morning_jobs + midday_jobs + afternoon_jobs},
-        {"label": "04 PM", "revenue": round(total_revenue, 2), "jobs": total_appointments},
-        {"label": "06 PM", "revenue": round(total_revenue, 2), "jobs": total_appointments},
-        {"label": "Now", "revenue": round(total_revenue, 2), "jobs": total_appointments},
+        {"label": "10 AM", "revenue": round(today_morning_rev, 2), "jobs": morning_jobs},
+        {"label": "12 PM", "revenue": round(today_morning_rev + today_midday_rev, 2), "jobs": morning_jobs + midday_jobs},
+        {"label": "02 PM", "revenue": round(today_morning_rev + today_midday_rev + today_afternoon_rev, 2), "jobs": morning_jobs + midday_jobs + afternoon_jobs},
+        {"label": "04 PM", "revenue": round(today_revenue, 2), "jobs": total_appointments},
+        {"label": "06 PM", "revenue": round(today_revenue, 2), "jobs": total_appointments},
+        {"label": "Now", "revenue": round(today_revenue, 2), "jobs": total_appointments},
     ]
 
     week_chart = [
