@@ -1,86 +1,208 @@
 'use client';
 
 import React from 'react';
-import { Wallet, CheckCircle2, ArrowUpRight } from 'lucide-react';
-import QuickActions from './QuickActions';
+import { Wallet, Stethoscope, Pill, Activity, ArrowUpRight } from 'lucide-react';
 
 export default function BillingStats({
   invoices = [],
   analytics = null,
-  onCreateInvoice,
-  onGenerateReceipt,
-  onAddPatient,
-  onViewReports,
-  onAddMedicineBill,
 }) {
-  // Derive metrics dynamically from PostgreSQL analytics or live invoices
-  const totalRevenue = analytics?.total_revenue !== undefined
-    ? analytics.total_revenue
+  // Current month & year for fallback calculations
+  const now = new Date();
+  const curYear = now.getFullYear();
+  const curMonth = now.getMonth() + 1;
+
+  // 1. Total Revenue in this month
+  const totalRevenueMonth = analytics?.total_revenue_month !== undefined
+    ? Number(analytics.total_revenue_month || 0)
+    : invoices
+        .filter((inv) => {
+          if (inv.status !== 'Paid' && inv.status !== 'Partially Paid') return false;
+          if (!inv.date) return true;
+          try {
+            const d = new Date(inv.date);
+            if (!isNaN(d.getTime())) {
+              return d.getFullYear() === curYear && (d.getMonth() + 1) === curMonth;
+            }
+          } catch (e) {}
+          return true;
+        })
+        .reduce((sum, inv) => sum + (Number(inv.amountPaid ?? inv.total ?? 0)), 0);
+
+  // 2. Total Doctors Revenue
+  const doctorsRevenue = analytics?.doctors_revenue !== undefined
+    ? Number(analytics.doctors_revenue || 0)
     : invoices
         .filter((inv) => inv.status === 'Paid' || inv.status === 'Partially Paid')
-        .reduce((sum, inv) => sum + (inv.amountPaid || inv.total || 0), 0);
+        .reduce((sum, inv) => {
+          if (inv.items && Array.isArray(inv.items)) {
+            const docSum = inv.items.reduce((s, it) => {
+              const cat = String(it.category || '').toLowerCase();
+              const desc = String(it.description || '').toLowerCase();
+              if (
+                cat.includes('consult') ||
+                cat.includes('doctor') ||
+                cat.includes('opd') ||
+                desc.includes('consult') ||
+                desc.includes('doctor')
+              ) {
+                return s + (Number(it.total) || (Number(it.unitPrice || it.unit_price || 0) * Number(it.quantity || 1)));
+              }
+              return s;
+            }, 0);
+            if (docSum > 0) return sum + docSum;
+          }
+          if (inv.invoiceType === 'Consultation' || inv.invoice_type === 'Consultation') {
+            return sum + Number(inv.amountPaid ?? inv.total ?? 0);
+          }
+          return sum;
+        }, 0);
 
-  const paidInvoicesCount = analytics?.paid_invoices_count !== undefined
-    ? analytics.paid_invoices_count
-    : invoices.filter((inv) => inv.status === 'Paid').length;
+  // 3. Medicine Revenue
+  const medicineRevenue = analytics?.medicine_revenue !== undefined
+    ? Number(analytics.medicine_revenue || 0)
+    : invoices
+        .filter((inv) => inv.status === 'Paid' || inv.status === 'Partially Paid')
+        .reduce((sum, inv) => {
+          if (inv.subtotalMedicines) return sum + Number(inv.subtotalMedicines);
+          if (inv.subtotal_medicines) return sum + Number(inv.subtotal_medicines);
+          if (inv.items && Array.isArray(inv.items)) {
+            const medSum = inv.items.reduce((s, it) => {
+              const cat = String(it.category || '').toLowerCase();
+              if (cat.includes('med') || cat.includes('pharm')) {
+                return s + (Number(it.total) || (Number(it.unitPrice || it.unit_price || 0) * Number(it.quantity || 1)));
+              }
+              return s;
+            }, 0);
+            if (medSum > 0) return sum + medSum;
+          }
+          if (inv.invoiceType === 'Pharmacy' || inv.invoice_type === 'Pharmacy') {
+            return sum + Number(inv.amountPaid ?? inv.total ?? 0);
+          }
+          return sum;
+        }, 0);
 
-  const totalInvoicesCount = analytics?.total_invoices_count !== undefined
-    ? analytics.total_invoices_count
-    : invoices.length;
-
-  const paidPercent = totalInvoicesCount > 0
-    ? Math.round((paidInvoicesCount / totalInvoicesCount) * 100)
-    : 0;
+  // 4. Clinic Services Revenue
+  const clinicServicesRevenue = analytics?.clinic_services_revenue !== undefined
+    ? Number(analytics.clinic_services_revenue || 0)
+    : invoices
+        .filter((inv) => inv.status === 'Paid' || inv.status === 'Partially Paid')
+        .reduce((sum, inv) => {
+          if (
+            inv.subtotalServices &&
+            inv.invoiceType !== 'Consultation' &&
+            inv.invoice_type !== 'Consultation'
+          ) {
+            return sum + Number(inv.subtotalServices);
+          }
+          if (
+            inv.subtotal_services &&
+            inv.invoiceType !== 'Consultation' &&
+            inv.invoice_type !== 'Consultation'
+          ) {
+            return sum + Number(inv.subtotal_services);
+          }
+          if (inv.items && Array.isArray(inv.items)) {
+            const srvSum = inv.items.reduce((s, it) => {
+              const cat = String(it.category || '').toLowerCase();
+              const desc = String(it.description || '').toLowerCase();
+              if (
+                !cat.includes('med') &&
+                !cat.includes('pharm') &&
+                !cat.includes('consult') &&
+                !cat.includes('doctor') &&
+                !desc.includes('consult') &&
+                !desc.includes('doctor')
+              ) {
+                return s + (Number(it.total) || (Number(it.unitPrice || it.unit_price || 0) * Number(it.quantity || 1)));
+              }
+              return s;
+            }, 0);
+            if (srvSum > 0) return sum + srvSum;
+          }
+          if (['Procedure', 'Service'].includes(inv.invoiceType || inv.invoice_type)) {
+            return sum + Number(inv.amountPaid ?? inv.total ?? 0);
+          }
+          return sum;
+        }, 0);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-stretch">
-      {/* Card 1: Total Revenue */}
-      <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
+      {/* Card 1: Total Revenue in this month */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Total Revenue</span>
+          <span className="text-xs font-medium text-slate-500">Total Revenue (This Month)</span>
           <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
             <Wallet className="w-4 h-4" />
           </div>
         </div>
         <div className="mt-2">
           <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{totalRevenue.toLocaleString('en-IN')}
+            ₹{Math.round(totalRevenueMonth).toLocaleString('en-IN')}
           </div>
           <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
             <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>Live Database Collections</span>
+            <span>This Month Collections</span>
           </div>
         </div>
       </div>
 
-      {/* Card 2: Paid Invoices */}
-      <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+      {/* Card 2: Total Doctors Revenue */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Paid Invoices</span>
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
-            <CheckCircle2 className="w-4 h-4" />
+          <span className="text-xs font-medium text-slate-500">Total Doctors Revenue</span>
+          <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
+            <Stethoscope className="w-4 h-4" />
           </div>
         </div>
         <div className="mt-2">
           <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            {paidInvoicesCount}
+            ₹{Math.round(doctorsRevenue).toLocaleString('en-IN')}
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>{paidPercent}% of {totalInvoicesCount} total invoices</span>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-teal-600 font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-teal-500" />
+            <span>Consultation & OPD</span>
           </div>
         </div>
       </div>
 
-      {/* Quick Actions (spanning right half) */}
-      <QuickActions
-        className="sm:col-span-2 lg:col-span-6"
-        onCreateInvoice={onCreateInvoice}
-        onGenerateReceipt={onGenerateReceipt}
-        onAddPatient={onAddPatient}
-        onViewReports={onViewReports}
-        onAddMedicineBill={onAddMedicineBill}
-      />
+      {/* Card 3: Medicine Revenue */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-slate-500">Medicine Revenue</span>
+          <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+            <Pill className="w-4 h-4" />
+          </div>
+        </div>
+        <div className="mt-2">
+          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            ₹{Math.round(medicineRevenue).toLocaleString('en-IN')}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+            <span>Pharmacy & Prescriptions</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Card 4: Clinic Services */}
+      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-slate-500">Clinic Services</span>
+          <div className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600">
+            <Activity className="w-4 h-4" />
+          </div>
+        </div>
+        <div className="mt-2">
+          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            ₹{Math.round(clinicServicesRevenue).toLocaleString('en-IN')}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-sky-600 font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+            <span>Treatments & Procedures</span>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

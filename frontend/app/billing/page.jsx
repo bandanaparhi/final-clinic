@@ -251,27 +251,10 @@ export default function BillingPage() {
       actionButton={createInvoiceButton}
     >
       <div className="w-full min-w-0 space-y-4 flex-1 flex flex-col">
-        {/* 1. Summary Cards & Quick Actions */}
+        {/* 1. Summary Cards (4 Revenue categories) */}
         <BillingStats
           invoices={invoices}
           analytics={analytics}
-          onCreateInvoice={() => {
-            router.push('/invoices/new');
-          }}
-          onAddPatient={() => {
-            router.push('/clients/create');
-          }}
-          onAddMedicineBill={() => {
-            router.push('/invoices/new?type=Pharmacy');
-          }}
-          onGenerateReceipt={() => {
-            if (filteredInvoices.length > 0) {
-              setDetailsInvoice(filteredInvoices[0]);
-            }
-          }}
-          onViewReports={() => {
-            setActiveTab('all');
-          }}
         />
 
         {/* 2. Horizontal Tabs */}

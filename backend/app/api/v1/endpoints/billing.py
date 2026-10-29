@@ -267,8 +267,94 @@ def get_billing_analytics(db: Session = Depends(get_db)):
             "iconName": method_icons.get(k, "CreditCard"),
         })
 
+    now = datetime.now()
+    cur_year = now.year
+    cur_month = now.month
+
+    total_revenue_month = 0.0
+    doctors_revenue = 0.0
+    medicine_revenue = 0.0
+    clinic_services_revenue = 0.0
+
+    for inv in invoices:
+        if inv.payment_status in ("Paid", "Partially Paid"):
+            paid_amt = inv.amount_paid if inv.amount_paid is not None else (inv.total or 0.0)
+
+            # Month check
+            inv_date = inv.date or ""
+            is_month = False
+            try:
+                if "-" in inv_date:
+                    parts = inv_date.split("-")
+                    if len(parts) == 3 and int(parts[0]) == cur_year and int(parts[1]) == cur_month:
+                        is_month = True
+                elif "/" in inv_date:
+                    parts = inv_date.split("/")
+                    if len(parts) == 3 and int(parts[2]) == cur_year and int(parts[1]) == cur_month:
+                        is_month = True
+            except Exception:
+                is_month = True
+            if is_month:
+                total_revenue_month += paid_amt
+
+            # Revenue breakdown
+            sub_med = inv.subtotal_medicines or 0.0
+            sub_srv = inv.subtotal_services or 0.0
+
+            if inv.items:
+                med_items_sum = sum(
+                    float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
+                    for it in inv.items
+                    if "med" in str(it.get("category", "")).lower() or "pharm" in str(it.get("category", "")).lower()
+                )
+                doc_items_sum = sum(
+                    float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
+                    for it in inv.items
+                    if any(w in str(it.get("category", "")).lower() for w in ("consult", "doctor", "opd"))
+                    or any(w in str(it.get("description", "")).lower() for w in ("consult", "doctor", "opd"))
+                )
+                srv_items_sum = sum(
+                    float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
+                    for it in inv.items
+                    if not any(w in str(it.get("category", "")).lower() for w in ("med", "pharm", "consult", "doctor"))
+                    and not any(w in str(it.get("description", "")).lower() for w in ("consult", "doctor"))
+                )
+
+                if med_items_sum > 0:
+                    medicine_revenue += med_items_sum
+                elif sub_med > 0:
+                    medicine_revenue += sub_med
+                elif inv.invoice_type == "Pharmacy":
+                    medicine_revenue += paid_amt
+
+                if doc_items_sum > 0:
+                    doctors_revenue += doc_items_sum
+                elif inv.invoice_type == "Consultation":
+                    doctors_revenue += paid_amt
+
+                if srv_items_sum > 0:
+                    clinic_services_revenue += srv_items_sum
+                elif sub_srv > 0 and inv.invoice_type != "Consultation":
+                    clinic_services_revenue += sub_srv
+            else:
+                if sub_med > 0:
+                    medicine_revenue += sub_med
+                elif inv.invoice_type == "Pharmacy":
+                    medicine_revenue += paid_amt
+
+                if inv.invoice_type == "Consultation":
+                    doctors_revenue += (sub_srv or paid_amt)
+                elif inv.invoice_type in ("Procedure", "Service"):
+                    clinic_services_revenue += (sub_srv or paid_amt)
+                else:
+                    doctors_revenue += paid_amt
+
     return {
         "total_revenue": total_revenue,
+        "total_revenue_month": total_revenue_month,
+        "doctors_revenue": doctors_revenue,
+        "medicine_revenue": medicine_revenue,
+        "clinic_services_revenue": clinic_services_revenue,
         "paid_invoices_count": paid_count,
         "total_invoices_count": total_invoices_count,
         "paid_percent": paid_percent,
