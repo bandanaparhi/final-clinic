@@ -118,7 +118,7 @@ export default function InvoiceTable({
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden flex-1 flex flex-col justify-between w-full">
+    <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden w-full">
       {/* Bulk actions banner if selected */}
       {selectedItems.length > 0 && (
         <div className="bg-teal-50/80 border-b border-teal-200/60 px-4 py-2 flex items-center justify-between text-xs">
@@ -153,8 +153,8 @@ export default function InvoiceTable({
       )}
 
       {/* Table Content */}
-      <div className="overflow-x-auto flex-1 w-full flex flex-col">
-        <table className="w-full text-left border-collapse text-xs flex-1">
+      <div className="overflow-x-auto w-full">
+        <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50/90 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
               <th className="py-3 px-3.5 w-10 text-center">
@@ -191,15 +191,15 @@ export default function InvoiceTable({
           <tbody className="divide-y divide-slate-100">
             {currentInvoices.length === 0 ? (
               <tr>
-                <td colSpan="8" className="py-28 sm:py-36 text-center text-slate-400">
-                  <div className="flex flex-col items-center justify-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-slate-100/90 border border-slate-200/80 flex items-center justify-center text-slate-400 mb-0.5">
-                      <FileText className="w-5 h-5" />
+                <td colSpan="8" className="py-12 sm:py-16 text-center text-slate-400">
+                  <div className="flex flex-col items-center justify-center gap-2.5">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100/90 border border-slate-200/80 flex items-center justify-center text-slate-400 mb-0.5">
+                      <FileText className="w-4 h-4" />
                     </div>
-                    <p className="text-sm font-medium text-slate-600">No invoices found matching the selected filters.</p>
+                    <p className="text-xs font-medium text-slate-600">No invoices found matching the selected filters.</p>
                     <Link
                       href="/invoices/new"
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors mt-1"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors mt-0.5"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create New Invoice</span>
