@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 
 from app.db.session import get_db
 from app.models.patient import Patient
@@ -21,7 +21,14 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
     today_str = date.today().isoformat()
 
     # 1. Patients
+    now = datetime.now(timezone.utc)
+    start_of_month = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
     total_patients = db.query(Patient).count()
+    new_patients_this_month = (
+        db.query(Patient)
+        .filter(Patient.created_at >= start_of_month)
+        .count()
+    )
     active_patients = total_patients
     new_patients_this_week = total_patients
 
@@ -123,6 +130,7 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
 
     return {
         "total_patients": total_patients,
+        "new_patients_this_month": new_patients_this_month,
         "active_patients": active_patients,
         "new_patients_this_week": new_patients_this_week,
         "total_doctors": total_doctors,

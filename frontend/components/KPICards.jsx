@@ -14,8 +14,20 @@ export default function KPICards() {
   const pendingJobs = dashboardMetrics?.pending_appointments ?? (jobs ? jobs.filter((j) => j.status === 'In Progress' || j.status === 'Scheduled').length : 0);
   const cancelledJobs = dashboardMetrics?.cancelled_appointments ?? (jobs ? jobs.filter((j) => j.status === 'Cancelled').length : 0);
   
-  const activePatients = dashboardMetrics?.active_patients ?? (clients ? clients.length : 0);
-  const newPatientsThisWeek = dashboardMetrics?.new_patients_this_week ?? activePatients;
+  const totalPatients = dashboardMetrics?.total_patients ?? (clients ? clients.length : 0);
+  const newPatientsThisMonth = dashboardMetrics?.new_patients_this_month ?? (() => {
+    if (!clients || clients.length === 0) return 0;
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    const monthlyList = clients.filter((c) => {
+      const dStr = c.created_at || c.createdAt || c.date;
+      if (!dStr) return false;
+      const d = new Date(dStr);
+      return !isNaN(d.getTime()) && d.getFullYear() === curYear && d.getMonth() === curMonth;
+    });
+    return monthlyList.length > 0 ? monthlyList.length : totalPatients;
+  })();
 
   const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
   const todayTransactions = dashboardMetrics?.today_transactions ?? 0;
@@ -62,14 +74,14 @@ export default function KPICards() {
         </div>
       </Link>
 
-      {/* Card 2: Active Patients */}
+      {/* Card 2: Total Patients */}
       <Link
-        href="/patients"
+        href="/clients"
         className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-blue-500/60 hover:shadow-md transition-all cursor-pointer group block"
       >
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500 group-hover:text-blue-600 transition-colors">
-            Active Patients
+            Total Patients
           </span>
           <div className="w-7 h-7 rounded-md bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-all">
             <Users className="w-3.5 h-3.5" />
@@ -78,13 +90,15 @@ export default function KPICards() {
 
         <div className="my-2">
           <div className="text-2xl font-bold text-slate-900 tracking-tight group-hover:text-blue-600 transition-colors">
-            {activePatients}
+            {totalPatients}
           </div>
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-          <span>{activePatients} registered</span>
-          <span className="text-blue-600">{newPatientsThisWeek} active this week</span>
+          <span>{totalPatients} registered</span>
+          <span className="text-blue-600 font-semibold">
+            {newPatientsThisMonth > 0 ? `+${newPatientsThisMonth}` : newPatientsThisMonth} added this month
+          </span>
         </div>
       </Link>
 
