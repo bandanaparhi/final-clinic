@@ -15,6 +15,7 @@ import RecordPaymentDrawer from '@/components/billing/RecordPaymentDrawer';
 import CancelInvoiceDialog from '@/components/billing/CancelInvoiceDialog';
 import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
+import ExportInvoicesModal from '@/components/billing/ExportInvoicesModal';
 
 import {
   getInvoices,
@@ -51,6 +52,7 @@ export default function BillingPage() {
   const [cancelTargetInvoice, setCancelTargetInvoice] = useState(null);
   const [refundTargetInvoice, setRefundTargetInvoice] = useState(null);
   const [isPaymentMethodsModalOpen, setIsPaymentMethodsModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Fetch billing data directly from PostgreSQL database
   const loadBillingData = useCallback(async () => {
@@ -277,7 +279,7 @@ export default function BillingPage() {
             typeFilter={typeFilter}
             onTypeChange={setTypeFilter}
             onClearFilters={handleClearFilters}
-            onExport={handleExportCSV}
+            onExport={() => setIsExportModalOpen(true)}
             resultCount={filteredInvoices.length}
           />
 
@@ -345,6 +347,12 @@ export default function BillingPage() {
           onSaveMethods={() => {
             setIsPaymentMethodsModalOpen(false);
           }}
+        />
+
+        <ExportInvoicesModal
+          isOpen={isExportModalOpen}
+          onClose={() => setIsExportModalOpen(false)}
+          invoices={invoices}
         />
       </div>
     </DashboardLayout>
