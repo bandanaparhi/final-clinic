@@ -305,21 +305,19 @@ export default function BillingPage() {
               onCreateInvoice={() => {
                 router.push('/invoices/new');
               }}
+              onAddPatient={() => {
+                router.push('/clients/create');
+              }}
+              onAddMedicineBill={() => {
+                router.push('/invoices/new?type=Pharmacy');
+              }}
               onGenerateReceipt={() => {
                 if (filteredInvoices.length > 0) {
                   setDetailsInvoice(filteredInvoices[0]);
                 }
               }}
-              onProcessRefund={() => {
-                const paidInv = invoices.find((i) => i.status === 'Paid');
-                if (paidInv) setRefundTargetInvoice(paidInv);
-              }}
               onViewReports={() => {
                 setActiveTab('all');
-              }}
-              onManagePaymentMethods={() => setIsPaymentMethodsModalOpen(true)}
-              onAddMedicineBill={() => {
-                router.push('/invoices/new?type=Pharmacy');
               }}
             />
           </div>

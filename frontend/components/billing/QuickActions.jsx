@@ -4,19 +4,17 @@ import React from 'react';
 import {
   FileText,
   Receipt,
-  RotateCcw,
   BarChart3,
-  CreditCard,
   ChevronRight,
   Pill,
+  UserPlus,
 } from 'lucide-react';
 
 export default function QuickActions({
   onCreateInvoice,
   onGenerateReceipt,
-  onProcessRefund,
+  onAddPatient,
   onViewReports,
-  onManagePaymentMethods,
   onAddMedicineBill,
 }) {
   const actions = [
@@ -25,6 +23,12 @@ export default function QuickActions({
       label: 'Create Invoice / Bill',
       icon: FileText,
       onClick: onCreateInvoice,
+    },
+    {
+      id: 'add_patient',
+      label: 'Add New Patient',
+      icon: UserPlus,
+      onClick: onAddPatient,
     },
     {
       id: 'add_medicine_bill',
@@ -39,22 +43,10 @@ export default function QuickActions({
       onClick: onGenerateReceipt,
     },
     {
-      id: 'process_refund',
-      label: 'Process Refund',
-      icon: RotateCcw,
-      onClick: onProcessRefund,
-    },
-    {
       id: 'view_reports',
       label: 'View Reports',
       icon: BarChart3,
       onClick: onViewReports,
-    },
-    {
-      id: 'manage_methods',
-      label: 'Manage Payment Methods',
-      icon: CreditCard,
-      onClick: onManagePaymentMethods,
     },
   ];
 
