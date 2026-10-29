@@ -339,7 +339,7 @@ export default function PharmacyPage() {
       searchPlaceholder="Search medicines by name, generic, brand, or SKU..."
       actionButton={headerActionButtons}
     >
-      <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
+      <div className="w-full min-w-0 space-y-4">
         {/* Toast Notification */}
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">

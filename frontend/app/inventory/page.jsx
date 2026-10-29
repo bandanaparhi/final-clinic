@@ -72,7 +72,7 @@ export default function InventoryPage() {
       title="Clinic Inventory & Supplies"
       subtitle="Live database tracking of clinical consumables, pharmaceuticals, and storage levels."
     >
-      <div className="space-y-4 max-w-[1536px] mx-auto">
+      <div className="w-full min-w-0 space-y-4">
         {toastMessage && (
           <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />

@@ -42,7 +42,7 @@ export default function ClientsPage() {
 
   return (
     <DashboardLayout title={activeTab === 'add' ? 'New Patient Registration' : 'Patients'}>
-      <div className="w-full min-w-0 max-w-[1536px] mx-auto">
+      <div className="w-full min-w-0">
         {/* Client Top Tabs: All Clients / Add Client */}
         <ClientTabs
           activeTab={activeTab}

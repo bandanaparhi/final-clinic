@@ -22,7 +22,7 @@ export default function ServicesPage() {
 
   return (
     <DashboardLayout title="Clinical Treatments & Procedures">
-      <div className="space-y-4 max-w-[1536px] mx-auto">
+      <div className="w-full min-w-0 space-y-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-bold text-slate-900">Clinical Treatments &amp; OPD Service Catalog</h2>

@@ -194,7 +194,7 @@ export default function FollowUpsPage() {
       searchPlaceholder="Search patients by name, phone, or ID..."
       actionButton={scheduleButton}
     >
-      <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
+      <div className="w-full min-w-0 space-y-4">
         {/* 1. Four Summary Cards */}
         <FollowUpStats followUps={followUps} />
 

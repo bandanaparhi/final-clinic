@@ -12,7 +12,7 @@ import UpcomingActivities from '@/components/UpcomingActivities';
 export default function DashboardPage() {
   return (
     <DashboardLayout title="Dashboard">
-      <div className="space-y-4 sm:space-y-5 max-w-[1536px] mx-auto">
+      <div className="w-full min-w-0 space-y-4 sm:space-y-5">
         {/* Row 1: KPI Summary Cards (4 equal cards) */}
         <KPICards />
 

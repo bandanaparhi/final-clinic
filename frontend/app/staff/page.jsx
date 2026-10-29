@@ -169,7 +169,7 @@ export default function StaffPage() {
       subtitle="Doctor registry, OPD cabin allocations and customizable daily slot schedules"
       actionButton={addDoctorButton}
     >
-      <div className="space-y-4 max-w-[1536px] mx-auto">
+      <div className="w-full min-w-0 space-y-4">
         {/* Toast Notification */}
         {toastMessage && (
           <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl border border-slate-800 text-xs flex items-center gap-2 animate-in slide-in-from-bottom-2 duration-200">

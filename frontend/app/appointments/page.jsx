@@ -227,7 +227,7 @@ function AppointmentsContent() {
       searchPlaceholder="Search patients by name, mobile or UHID..."
       actionButton={newAppointmentButton}
     >
-      <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
+      <div className="w-full min-w-0 space-y-4">
         {/* Contextual Tip Bar for new users — dismissible */}
         {showTipBar && !isEmptyState && (
           <div className="bg-gradient-to-r from-teal-50 via-white to-amber-50/30 border border-teal-200/60 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xs animate-in fade-in slide-in-from-top-2 duration-300">
