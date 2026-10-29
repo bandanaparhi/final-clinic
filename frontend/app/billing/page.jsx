@@ -10,9 +10,6 @@ import InvoiceTabs from '@/components/billing/InvoiceTabs';
 import InvoiceToolbar from '@/components/billing/InvoiceToolbar';
 import InvoiceTable from '@/components/billing/InvoiceTable';
 import QuickActions from '@/components/billing/QuickActions';
-import PaymentMethodsChart from '@/components/billing/PaymentMethodsChart';
-import RecentPayments from '@/components/billing/RecentPayments';
-import InvoiceSummary from '@/components/billing/InvoiceSummary';
 import CreateInvoiceDrawer from '@/components/billing/CreateInvoiceDrawer';
 import InvoiceDetailsDrawer from '@/components/billing/InvoiceDetailsDrawer';
 import RecordPaymentDrawer from '@/components/billing/RecordPaymentDrawer';
@@ -301,8 +298,8 @@ export default function BillingPage() {
             />
           </div>
 
-          {/* Right Column (Quick Actions, Donut Chart, Recent Payments, Invoice Summary) */}
-          <div className="lg:col-span-4 xl:col-span-3 space-y-4">
+          {/* Right Column (Quick Actions) */}
+          <div className="lg:col-span-4 xl:col-span-3 sticky top-4 space-y-4">
             {/* Quick Actions */}
             <QuickActions
               onCreateInvoice={() => {
@@ -325,24 +322,6 @@ export default function BillingPage() {
                 router.push('/invoices/new?type=Pharmacy');
               }}
             />
-
-            {/* Payment Methods Donut Chart */}
-            <PaymentMethodsChart
-              methods={analytics?.payment_methods || []}
-              totalRevenue={analytics?.total_revenue || 0}
-            />
-
-            {/* Recent Payments Feed */}
-            <RecentPayments
-              payments={payments}
-              onSelectPayment={(pay) => {
-                const matched = invoices.find((i) => i.id === pay.invoiceId || i.invoiceNumber === pay.invoiceNumber);
-                if (matched) setDetailsInvoice(matched);
-              }}
-            />
-
-            {/* Monthly Invoice Summary */}
-            <InvoiceSummary invoices={invoices} />
           </div>
         </div>
 
