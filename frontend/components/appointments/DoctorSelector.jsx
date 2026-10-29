@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
   Stethoscope,
   ChevronDown,
@@ -25,8 +25,11 @@ export default function DoctorSelector({
   required = true,
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [openUpwards, setOpenUpwards] = useState(false);
+  const [maxListHeight, setMaxListHeight] = useState(240);
   const [searchTerm, setSearchTerm] = useState('');
   const dropdownRef = useRef(null);
+  const popoverRef = useRef(null);
 
   // Compute day key from date (e.g. "Mon")
   const dayKey = useMemo(() => {
@@ -90,6 +93,47 @@ export default function DoctorSelector({
     return { availableToday: avail, otherDoctors: others };
   }, [doctors, date, searchTerm]);
 
+  // Smart calculation: Decide whether to open Upwards or Downwards to never overflow the screen
+  const calculatePosition = useCallback(() => {
+    if (!dropdownRef.current) return;
+    const rect = dropdownRef.current.getBoundingClientRect();
+    const viewportHeight = window.innerHeight;
+    const spaceBelow = viewportHeight - rect.bottom - 16;
+    const spaceAbove = rect.top - 16;
+
+    // Popover needs approx 260px min to be comfortable
+    const shouldOpenUp = spaceBelow < 270 && spaceAbove > spaceBelow;
+    setOpenUpwards(shouldOpenUp);
+
+    // Calculate available height for the scrollable list (subtracting ~90px for header + search + footer)
+    const availableVerticalSpace = shouldOpenUp ? spaceAbove : spaceBelow;
+    const calculatedListHeight = Math.max(140, Math.min(240, availableVerticalSpace - 95));
+    setMaxListHeight(calculatedListHeight);
+  }, []);
+
+  // Update position on open, scroll, or resize
+  useEffect(() => {
+    if (isOpen) {
+      calculatePosition();
+
+      // Ensure the dropdown is smoothly brought into view
+      const scrollTimer = setTimeout(() => {
+        if (dropdownRef.current) {
+          dropdownRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }, 40);
+
+      window.addEventListener('resize', calculatePosition);
+      window.addEventListener('scroll', calculatePosition, true);
+
+      return () => {
+        clearTimeout(scrollTimer);
+        window.removeEventListener('resize', calculatePosition);
+        window.removeEventListener('scroll', calculatePosition, true);
+      };
+    }
+  }, [isOpen, calculatePosition]);
+
   // Close dropdown on click outside or Escape key
   useEffect(() => {
     function handleClickOutside(event) {
@@ -136,7 +180,10 @@ export default function DoctorSelector({
       <button
         type="button"
         disabled={disabled || doctors.length === 0}
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          calculatePosition();
+          setIsOpen((prev) => !prev);
+        }}
         className={`w-full text-left rounded-xl border p-2.5 sm:p-3 transition-all flex items-center justify-between gap-3 bg-white shadow-2xs ${
           error
             ? 'border-rose-400 ring-1 ring-rose-400 bg-rose-50/20'
@@ -148,7 +195,7 @@ export default function DoctorSelector({
         {currentDoctor ? (
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <div className="relative shrink-0">
-              <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-200 text-[#087E80] font-bold text-xs flex items-center justify-center">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-teal-50 border border-teal-200 text-[#087E80] font-bold text-xs flex items-center justify-center">
                 {currentDoctor.avatar || currentDoctor.name?.replace('Dr.', '').trim().charAt(0) || 'D'}
               </div>
               <span
@@ -221,27 +268,37 @@ export default function DoctorSelector({
 
       {error && <p className="text-[11px] text-rose-600 mt-1">{error}</p>}
 
-      {/* Popover / Dropdown Menu */}
+      {/* Popover / Dropdown Menu: Screen-safe positioning (Opens UP or DOWN automatically) */}
       {isOpen && (
-        <div className="absolute left-0 right-0 z-50 mt-1.5 bg-white rounded-xl border border-slate-200/95 shadow-xl overflow-hidden animate-in fade-in slide-in-from-top-2 duration-150">
+        <div
+          ref={popoverRef}
+          className={`absolute left-0 right-0 z-[70] bg-white rounded-xl border border-slate-200/95 shadow-2xl overflow-hidden animate-in fade-in duration-150 ${
+            openUpwards
+              ? 'bottom-full mb-2 slide-in-from-bottom-2'
+              : 'top-full mt-2 slide-in-from-top-2'
+          }`}
+          style={{
+            maxHeight: 'calc(100vh - 120px)',
+          }}
+        >
           {/* Header Bar */}
-          <div className="p-3 bg-gradient-to-r from-teal-50/70 via-white to-slate-50 border-b border-slate-100">
+          <div className="p-2.5 sm:p-3 bg-gradient-to-r from-teal-50/70 via-white to-slate-50 border-b border-slate-100">
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-md bg-[#087E80] text-white flex items-center justify-center">
+                <div className="w-6 h-6 rounded-md bg-[#087E80] text-white flex items-center justify-center shrink-0">
                   <Stethoscope className="w-3.5 h-3.5" />
                 </div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                <div className="min-w-0">
+                  <h4 className="text-xs font-bold text-slate-900 leading-tight truncate">
                     Today&apos;s Available Doctors
                   </h4>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[10px] text-slate-500 truncate">
                     {formattedDate} ({dayKey} Roster)
                   </p>
                 </div>
               </div>
 
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 <span>{availableToday.length} On Duty</span>
               </span>
@@ -261,12 +318,15 @@ export default function DoctorSelector({
             </div>
           </div>
 
-          {/* Doctors List Scroll Container */}
-          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
+          {/* Doctors List Scroll Container with Dynamic Height */}
+          <div
+            className="overflow-y-auto divide-y divide-slate-100 p-2 space-y-1"
+            style={{ maxHeight: `${maxListHeight}px` }}
+          >
             {/* Section 1: Today's Available Doctors */}
             {availableToday.length > 0 && (
               <div>
-                <div className="px-2 py-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase flex items-center justify-between">
+                <div className="px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase flex items-center justify-between">
                   <span>Available on {dayKey}</span>
                   <span className="text-emerald-600 font-semibold">{availableToday.length} Active</span>
                 </div>
@@ -283,18 +343,18 @@ export default function DoctorSelector({
                       <div
                         key={doc.id}
                         onClick={() => handleSelect(doc.id)}
-                        className={`p-2.5 rounded-xl border transition-all cursor-pointer ${
+                        className={`p-2 rounded-xl border transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-teal-50/80 border-[#087E80] ring-1 ring-[#087E80]/20'
                             : 'bg-white hover:bg-slate-50 border-slate-200/80 hover:border-teal-200'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
                             {/* Avatar */}
-                            <div className="relative shrink-0 mt-0.5">
+                            <div className="relative shrink-0">
                               <div
-                                className={`w-8 h-8 rounded-lg font-bold text-xs flex items-center justify-center ${
+                                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg font-bold text-xs flex items-center justify-center ${
                                   isSelected
                                     ? 'bg-[#087E80] text-white'
                                     : 'bg-teal-50 text-[#087E80] border border-teal-200'
@@ -311,47 +371,30 @@ export default function DoctorSelector({
                                 <span className="text-xs font-bold text-slate-900 truncate">
                                   {doc.name}
                                 </span>
-                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded">
+                                <span className="text-[9px] font-semibold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded">
                                   On Duty
                                 </span>
                               </div>
 
-                              <div className="text-[11px] text-[#087E80] font-medium truncate mt-0.5">
+                              <div className="text-[10px] text-[#087E80] font-medium truncate">
                                 {doc.specialization || 'General OPD'}
+                                {doc.room && <span className="text-slate-400 font-mono ml-1.5">({doc.room})</span>}
                               </div>
 
-                              {/* Room & Fee */}
-                              <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500">
-                                {doc.room && (
-                                  <span className="flex items-center gap-0.5 font-mono text-slate-600 bg-slate-100 px-1 py-0.2 rounded">
-                                    <MapPin className="w-2.5 h-2.5 text-slate-400" />
-                                    {doc.room}
+                              {/* Slot Timings & Fee */}
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[9px] text-slate-500">
+                                {(slot1Text || slot2Text) && (
+                                  <span className="inline-flex items-center gap-0.5 font-mono text-slate-600 bg-slate-100 px-1 py-0.2 rounded">
+                                    <Clock className="w-2.5 h-2.5 text-[#087E80]" />
+                                    <span>{slot1Text || slot2Text}</span>
                                   </span>
                                 )}
                                 {(doc.consultationFee || doc.consultation_fee) && (
                                   <span className="font-semibold text-emerald-700">
-                                    Fee: {doc.consultationFee || doc.consultation_fee}
+                                    {doc.consultationFee || doc.consultation_fee}
                                   </span>
                                 )}
                               </div>
-
-                              {/* Slot Timings */}
-                              {(slot1Text || slot2Text) && (
-                                <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-slate-600">
-                                  {slot1Text && (
-                                    <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200/70 px-1.5 py-0.2 rounded font-mono">
-                                      <Clock className="w-2.5 h-2.5 text-[#087E80]" />
-                                      {slot1Text}
-                                    </span>
-                                  )}
-                                  {slot2Text && (
-                                    <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200/70 px-1.5 py-0.2 rounded font-mono">
-                                      <Clock className="w-2.5 h-2.5 text-amber-600" />
-                                      {slot2Text}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
                             </div>
                           </div>
 
@@ -371,8 +414,8 @@ export default function DoctorSelector({
 
             {/* Section 2: Other Doctors (Not Scheduled on chosen day) */}
             {otherDoctors.length > 0 && (
-              <div className="pt-2">
-                <div className="px-2 py-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase flex items-center justify-between">
+              <div className="pt-1.5">
+                <div className="px-2 py-0.5 text-[10px] font-bold tracking-wider text-slate-400 uppercase flex items-center justify-between">
                   <span>Other Doctors (Off on {dayKey})</span>
                   <span className="text-slate-400 font-normal">{otherDoctors.length}</span>
                 </div>
@@ -385,7 +428,7 @@ export default function DoctorSelector({
                       <div
                         key={doc.id}
                         onClick={() => handleSelect(doc.id)}
-                        className={`p-2 rounded-xl border transition-all cursor-pointer ${
+                        className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-amber-50/70 border-amber-300 ring-1 ring-amber-300'
                             : 'bg-slate-50/50 hover:bg-slate-100/70 border-slate-200/60'
@@ -393,7 +436,7 @@ export default function DoctorSelector({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 font-bold text-xs flex items-center justify-center shrink-0">
+                            <div className="w-6 h-6 rounded-md bg-slate-100 text-slate-500 font-bold text-[10px] flex items-center justify-center shrink-0">
                               {doc.name?.replace('Dr.', '').trim().charAt(0) || 'D'}
                             </div>
                             <div className="min-w-0">
@@ -406,8 +449,8 @@ export default function DoctorSelector({
                             </div>
                           </div>
 
-                          <span className="text-[10px] text-slate-400 bg-white border border-slate-200 px-1.5 py-0.5 rounded shrink-0">
-                            Select anyway
+                          <span className="text-[9px] text-slate-400 bg-white border border-slate-200 px-1 py-0.2 rounded shrink-0">
+                            Select
                           </span>
                         </div>
                       </div>
@@ -419,15 +462,15 @@ export default function DoctorSelector({
 
             {/* No Doctors Found in search */}
             {availableToday.length === 0 && otherDoctors.length === 0 && (
-              <div className="py-6 text-center text-xs text-slate-400 space-y-1">
-                <AlertCircle className="w-5 h-5 text-slate-300 mx-auto" />
+              <div className="py-4 text-center text-xs text-slate-400 space-y-1">
+                <AlertCircle className="w-4 h-4 text-slate-300 mx-auto" />
                 <p>No doctors found matching &ldquo;{searchTerm}&rdquo;</p>
               </div>
             )}
           </div>
 
           {/* Footer */}
-          <div className="p-2 bg-slate-50 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between px-3">
+          <div className="p-1.5 sm:p-2 bg-slate-50 border-t border-slate-100 text-[10px] text-slate-400 flex items-center justify-between px-3">
             <span>Showing available doctors for {dayKey}</span>
             <span className="text-[#087E80] font-medium">Click to select</span>
           </div>
