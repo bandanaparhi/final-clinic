@@ -53,7 +53,11 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
 
     # 4. Invoices & Revenue
     all_invoices = db.query(Invoice).all()
-    today_invoices = [inv for inv in all_invoices if inv.date == today_str]
+    today_invoices = [
+        inv for inv in all_invoices
+        if (inv.date and (inv.date == today_str or inv.date.startswith(today_str)))
+        or (inv.created_at and inv.created_at.date().isoformat() == today_str)
+    ]
     
     today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in today_invoices)
     today_transactions = len(today_invoices)
@@ -149,6 +153,7 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
         "month_revenue": round(float(month_revenue), 2),
         "total_revenue": round(float(total_revenue), 2),
         "today_transactions": today_transactions,
+        "today_bills": today_transactions,
         "low_stock_alerts": low_stock_count,
         "active_branch": "Arogya Skin Clinic",
         "revenue_chart_data": revenue_chart_data,

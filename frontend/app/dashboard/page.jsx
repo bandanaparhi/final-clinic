@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import KPICards from '@/components/KPICards';
 import RevenueOverviewChart from '@/components/RevenueOverviewChart';
@@ -9,8 +9,15 @@ import ScheduleTable from '@/components/ScheduleTable';
 import LowStockAlerts from '@/components/LowStockAlerts';
 import UpcomingActivities from '@/components/UpcomingActivities';
 import NearExpiryAlerts from '@/components/NearExpiryAlerts';
+import { useApp } from '@/context/AppContext';
 
 export default function DashboardPage() {
+  const { refreshDashboardData } = useApp();
+
+  useEffect(() => {
+    refreshDashboardData();
+  }, [refreshDashboardData]);
+
   return (
     <DashboardLayout title="Dashboard">
       <div className="w-full min-w-0 space-y-4 sm:space-y-5">

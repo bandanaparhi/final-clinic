@@ -30,7 +30,7 @@ export default function KPICards() {
   })();
 
   const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
-  const todayTransactions = dashboardMetrics?.today_transactions ?? 0;
+  const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 0;
 
   const doctorsOnDuty = dashboardMetrics?.doctors_on_duty ?? 0;
   const availableDoctors = dashboardMetrics?.available_doctors ?? 0;
@@ -102,35 +102,38 @@ export default function KPICards() {
         </div>
       </Link>
 
-      {/* Card 3: Revenue Today */}
+      {/* Card 3: Today's Revenue & Total Bills Today */}
       <Link
         href="/billing"
         className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-amber-500/60 hover:shadow-md transition-all cursor-pointer group block"
       >
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500 group-hover:text-amber-600 transition-colors">
-            Revenue Today
+            Today&apos;s Revenue
           </span>
           <div className="w-7 h-7 rounded-md bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600 group-hover:bg-amber-600 group-hover:text-white transition-all">
             <Wallet className="w-3.5 h-3.5" />
           </div>
         </div>
 
-        <div className="my-2">
+        <div className="my-2 flex items-baseline justify-between">
           <div className="text-2xl font-bold text-slate-900 tracking-tight group-hover:text-amber-600 transition-colors">
             ₹{todayRevenue.toLocaleString()}
           </div>
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+            {todayBills} bill{todayBills === 1 ? '' : 's'} today
+          </span>
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500 font-medium">
           <span className="text-amber-700 font-semibold">₹{todayRevenue.toLocaleString()} collected today</span>
-          <span>{todayTransactions} transaction{todayTransactions === 1 ? '' : 's'}</span>
+          <span className="text-slate-600 font-medium">{todayBills} total bill{todayBills === 1 ? '' : 's'} on today</span>
         </div>
       </Link>
 
       {/* Card 4: Doctors on Duty */}
       <Link
-        href="/doctors"
+        href="/staff"
         className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-rose-500/60 hover:shadow-md transition-all cursor-pointer group block"
       >
         <div className="flex items-center justify-between">
