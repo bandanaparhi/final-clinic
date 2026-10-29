@@ -118,7 +118,7 @@ export default function InvoiceTable({
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden flex flex-col justify-between">
+    <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs overflow-hidden flex-1 flex flex-col justify-between w-full">
       {/* Bulk actions banner if selected */}
       {selectedItems.length > 0 && (
         <div className="bg-teal-50/80 border-b border-teal-200/60 px-4 py-2 flex items-center justify-between text-xs">
@@ -153,8 +153,8 @@ export default function InvoiceTable({
       )}
 
       {/* Table Content */}
-      <div className="overflow-x-auto min-h-[480px] w-full">
-        <table className="w-full text-left border-collapse text-xs">
+      <div className="overflow-x-auto flex-1 w-full flex flex-col">
+        <table className="w-full text-left border-collapse text-xs flex-1">
           <thead>
             <tr className="bg-slate-50/90 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
               <th className="py-3 px-3.5 w-10 text-center">
@@ -395,7 +395,7 @@ export default function InvoiceTable({
       </div>
 
       {/* Pagination Footer */}
-      <div className="p-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+      <div className="p-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 bg-white shrink-0 mt-auto">
         <div>
           Showing <span className="font-semibold text-slate-800">{totalItems > 0 ? startIndex + 1 : 0}</span> to{' '}
           <span className="font-semibold text-slate-800">

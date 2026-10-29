@@ -35,7 +35,7 @@ export default function DashboardLayout({
         />
 
         {/* Page Content */}
-        <main className="flex-1 p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 min-w-0 w-full">
+        <main className="flex-1 p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 min-w-0 w-full flex flex-col">
           {children}
         </main>
       </div>
