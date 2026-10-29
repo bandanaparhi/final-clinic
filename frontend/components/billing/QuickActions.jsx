@@ -1,13 +1,11 @@
-'use client';
-
 import React from 'react';
 import {
   FileText,
   Receipt,
   BarChart3,
-  ChevronRight,
   Pill,
   UserPlus,
+  Sparkles,
 } from 'lucide-react';
 
 export default function QuickActions({
@@ -16,64 +14,72 @@ export default function QuickActions({
   onAddPatient,
   onViewReports,
   onAddMedicineBill,
+  className = '',
 }) {
   const actions = [
     {
       id: 'create_invoice',
-      label: 'Create Invoice / Bill',
+      label: 'Create Invoice',
+      fullName: 'Create Invoice / Bill',
       icon: FileText,
       onClick: onCreateInvoice,
     },
     {
       id: 'add_patient',
-      label: 'Add New Patient',
+      label: 'Add Patient',
+      fullName: 'Register New Patient',
       icon: UserPlus,
       onClick: onAddPatient,
     },
     {
       id: 'add_medicine_bill',
-      label: 'Add Medicine Bill (Pharmacy)',
+      label: 'Pharmacy Bill',
+      fullName: 'Add Medicine Bill (Pharmacy)',
       icon: Pill,
       onClick: onAddMedicineBill || onCreateInvoice,
     },
     {
       id: 'generate_receipt',
-      label: 'Generate Receipt',
+      label: 'Receipt',
+      fullName: 'Generate Receipt',
       icon: Receipt,
       onClick: onGenerateReceipt,
     },
     {
       id: 'view_reports',
-      label: 'View Reports',
+      label: 'Reports',
+      fullName: 'View All Reports',
       icon: BarChart3,
       onClick: onViewReports,
     },
   ];
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs">
-      <h3 className="text-xs font-bold text-slate-900 tracking-tight mb-3">
-        Quick Actions
-      </h3>
+    <div className={`bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs flex flex-col justify-between ${className}`}>
+      <div className="flex items-center justify-between mb-2">
+        <h3 className="text-xs font-bold text-slate-900 tracking-tight flex items-center gap-1.5">
+          <Sparkles className="w-3.5 h-3.5 text-teal-600" />
+          <span>Quick Actions</span>
+        </h3>
+        <span className="text-[10px] font-medium text-slate-400">OPD Shortcuts</span>
+      </div>
 
-      <div className="space-y-1">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
         {actions.map((act) => {
           const Icon = act.icon;
           return (
             <button
               key={act.id}
               onClick={act.onClick}
-              className="w-full flex items-center justify-between p-2 rounded-lg hover:bg-slate-50 transition-colors text-left group"
+              title={act.fullName}
+              className="flex flex-col items-center justify-center p-2 rounded-lg border border-slate-100 hover:border-teal-200 bg-slate-50/50 hover:bg-teal-50/60 transition-all text-center group min-w-0"
             >
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-md bg-teal-50 border border-teal-100 flex items-center justify-center text-[#087E80] group-hover:scale-105 transition-transform">
-                  <Icon className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-medium text-slate-700 group-hover:text-slate-900">
-                  {act.label}
-                </span>
+              <div className="w-7 h-7 rounded-md bg-white border border-slate-200/80 flex items-center justify-center text-[#087E80] group-hover:bg-[#087E80] group-hover:text-white group-hover:border-[#087E80] transition-colors mb-1.5 shrink-0 shadow-2xs">
+                <Icon className="w-3.5 h-3.5" />
               </div>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-600 transition-colors" />
+              <span className="text-[11px] font-semibold text-slate-700 group-hover:text-[#087E80] truncate w-full">
+                {act.label}
+              </span>
             </button>
           );
         })}

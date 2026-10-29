@@ -9,7 +9,6 @@ import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
 import InvoiceToolbar from '@/components/billing/InvoiceToolbar';
 import InvoiceTable from '@/components/billing/InvoiceTable';
-import QuickActions from '@/components/billing/QuickActions';
 import CreateInvoiceDrawer from '@/components/billing/CreateInvoiceDrawer';
 import InvoiceDetailsDrawer from '@/components/billing/InvoiceDetailsDrawer';
 import RecordPaymentDrawer from '@/components/billing/RecordPaymentDrawer';
@@ -252,8 +251,28 @@ export default function BillingPage() {
       actionButton={createInvoiceButton}
     >
       <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
-        {/* 1. Four Summary Cards */}
-        <BillingStats invoices={invoices} analytics={analytics} />
+        {/* 1. Summary Cards & Quick Actions */}
+        <BillingStats
+          invoices={invoices}
+          analytics={analytics}
+          onCreateInvoice={() => {
+            router.push('/invoices/new');
+          }}
+          onAddPatient={() => {
+            router.push('/clients/create');
+          }}
+          onAddMedicineBill={() => {
+            router.push('/invoices/new?type=Pharmacy');
+          }}
+          onGenerateReceipt={() => {
+            if (filteredInvoices.length > 0) {
+              setDetailsInvoice(filteredInvoices[0]);
+            }
+          }}
+          onViewReports={() => {
+            setActiveTab('all');
+          }}
+        />
 
         {/* 2. Horizontal Tabs */}
         <InvoiceTabs
@@ -262,65 +281,38 @@ export default function BillingPage() {
           counts={counts}
         />
 
-        {/* 3. Main Grid (Table & Right Column Widgets) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left Column (Table & Filters) */}
-          <div className="lg:col-span-8 xl:col-span-9 space-y-3.5 min-w-0">
-            {/* Toolbar */}
-            <InvoiceToolbar
-              searchQuery={searchQuery}
-              onSearchChange={setSearchQuery}
-              fromDate={fromDate}
-              onFromDateChange={setFromDate}
-              toDate={toDate}
-              onToDateChange={setToDate}
-              statusFilter={statusFilter}
-              onStatusChange={setStatusFilter}
-              typeFilter={typeFilter}
-              onTypeChange={setTypeFilter}
-              onClearFilters={handleClearFilters}
-              onExport={handleExportCSV}
-              resultCount={filteredInvoices.length}
-            />
+        {/* 3. Main Full-Width Table & Toolbar */}
+        <div className="space-y-3.5 min-w-0 w-full">
+          {/* Toolbar */}
+          <InvoiceToolbar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            fromDate={fromDate}
+            onFromDateChange={setFromDate}
+            toDate={toDate}
+            onToDateChange={setToDate}
+            statusFilter={statusFilter}
+            onStatusChange={setStatusFilter}
+            typeFilter={typeFilter}
+            onTypeChange={setTypeFilter}
+            onClearFilters={handleClearFilters}
+            onExport={handleExportCSV}
+            resultCount={filteredInvoices.length}
+          />
 
-            {/* Invoices Table */}
-            <InvoiceTable
-              invoices={filteredInvoices}
-              onViewInvoice={setDetailsInvoice}
-              onPrintInvoice={setDetailsInvoice}
-              onRecordPayment={setPaymentTargetInvoice}
-              onEditInvoice={(inv) => {
-                setEditingInvoice(inv);
-                setIsCreateDrawerOpen(true);
-              }}
-              onCancelInvoice={setCancelTargetInvoice}
-              onRefundInvoice={setRefundTargetInvoice}
-            />
-          </div>
-
-          {/* Right Column (Quick Actions) */}
-          <div className="lg:col-span-4 xl:col-span-3 sticky top-4 space-y-4">
-            {/* Quick Actions */}
-            <QuickActions
-              onCreateInvoice={() => {
-                router.push('/invoices/new');
-              }}
-              onAddPatient={() => {
-                router.push('/clients/create');
-              }}
-              onAddMedicineBill={() => {
-                router.push('/invoices/new?type=Pharmacy');
-              }}
-              onGenerateReceipt={() => {
-                if (filteredInvoices.length > 0) {
-                  setDetailsInvoice(filteredInvoices[0]);
-                }
-              }}
-              onViewReports={() => {
-                setActiveTab('all');
-              }}
-            />
-          </div>
+          {/* Invoices Table */}
+          <InvoiceTable
+            invoices={filteredInvoices}
+            onViewInvoice={setDetailsInvoice}
+            onPrintInvoice={setDetailsInvoice}
+            onRecordPayment={setPaymentTargetInvoice}
+            onEditInvoice={(inv) => {
+              setEditingInvoice(inv);
+              setIsCreateDrawerOpen(true);
+            }}
+            onCancelInvoice={setCancelTargetInvoice}
+            onRefundInvoice={setRefundTargetInvoice}
+          />
         </div>
 
         {/* 4. Drawers and Modals */}

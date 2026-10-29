@@ -1,9 +1,18 @@
 'use client';
 
 import React from 'react';
-import { Wallet, CheckCircle2, Clock, XCircle, ArrowUpRight } from 'lucide-react';
+import { Wallet, CheckCircle2, ArrowUpRight } from 'lucide-react';
+import QuickActions from './QuickActions';
 
-export default function BillingStats({ invoices = [], analytics = null }) {
+export default function BillingStats({
+  invoices = [],
+  analytics = null,
+  onCreateInvoice,
+  onGenerateReceipt,
+  onAddPatient,
+  onViewReports,
+  onAddMedicineBill,
+}) {
   // Derive metrics dynamically from PostgreSQL analytics or live invoices
   const totalRevenue = analytics?.total_revenue !== undefined
     ? analytics.total_revenue
@@ -23,30 +32,10 @@ export default function BillingStats({ invoices = [], analytics = null }) {
     ? Math.round((paidInvoicesCount / totalInvoicesCount) * 100)
     : 0;
 
-  const pendingInvoices = invoices.filter((inv) => inv.status === 'Pending' || inv.status === 'Partially Paid');
-  const pendingCount = analytics?.pending_count !== undefined
-    ? analytics.pending_count
-    : pendingInvoices.length;
-
-  const pendingAmount = analytics?.pending_amount !== undefined
-    ? analytics.pending_amount
-    : pendingInvoices.reduce((sum, inv) => sum + (inv.balanceDue || inv.total || 0), 0);
-
-  const cancelledOrRefunded = invoices.filter((inv) => inv.status === 'Cancelled' || inv.status === 'Refunded');
-  const cancelledRefundedCount = analytics?.cancelled_refunded_count !== undefined
-    ? analytics.cancelled_refunded_count
-    : cancelledOrRefunded.length;
-
-  const refundedAmount = analytics?.refunded_amount !== undefined
-    ? analytics.refunded_amount
-    : cancelledOrRefunded
-        .filter((inv) => inv.status === 'Refunded')
-        .reduce((sum, inv) => sum + (inv.total || 0), 0);
-
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3.5 items-stretch">
       {/* Card 1: Total Revenue */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow">
+      <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500">Total Revenue</span>
           <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
@@ -65,7 +54,7 @@ export default function BillingStats({ invoices = [], analytics = null }) {
       </div>
 
       {/* Card 2: Paid Invoices */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow">
+      <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
         <div className="flex items-center justify-between">
           <span className="text-xs font-medium text-slate-500">Paid Invoices</span>
           <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
@@ -83,42 +72,15 @@ export default function BillingStats({ invoices = [], analytics = null }) {
         </div>
       </div>
 
-      {/* Card 3: Pending Payments */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Pending Receivables</span>
-          <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
-            <Clock className="w-4 h-4" />
-          </div>
-        </div>
-        <div className="mt-2">
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            {pendingCount}
-          </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-            <span>₹{pendingAmount.toLocaleString('en-IN')} pending</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Card 4: Cancelled/Refunded */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Cancelled / Refunded</span>
-          <div className="w-8 h-8 rounded-lg bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-500">
-            <XCircle className="w-4 h-4" />
-          </div>
-        </div>
-        <div className="mt-2">
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            {cancelledRefundedCount}
-          </div>
-          <div className="mt-1 flex items-center gap-1 text-[11px] text-rose-600 font-medium">
-            <span>₹{refundedAmount.toLocaleString('en-IN')} refunded</span>
-          </div>
-        </div>
-      </div>
+      {/* Quick Actions (spanning right half) */}
+      <QuickActions
+        className="sm:col-span-2 lg:col-span-6"
+        onCreateInvoice={onCreateInvoice}
+        onGenerateReceipt={onGenerateReceipt}
+        onAddPatient={onAddPatient}
+        onViewReports={onViewReports}
+        onAddMedicineBill={onAddMedicineBill}
+      />
     </div>
   );
 }
