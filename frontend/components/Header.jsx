@@ -14,6 +14,7 @@ import {
   AlertCircle,
   Info,
   ExternalLink,
+  ArrowLeft,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
@@ -22,6 +23,7 @@ export default function Header({
   subtitle,
   searchPlaceholder = 'Search patients by name, mobile or UHID...',
   actionButton,
+  backUrl,
 }) {
   const {
     toggleSidebar,
@@ -67,7 +69,7 @@ export default function Header({
 
   return (
     <header className="sticky top-0 z-30 bg-white border-b border-slate-200 h-14 px-3 sm:px-6 flex items-center justify-between gap-2 min-w-0">
-      {/* Left side: Hamburger toggle + Title + Subtitle */}
+      {/* Left side: Hamburger toggle + Back Button + Title + Subtitle */}
       <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 sm:flex-initial">
         <button
           onClick={toggleSidebar}
@@ -76,6 +78,17 @@ export default function Header({
         >
           <Menu className="w-4 h-4" />
         </button>
+
+        {backUrl && (
+          <Link
+            href={backUrl}
+            className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-semibold shadow-2xs transition-colors shrink-0 flex items-center gap-1.5"
+            title="Go back"
+          >
+            <ArrowLeft className="w-4 h-4 text-slate-500" />
+            <span className="hidden xs:inline">Back</span>
+          </Link>
+        )}
 
         <div className="min-w-0">
           <div className="flex items-center gap-2">

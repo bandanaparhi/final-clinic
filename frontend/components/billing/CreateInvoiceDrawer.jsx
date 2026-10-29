@@ -16,6 +16,7 @@ import {
   FlaskConical,
   Percent,
   Tag,
+  ArrowLeft,
 } from 'lucide-react';
 import { invoiceCategories } from '@/data/mockInvoices';
 import { getPatients, getDoctors } from '@/services/api';
@@ -387,6 +388,15 @@ export default function CreateInvoiceDrawer({
           {/* Header */}
           <div className="h-14 px-4 sm:px-6 border-b border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/70">
             <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1.5 -ml-1 text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 rounded-lg transition-colors flex items-center gap-1 text-xs font-semibold"
+                title="Back to invoices"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
               <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
                 <FileText className="w-4 h-4" />
               </div>

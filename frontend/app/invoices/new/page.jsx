@@ -527,25 +527,30 @@ function NewInvoiceForm() {
       title="Create New Invoice"
       subtitle="Generate itemized clinical OPD bills, prescribe medicines, and record payment collections in PostgreSQL."
       searchPlaceholder="Search patients by name, mobile or UHID..."
+      backUrl="/billing"
       actionButton={
         <Link
           href="/billing"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors shadow-2xs"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#087E80] hover:bg-[#066567] text-white text-xs font-semibold rounded-lg transition-colors shadow-2xs shrink-0"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Billing</span>
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Invoices</span>
         </Link>
       }
     >
       <div className="w-full min-w-0 max-w-[1200px] mx-auto space-y-5">
-        {/* Breadcrumb Navigation */}
-        <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
-          <div className="flex items-center gap-2">
-            <Link href="/billing" className="hover:text-slate-800 transition-colors">
-              Billing &amp; Invoices
+        {/* Top Header Navigation & Back Button */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/billing"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-semibold shadow-2xs transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4 text-slate-500" />
+              <span>Back to Billing</span>
             </Link>
-            <span>/</span>
-            <span className="font-semibold text-slate-800">Create Invoice</span>
+            <span className="text-slate-300">/</span>
+            <span className="font-semibold text-slate-800">Create New Invoice</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-[#087E80] border border-teal-200">
