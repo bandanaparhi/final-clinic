@@ -250,7 +250,7 @@ export default function BillingPage() {
       searchPlaceholder="Search patients by name, mobile or UHID..."
       actionButton={createInvoiceButton}
     >
-      <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
+      <div className="w-full min-w-0 space-y-4">
         {/* 1. Summary Cards & Quick Actions */}
         <BillingStats
           invoices={invoices}

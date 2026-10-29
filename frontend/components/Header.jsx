@@ -131,15 +131,6 @@ export default function Header({
           <span>Help</span>
         </button>
 
-        {/* Booking page button */}
-        <a
-          href="/appointments"
-          className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-medium transition-colors"
-        >
-          <CalendarCheck className="w-3.5 h-3.5 text-slate-500" />
-          <span>Booking page</span>
-        </a>
-
         {/* Fullscreen icon */}
         <button
           onClick={toggleFullscreen}

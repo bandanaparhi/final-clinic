@@ -18,6 +18,7 @@ import {
   CheckSquare,
   Pill,
   Plus,
+  FileText,
 } from 'lucide-react';
 
 export default function InvoiceTable({
@@ -152,8 +153,8 @@ export default function InvoiceTable({
       )}
 
       {/* Table Content */}
-      <div className="overflow-x-auto min-h-[360px]">
-        <table className="w-full min-w-[950px] text-left border-collapse text-xs">
+      <div className="overflow-x-auto min-h-[480px] w-full">
+        <table className="w-full text-left border-collapse text-xs">
           <thead>
             <tr className="bg-slate-50/90 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
               <th className="py-3 px-3.5 w-10 text-center">
@@ -167,36 +168,39 @@ export default function InvoiceTable({
                   className="rounded border-slate-300 text-[#087E80] focus:ring-[#087E80] w-3.5 h-3.5 cursor-pointer"
                 />
               </th>
-              <th className="py-3 px-3">
+              <th className="py-3 px-3.5">
                 <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
                   <span>INVOICE NO</span>
                   <ArrowUpDown className="w-3 h-3" />
                 </div>
               </th>
-              <th className="py-3 px-3">DATE & TIME</th>
-              <th className="py-3 px-3">
+              <th className="py-3 px-3.5">DATE & TIME</th>
+              <th className="py-3 px-3.5">
                 <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
                   <span>PATIENT</span>
                   <ArrowUpDown className="w-3 h-3" />
                 </div>
               </th>
-              <th className="py-3 px-3">SERVICES / ITEMS</th>
-              <th className="py-3 px-3">AMOUNT</th>
-              <th className="py-3 px-3">PAYMENT STATUS</th>
-              <th className="py-3 px-3">PAYMENT METHOD</th>
-              <th className="py-3 px-3 text-right">ACTIONS</th>
+              <th className="py-3 px-3.5">SERVICES / ITEMS</th>
+              <th className="py-3 px-3.5">AMOUNT</th>
+              <th className="py-3 px-3.5">PAYMENT STATUS</th>
+              <th className="py-3 px-3.5">PAYMENT METHOD</th>
+              <th className="py-3 px-3.5 text-right pr-4">ACTIONS</th>
             </tr>
           </thead>
 
           <tbody className="divide-y divide-slate-100">
             {currentInvoices.length === 0 ? (
               <tr>
-                <td colSpan="9" className="py-16 text-center text-slate-400">
-                  <div className="flex flex-col items-center justify-center gap-2">
-                    <p className="text-xs">No invoices found matching the selected filters.</p>
+                <td colSpan="9" className="py-28 sm:py-36 text-center text-slate-400">
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <div className="w-12 h-12 rounded-xl bg-slate-100/90 border border-slate-200/80 flex items-center justify-center text-slate-400 mb-0.5">
+                      <FileText className="w-5 h-5" />
+                    </div>
+                    <p className="text-sm font-medium text-slate-600">No invoices found matching the selected filters.</p>
                     <Link
                       href="/invoices/new"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors mt-1"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors mt-1"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Create New Invoice</span>
