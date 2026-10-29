@@ -95,10 +95,12 @@ function NewInvoiceForm() {
   const [isManualInvoiceNumber, setIsManualInvoiceNumber] = useState(false);
   const [existingInvoices, setExistingInvoices] = useState([]);
   const [date, setDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [time, setTime] = useState(() => {
+  const [time, setTime] = useState('');
+
+  useEffect(() => {
     const now = new Date();
-    return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
-  });
+    setTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }));
+  }, []);
   const [invoiceType] = useState('Consultation');
 
   // Patient & Doctor State
@@ -627,7 +629,7 @@ function NewInvoiceForm() {
                 <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider leading-none mb-1">
                   Invoice Date
                 </span>
-                <span className="font-semibold text-slate-800 text-xs">
+                <span className="font-semibold text-slate-800 text-xs" suppressHydrationWarning>
                   {date}
                 </span>
               </div>
@@ -644,8 +646,8 @@ function NewInvoiceForm() {
                 <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider leading-none mb-1">
                   Invoice Time
                 </span>
-                <span className="font-semibold text-slate-800 text-xs">
-                  {time}
+                <span className="font-semibold text-slate-800 text-xs" suppressHydrationWarning>
+                  {time || '--:--'}
                 </span>
               </div>
             </div>
