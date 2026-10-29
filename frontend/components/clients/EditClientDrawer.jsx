@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Edit2, Save, User, Phone, MapPin, Mail, AlertTriangle, Stethoscope } from 'lucide-react';
+import { X, Edit2, Save, User, Phone, MapPin, Mail, AlertTriangle, Stethoscope, Calendar, Scale } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function EditClientDrawer() {
-  const { selectedClientForEdit, setSelectedClientForEdit, updateClient } = useApp();
+  const { selectedClientForEdit, setSelectedClientForEdit, updateClient, doctors } = useApp();
 
   const [formData, setFormData] = useState(null);
   const [errors, setErrors] = useState({});
@@ -17,18 +17,44 @@ export default function EditClientDrawer() {
         mobile: selectedClientForEdit.mobile || '',
         name: selectedClientForEdit.name || '',
         email: selectedClientForEdit.email || '',
+        dob: selectedClientForEdit.dob || '',
+        age: selectedClientForEdit.age ? String(selectedClientForEdit.age) : '',
+        weight: selectedClientForEdit.weight || selectedClientForEdit.vitals?.weight || '',
         address: selectedClientForEdit.address || '',
         city: selectedClientForEdit.city || '',
         pincode: selectedClientForEdit.pincode || '',
         bloodGroup: selectedClientForEdit.bloodGroup || 'B+',
         gender: selectedClientForEdit.gender || 'Male',
+        doctor: selectedClientForEdit.doctor || (doctors && doctors[0]?.name) || '',
         diagnosis: selectedClientForEdit.diagnosis || '',
         allergies: selectedClientForEdit.allergies || 'None reported',
         notes: selectedClientForEdit.notes || '',
       });
       setErrors({});
     }
-  }, [selectedClientForEdit]);
+  }, [selectedClientForEdit, doctors]);
+
+  const handleDobChange = (e) => {
+    const newDob = e.target.value;
+    let newAge = formData.age;
+    if (newDob) {
+      const birth = new Date(newDob);
+      const today = new Date();
+      let calculatedAge = today.getFullYear() - birth.getFullYear();
+      const m = today.getMonth() - birth.getMonth();
+      if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+        calculatedAge--;
+      }
+      if (calculatedAge >= 0 && !isNaN(calculatedAge)) {
+        newAge = String(calculatedAge);
+      }
+    }
+    setFormData((prev) => ({
+      ...prev,
+      dob: newDob,
+      age: newAge,
+    }));
+  };
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -148,6 +174,51 @@ export default function EditClientDrawer() {
               {errors.mobile && <p className="text-[10px] text-rose-500 mt-1">{errors.mobile}</p>}
             </div>
 
+            {/* Date of Birth, Age, and Weight */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Date of Birth
+                </label>
+                <div className="relative">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <input
+                    type="date"
+                    value={formData.dob || ''}
+                    onChange={handleDobChange}
+                    className="w-full pl-8 pr-2 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Age (Years)
+                </label>
+                <input
+                  type="number"
+                  value={formData.age || ''}
+                  onChange={(e) => setFormData({ ...formData, age: e.target.value })}
+                  placeholder="e.g. 32"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1 flex items-center gap-1">
+                  <Scale className="w-3.5 h-3.5 text-teal-600" />
+                  <span>Weight</span>
+                </label>
+                <input
+                  type="text"
+                  value={formData.weight || ''}
+                  onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                  placeholder="e.g. 70 kg"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">
@@ -203,6 +274,28 @@ export default function EditClientDrawer() {
               {errors.address && <p className="text-[10px] text-rose-500 mt-1">{errors.address}</p>}
             </div>
 
+
+            <div>
+              <label className="block text-slate-700 font-semibold mb-1 flex items-center gap-1">
+                <Stethoscope className="w-3.5 h-3.5 text-teal-600" />
+                <span>Consulting Doctor</span>
+              </label>
+              <select
+                value={formData.doctor || ''}
+                onChange={(e) => setFormData({ ...formData, doctor: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+              >
+                {doctors && doctors.length > 0 ? (
+                  doctors.map((d) => (
+                    <option key={d.id} value={d.name}>
+                      {d.name} — {d.specialization} ({d.room})
+                    </option>
+                  ))
+                ) : (
+                  <option value={formData.doctor}>{formData.doctor || 'Dr. jiyu'}</option>
+                )}
+              </select>
+            </div>
 
             <div>
               <label className="block text-slate-700 font-semibold mb-1">

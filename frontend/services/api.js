@@ -279,21 +279,37 @@ export async function getDoctors() {
 
 export function normalizePatient(p) {
   if (!p) return null;
-  const phone = p.formatted_mobile || p.mobile || p.phone || '';
+  const rawMobile = p.mobile || p.phone || '';
+  const phone = p.formatted_mobile || rawMobile;
+  const vitals = typeof p.vitals === 'object' && p.vitals !== null ? p.vitals : {};
+  const weight = p.weight || vitals.weight || '';
   return {
     ...p,
     id: p.id,
     patientId: p.id,
     name: p.name,
+    client: p.name,
     patientName: p.name,
     phone: phone,
     patientPhone: phone,
-    mobile: phone,
+    mobile: rawMobile,
+    formattedMobile: phone,
+    formatted_mobile: phone,
+    dob: p.dob || '',
+    weight: weight,
     gender: p.gender || 'Unknown',
-    age: p.age || 30,
+    age: p.age ?? 30,
     bloodGroup: p.blood_group || p.bloodGroup || 'O+',
+    blood_group: p.blood_group || p.bloodGroup || 'O+',
     doctor: p.doctor || '',
     type: p.type || 'General OPD',
+    department: p.type || 'General OPD',
+    diagnosis: p.diagnosis || '',
+    allergies: p.allergies || '',
+    vitals: { ...vitals, weight: weight },
+    notes: p.notes || '',
+    email: p.email || '',
+    address: p.address || '',
     avatar: p.avatar,
     avatarBg: p.avatar_bg || p.avatarBg || 'bg-teal-600',
   };
@@ -314,21 +330,27 @@ export async function getPatients(search = '') {
 
 export async function createPatient(patientData) {
   try {
+    const rawMobile = patientData.mobile ? patientData.mobile.replace(/[^0-9]/g, '').slice(-10) : '';
+    const weightVal = patientData.weight || (patientData.vitals && patientData.vitals.weight) || null;
+    const vitalsObj = patientData.vitals ? { ...patientData.vitals } : {};
+    if (weightVal) vitalsObj.weight = weightVal;
+
     const payload = {
       id: patientData.id || undefined,
       name: patientData.name || patientData.client,
-      mobile: patientData.mobile || patientData.phone,
+      mobile: rawMobile || patientData.mobile,
       age: patientData.age ? parseInt(patientData.age, 10) : null,
       dob: patientData.dob || null,
+      weight: weightVal,
       gender: patientData.gender || null,
       blood_group: patientData.bloodGroup || patientData.blood_group || null,
-      type: patientData.type || 'General OPD',
+      type: patientData.type || patientData.department || 'General OPD',
       email: patientData.email || null,
       address: patientData.address || null,
       doctor: patientData.doctor || null,
       diagnosis: patientData.diagnosis || null,
       allergies: patientData.allergies || null,
-      vitals: patientData.vitals || {},
+      vitals: vitalsObj,
       notes: patientData.notes || null,
     };
     const res = await requestApi('/patients/', {
@@ -341,6 +363,50 @@ export async function createPatient(patientData) {
     return normalizePatient(data);
   } catch (err) {
     console.error('Error creating patient:', err);
+    throw err;
+  }
+}
+
+export async function updatePatient(patientId, patientData) {
+  try {
+    const rawMobile = patientData.mobile ? patientData.mobile.replace(/[^0-9]/g, '').slice(-10) : undefined;
+    const weightVal = patientData.weight || (patientData.vitals && patientData.vitals.weight) || undefined;
+    const vitalsObj = patientData.vitals ? { ...patientData.vitals } : {};
+    if (weightVal) {
+      vitalsObj.weight = weightVal;
+    }
+
+    const payload = {
+      name: patientData.name || patientData.client,
+      mobile: rawMobile,
+      age: patientData.age ? parseInt(patientData.age, 10) : undefined,
+      dob: patientData.dob || undefined,
+      weight: weightVal,
+      gender: patientData.gender || undefined,
+      blood_group: patientData.bloodGroup || patientData.blood_group || undefined,
+      type: patientData.type || patientData.department || undefined,
+      email: patientData.email || undefined,
+      address: patientData.address || undefined,
+      doctor: patientData.doctor || undefined,
+      diagnosis: patientData.diagnosis || undefined,
+      allergies: patientData.allergies || undefined,
+      vitals: Object.keys(vitalsObj).length > 0 ? vitalsObj : undefined,
+      notes: patientData.notes || undefined,
+    };
+
+    // Remove undefined keys
+    Object.keys(payload).forEach((k) => payload[k] === undefined && delete payload[k]);
+
+    const res = await requestApi(`/patients/${encodeURIComponent(patientId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return normalizePatient(data);
+  } catch (err) {
+    console.error(`Error updating patient ${patientId}:`, err);
     throw err;
   }
 }

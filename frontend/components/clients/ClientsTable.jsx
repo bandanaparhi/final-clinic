@@ -89,16 +89,29 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
                               <span className="font-semibold text-rose-600">{client.bloodGroup}</span>
                             </>
                           )}
+                          {client.weight && (
+                            <>
+                              <span>·</span>
+                              <span className="font-semibold text-teal-700 bg-teal-50 px-1 rounded">{client.weight}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>
                   </td>
 
-                  {/* Column 2: Age / Gender */}
+                  {/* Column 2: Age / Gender / DOB */}
                   <td className="py-3 px-4 whitespace-nowrap">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 text-[#087E80] border border-teal-200/70">
-                      {client.age ? `${client.age} Yrs · ${client.gender || 'OPD'}` : client.type || 'OPD Patient'}
-                    </span>
+                    <div className="flex flex-col gap-0.5">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-teal-50 text-[#087E80] border border-teal-200/70 w-fit">
+                        {client.age ? `${client.age} Yrs · ${client.gender || 'OPD'}` : client.type || 'OPD Patient'}
+                      </span>
+                      {client.dob && (
+                        <span className="text-[10px] text-slate-400 font-mono pl-0.5">
+                          DOB: {client.dob}
+                        </span>
+                      )}
+                    </div>
                   </td>
 
                   {/* Column 3: Mobile with Quick Actions */}

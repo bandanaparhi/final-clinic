@@ -13,6 +13,7 @@ import {
   Activity,
   Heart,
   ShieldCheck,
+  Scale,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { mockDoctors } from '@/data/mockDoctors';
@@ -27,6 +28,7 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
     lastName: '',
     dob: '',
     age: '',
+    weight: '70 kg',
     gender: 'Male',
     bloodGroup: 'B+',
     patientCategory: 'General OPD',
@@ -105,6 +107,8 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
       avatar: initials || 'PT',
       avatarBg: 'bg-teal-600',
       age: formData.age || (formData.dob ? '32' : '30'),
+      dob: formData.dob || '',
+      weight: formData.weight || '',
       gender: formData.gender,
       bloodGroup: formData.bloodGroup,
       mobile: formData.mobile,
@@ -244,13 +248,29 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
 
               <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Date of birth / Age
+                  Date of birth {formData.age ? `(Age: ${formData.age} yrs)` : ''}
                 </label>
                 <div className="relative">
                   <input
                     type="date"
                     value={formData.dob}
-                    onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
+                    onChange={(e) => {
+                      const newDob = e.target.value;
+                      let newAge = formData.age;
+                      if (newDob) {
+                        const birth = new Date(newDob);
+                        const today = new Date();
+                        let calculatedAge = today.getFullYear() - birth.getFullYear();
+                        const m = today.getMonth() - birth.getMonth();
+                        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
+                          calculatedAge--;
+                        }
+                        if (calculatedAge >= 0 && !isNaN(calculatedAge)) {
+                          newAge = String(calculatedAge);
+                        }
+                      }
+                      setFormData({ ...formData, dob: newDob, age: newAge });
+                    }}
                     className="w-full min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                   />
                   <Calendar className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
@@ -258,8 +278,8 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
               </div>
             </div>
 
-            {/* Row 2: Gender & Blood Group */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {/* Row 2: Gender, Blood Group & Weight */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="min-w-0">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Gender <span className="text-rose-500 font-bold">*</span>
@@ -294,6 +314,20 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
                   <option value="AB-">AB-</option>
                   <option value="Unknown">Unknown</option>
                 </select>
+              </div>
+
+              <div className="min-w-0">
+                <label className="block text-xs font-medium text-slate-700 mb-1 flex items-center gap-1">
+                  <Scale className="w-3.5 h-3.5 text-teal-600" />
+                  <span>Body Weight</span>
+                </label>
+                <input
+                  type="text"
+                  value={formData.weight}
+                  onChange={(e) => setFormData({ ...formData, weight: e.target.value })}
+                  placeholder="e.g. 70 kg"
+                  className="w-full min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                />
               </div>
             </div>
           </div>

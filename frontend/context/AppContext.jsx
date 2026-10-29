@@ -18,6 +18,7 @@ import {
   getDashboardMetrics,
   getPatients,
   createPatient,
+  updatePatient,
   deletePatient,
   getDoctors,
 } from '@/services/api';
@@ -174,25 +175,30 @@ export function AppProvider({ children }) {
       }
 
       if (Array.isArray(pts)) {
-        const clientList = pts.map((p) => ({
-          id: p.id,
-          name: p.name,
-          client: p.name,
-          mobile: p.mobile || p.phone,
-          phone: p.mobile || p.phone,
-          age: p.age,
-          gender: p.gender,
-          bloodGroup: p.blood_group || p.bloodGroup,
-          doctor: p.doctor,
-          type: p.type || 'General OPD',
-          diagnosis: p.diagnosis || '',
-          allergies: p.allergies || '',
-          vitals: p.vitals || {},
-          avatar: p.avatar || 'PT',
-          avatarBg: p.avatar_bg || 'bg-teal-600',
-          email: p.email || '',
-          address: p.address || '',
-        }));
+        const clientList = pts.map((p) => {
+          const ptWeight = p.weight || p.vitals?.weight || '';
+          return {
+            id: p.id,
+            name: p.name,
+            client: p.name,
+            mobile: p.mobile || p.phone,
+            phone: p.mobile || p.phone,
+            age: p.age,
+            dob: p.dob || '',
+            weight: ptWeight,
+            gender: p.gender,
+            bloodGroup: p.blood_group || p.bloodGroup,
+            doctor: p.doctor,
+            type: p.type || 'General OPD',
+            diagnosis: p.diagnosis || '',
+            allergies: p.allergies || '',
+            vitals: { ...(p.vitals || {}), ...(ptWeight ? { weight: ptWeight } : {}) },
+            avatar: p.avatar || 'PT',
+            avatarBg: p.avatar_bg || 'bg-teal-600',
+            email: p.email || '',
+            address: p.address || '',
+          };
+        });
         setClients(clientList);
       }
 
@@ -398,6 +404,8 @@ export function AppProvider({ children }) {
       emergencyContact: clientData.emergencyContact || '—',
       altPhone: clientData.altPhone || '',
       taxId: newId,
+      dob: clientData.dob || '',
+      weight: clientData.weight || '',
     };
 
     setClients((prev) => [newClient, ...prev]);
@@ -406,11 +414,12 @@ export function AppProvider({ children }) {
     createPatient({
       id: newId,
       name: newClient.name,
-      mobile: newClient.phone,
+      mobile: newClient.mobile || newClient.phone,
       type: newClient.type,
       doctor: newClient.doctor,
       age: clientData.age ? parseInt(clientData.age, 10) : null,
       dob: clientData.dob || null,
+      weight: clientData.weight || null,
       gender: clientData.gender || null,
       blood_group: clientData.bloodGroup || null,
       email: clientData.email || null,
@@ -435,8 +444,32 @@ export function AppProvider({ children }) {
     ]);
   };
 
-  const updateClient = (updatedClient) => {
+  const updateClient = async (updatedClient) => {
+    // Optimistic UI update
     setClients((prev) => prev.map((c) => (c.id === updatedClient.id ? { ...c, ...updatedClient } : c)));
+
+    try {
+      await updatePatient(updatedClient.id, {
+        name: updatedClient.name,
+        mobile: updatedClient.mobile,
+        age: updatedClient.age ? parseInt(updatedClient.age, 10) : null,
+        dob: updatedClient.dob || null,
+        weight: updatedClient.weight || null,
+        gender: updatedClient.gender || null,
+        blood_group: updatedClient.bloodGroup || updatedClient.blood_group || null,
+        doctor: updatedClient.doctor || null,
+        type: updatedClient.type || null,
+        diagnosis: updatedClient.diagnosis || null,
+        allergies: updatedClient.allergies || null,
+        notes: updatedClient.notes || null,
+        email: updatedClient.email || null,
+        address: updatedClient.address || null,
+      });
+      await refreshDashboardData();
+    } catch (err) {
+      console.error('Failed to update patient in database:', err);
+      refreshDashboardData();
+    }
   };
 
   const deleteClient = async (clientId) => {

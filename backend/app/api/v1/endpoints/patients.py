@@ -112,8 +112,28 @@ def update_patient(
         )
 
     update_data = payload.dict(exclude_unset=True)
+
+    # Sync weight with vitals JSON
+    if "weight" in update_data and update_data["weight"]:
+        vitals = dict(patient.vitals or {})
+        vitals["weight"] = update_data["weight"]
+        patient.vitals = vitals
+
+    # Sync formatted_mobile
+    if "mobile" in update_data and update_data["mobile"]:
+        m = update_data["mobile"].replace(" ", "").replace("+91", "")
+        if len(m) >= 10:
+            patient.formatted_mobile = f"+91 {m[-10:-5]} {m[-5:]}"
+
+    old_name = patient.name
     for field, value in update_data.items():
         setattr(patient, field, value)
+
+    # If patient name changed, sync appointments
+    if "name" in update_data and update_data["name"] and update_data["name"] != old_name:
+        db.query(Appointment).filter(
+            (Appointment.patient_id == patient_id) | (Appointment.patient_name == old_name)
+        ).update({"patient_name": update_data["name"]}, synchronize_session=False)
 
     db.commit()
     db.refresh(patient)

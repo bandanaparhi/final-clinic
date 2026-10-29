@@ -87,16 +87,28 @@ export default function ClientDetailsDrawer() {
                     {patient.type || 'OPD'}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1.5">
+                <div className="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
                   <span className="font-bold text-slate-700">{patient.id}</span>
                   <span>·</span>
                   <span>{patient.age ? `${patient.age} Yrs` : 'Adult'}</span>
+                  {patient.dob && (
+                    <>
+                      <span>·</span>
+                      <span>DOB: {patient.dob}</span>
+                    </>
+                  )}
                   <span>·</span>
                   <span>{patient.gender || 'Patient'}</span>
                   {patient.bloodGroup && (
                     <>
                       <span>·</span>
                       <span className="font-bold text-rose-600 bg-rose-50 px-1 rounded">{patient.bloodGroup}</span>
+                    </>
+                  )}
+                  {(patient.weight || patient.vitals?.weight) && (
+                    <>
+                      <span>·</span>
+                      <span className="font-semibold text-teal-700 bg-teal-50 px-1.5 rounded">{patient.weight || patient.vitals?.weight}</span>
                     </>
                   )}
                 </div>
@@ -139,7 +151,7 @@ export default function ClientDetailsDrawer() {
             )}
 
             {/* Vitals Summary Card */}
-            {patient.vitals && (
+            {(patient.vitals || patient.weight) && (
               <div className="border border-slate-200/80 rounded-xl p-3.5 bg-white space-y-2">
                 <div className="flex items-center justify-between">
                   <h5 className="font-bold text-[11px] text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
@@ -151,19 +163,19 @@ export default function ClientDetailsDrawer() {
                 <div className="grid grid-cols-4 gap-2 pt-1 text-center">
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">BP</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals.bp || '120/80'}</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.bp || '120/80'}</div>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">Pulse</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals.pulse || '72 bpm'}</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.pulse || '72 bpm'}</div>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">Weight</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals.weight || '70 kg'}</div>
+                    <div className="text-xs font-bold text-teal-700 font-semibold mt-0.5">{patient.weight || patient.vitals?.weight || '—'}</div>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">BMI</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals.bmi || '22.5'}</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.bmi || '22.5'}</div>
                   </div>
                 </div>
               </div>
