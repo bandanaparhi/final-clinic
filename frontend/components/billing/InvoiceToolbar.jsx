@@ -10,8 +10,6 @@ export default function InvoiceToolbar({
   onFromDateChange,
   toDate = '',
   onToDateChange,
-  statusFilter = 'ALL',
-  onStatusChange,
   typeFilter = 'ALL',
   onTypeChange,
   onClearFilters,
@@ -22,7 +20,6 @@ export default function InvoiceToolbar({
     Boolean(searchQuery) ||
     Boolean(fromDate) ||
     Boolean(toDate) ||
-    statusFilter !== 'ALL' ||
     typeFilter !== 'ALL';
 
   return (
@@ -82,22 +79,6 @@ export default function InvoiceToolbar({
           {!toDate && (
             <Calendar className="absolute right-2.5 top-2.5 w-3.5 h-3.5 text-slate-400 pointer-events-none" />
           )}
-        </div>
-
-        {/* Payment Status Dropdown */}
-        <div>
-          <select
-            value={statusFilter}
-            onChange={(e) => onStatusChange(e.target.value)}
-            className="text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] text-slate-700"
-          >
-            <option value="ALL">All Payment Status</option>
-            <option value="Paid">Paid</option>
-            <option value="Pending">Pending</option>
-            <option value="Partially Paid">Partially Paid</option>
-            <option value="Cancelled">Cancelled</option>
-            <option value="Refunded">Refunded</option>
-          </select>
         </div>
 
         {/* Invoice Type Dropdown */}

@@ -9,10 +9,6 @@ export default function InvoiceTabs({
 }) {
   const tabs = [
     { id: 'all', label: 'All Invoices', count: counts.all },
-    { id: 'pending', label: 'Pending', count: counts.pending },
-    { id: 'paid', label: 'Paid', count: counts.paid },
-    { id: 'cancelled', label: 'Cancelled', count: counts.cancelled },
-    { id: 'refunded', label: 'Refunded', count: counts.refunded },
   ];
 
   return (
@@ -23,7 +19,7 @@ export default function InvoiceTabs({
           return (
             <button
               key={tab.id}
-              onClick={() => onTabChange(tab.id)}
+              onClick={() => onTabChange && onTabChange(tab.id)}
               className={`pb-3 text-xs font-semibold whitespace-nowrap transition-colors relative flex items-center gap-1.5 ${
                 isActive
                   ? 'text-[#087E80]'

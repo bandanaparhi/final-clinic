@@ -274,8 +274,6 @@ export default function BillingPage() {
             onFromDateChange={setFromDate}
             toDate={toDate}
             onToDateChange={setToDate}
-            statusFilter={statusFilter}
-            onStatusChange={setStatusFilter}
             typeFilter={typeFilter}
             onTypeChange={setTypeFilter}
             onClearFilters={handleClearFilters}
