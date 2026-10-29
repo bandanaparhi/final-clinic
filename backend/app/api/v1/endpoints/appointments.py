@@ -177,6 +177,9 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         }
     )
 
+    booked_at_val = payload.booked_at or datetime.now().strftime("%d %b %Y, %I:%M %p")
+    apt_data["booked_at"] = booked_at_val
+
     apt = Appointment(
         id=apt_id,
         serial_no=next_serial,

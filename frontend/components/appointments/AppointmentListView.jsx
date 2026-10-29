@@ -280,7 +280,7 @@ export default function AppointmentListView({
                       </div>
                     </td>
 
-                    {/* Source / Payment */}
+                    {/* Source / Payment & Booked Timestamp */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 text-[11px]">
                         <span className="px-2 py-0.2 rounded bg-amber-50 text-amber-700 font-semibold border border-amber-200">
@@ -289,6 +289,12 @@ export default function AppointmentListView({
                         <span className="text-slate-400">/</span>
                         <span className="font-semibold text-emerald-700">Paid</span>
                       </div>
+                      {(apt.bookedAt || apt.booked_at) && (
+                        <div className="text-[10px] text-slate-400 font-mono mt-1 flex items-center gap-1" title="When patient booked this appointment">
+                          <CalendarClock className="w-2.5 h-2.5 text-[#087E80]" />
+                          <span>Booked: {apt.bookedAt || apt.booked_at}</span>
+                        </div>
+                      )}
                     </td>
 
                     {/* Status */}

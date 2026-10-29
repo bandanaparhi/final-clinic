@@ -27,4 +27,5 @@ class Appointment(Base):
     status = Column(String, default="Scheduled", index=True)  # 'Scheduled', 'In Consultation', 'Completed', 'Cancelled'
     appointment_type = Column(String, default="General Consultation")
     notes = Column(String, nullable=True)
+    booked_at = Column(String, nullable=True)  # Timestamp when patient booked the appointment
     created_at = Column(DateTime, default=datetime.utcnow)

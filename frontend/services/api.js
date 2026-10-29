@@ -38,6 +38,30 @@ export function normalizeAppointment(apt) {
     appointmentType: apt.appointment_type ?? apt.appointmentType ?? 'General Consultation',
     appointment_type: apt.appointment_type ?? apt.appointmentType ?? 'General Consultation',
     notes: apt.notes || '',
+    bookedAt:
+      apt.booked_at ||
+      apt.bookedAt ||
+      (apt.created_at
+        ? new Date(apt.created_at).toLocaleString('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : null),
+    booked_at:
+      apt.booked_at ||
+      apt.bookedAt ||
+      (apt.created_at
+        ? new Date(apt.created_at).toLocaleString('en-IN', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : null),
     createdAt: apt.created_at ?? apt.createdAt,
   };
 }
@@ -79,6 +103,16 @@ export function toBackendPayload(apt) {
     status: apt.status || 'Scheduled',
     appointment_type: apt.appointmentType || apt.appointment_type || 'General Consultation',
     notes: apt.notes || '',
+    booked_at:
+      apt.bookedAt ||
+      apt.booked_at ||
+      new Date().toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
   };
 }
 

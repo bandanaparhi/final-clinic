@@ -159,6 +159,29 @@ export default function AppointmentDetailsDrawer({
                   </span>
                 </div>
               </div>
+
+              {/* Booking Created Timestamp tracking */}
+              {(appointment.bookedAt || appointment.booked_at || appointment.createdAt) && (
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                  <span className="text-slate-500 flex items-center gap-1.5 font-medium">
+                    <CalendarClock className="w-3.5 h-3.5 text-[#087E80]" />
+                    <span>Booked On:</span>
+                  </span>
+                  <span className="font-bold text-slate-800 font-mono bg-slate-50 border border-slate-200/80 px-2 py-0.5 rounded">
+                    {appointment.bookedAt ||
+                      appointment.booked_at ||
+                      (appointment.createdAt
+                        ? new Date(appointment.createdAt).toLocaleString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : '—')}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Doctor's Notes */}
