@@ -1,11 +1,25 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
-import { Package, AlertTriangle, Plus, Search, Loader2, CheckCircle2, ArrowRight } from 'lucide-react';
+import {
+  Package,
+  AlertTriangle,
+  Plus,
+  Search,
+  Loader2,
+  CheckCircle2,
+  ArrowRight,
+  Tag,
+  DollarSign,
+  TrendingUp,
+  Boxes,
+  Percent,
+} from 'lucide-react';
 import StockInDrawer from '@/components/pharmacy/StockInDrawer';
-import { getMedicines, receiveStockIn } from '@/services/api';
+import ManageMedicinePriceModal from '@/components/inventory/ManageMedicinePriceModal';
+import { getMedicines, receiveStockIn, updateMedicine } from '@/services/api';
 
 export default function InventoryPage() {
   const [medicines, setMedicines] = useState([]);
@@ -14,11 +28,13 @@ export default function InventoryPage() {
   const [filterType, setFilterType] = useState('ALL');
   const [isStockInOpen, setIsStockInOpen] = useState(false);
   const [selectedMedId, setSelectedMedId] = useState(null);
+  const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
+  const [priceTargetMedicine, setPriceTargetMedicine] = useState(null);
   const [toastMessage, setToastMessage] = useState(null);
 
   const showToast = (msg) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
   const loadInventory = useCallback(async () => {
@@ -50,27 +66,75 @@ export default function InventoryPage() {
     }
   };
 
-  const filteredItems = medicines.filter((item) => {
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      const matchName = item.name?.toLowerCase().includes(q);
-      const matchCat = item.category?.toLowerCase().includes(q);
-      const matchBatch = (item.batchNumber || item.batch_no)?.toLowerCase().includes(q);
-      if (!matchName && !matchCat && !matchBatch) return false;
+  const handleSaveMedicinePrice = async (priceData) => {
+    try {
+      await updateMedicine(priceData.id, {
+        costPrice: priceData.costPrice,
+        unitPrice: priceData.unitPrice,
+        gstPercent: priceData.gstPercent,
+        minimumStock: priceData.minimumStock,
+      });
+      showToast(`Prices updated for ${priceData.name}: Buy ₹${priceData.costPrice.toFixed(2)} • Sell ₹${priceData.unitPrice.toFixed(2)}`);
+      await loadInventory();
+    } catch (err) {
+      console.error('Error updating price:', err);
+      alert(`Could not update price: ${err.message}`);
     }
-    const stock = Number(item.stockQuantity ?? item.stock_qty ?? 0);
-    const min = Number(item.minimumStock ?? item.reorder_level ?? 20);
+  };
 
-    if (filterType === 'LOW_STOCK') return stock > 0 && stock <= min;
-    if (filterType === 'OUT_OF_STOCK') return stock === 0;
-    if (filterType === 'IN_STOCK') return stock > min;
-    return true;
-  });
+  // Financial Overview of Stock Valuation
+  const inventoryStats = useMemo(() => {
+    let totalSellingVal = 0;
+    let totalBuyingVal = 0;
+    let lowStockCount = 0;
+
+    medicines.forEach((m) => {
+      const stock = Number(m.stockQuantity ?? m.stock_qty ?? 0);
+      const min = Number(m.minimumStock ?? m.reorder_level ?? 20);
+      const sell = Number(m.unitPrice ?? m.unit_price ?? 0);
+      const buy = Number(m.costPrice ?? m.cost_price ?? 0);
+
+      totalSellingVal += stock * sell;
+      totalBuyingVal += stock * buy;
+      if (stock <= min) lowStockCount++;
+    });
+
+    const projectedProfit = Math.max(0, totalSellingVal - totalBuyingVal);
+    const overallMarkup = totalBuyingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalBuyingVal) * 100) : 0;
+
+    return {
+      totalSellingVal,
+      totalBuyingVal,
+      projectedProfit,
+      overallMarkup,
+      lowStockCount,
+      totalCount: medicines.length,
+    };
+  }, [medicines]);
+
+  const filteredItems = useMemo(() => {
+    return medicines.filter((item) => {
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const matchName = item.name?.toLowerCase().includes(q);
+        const matchCat = item.category?.toLowerCase().includes(q);
+        const matchBatch = (item.batchNumber || item.batch_no)?.toLowerCase().includes(q);
+        if (!matchName && !matchCat && !matchBatch) return false;
+      }
+      const stock = Number(item.stockQuantity ?? item.stock_qty ?? 0);
+      const min = Number(item.minimumStock ?? item.reorder_level ?? 20);
+
+      if (filterType === 'LOW_STOCK') return stock > 0 && stock <= min;
+      if (filterType === 'OUT_OF_STOCK') return stock === 0;
+      if (filterType === 'IN_STOCK') return stock > min;
+      return true;
+    });
+  }, [medicines, search, filterType]);
 
   return (
     <DashboardLayout
       title="Clinic Inventory & Supplies"
-      subtitle="Live database tracking of clinical consumables, pharmaceuticals, and storage levels."
+      subtitle="Live database tracking of clinical consumables, medicine purchase costs, selling prices, and storage levels."
     >
       <div className="w-full min-w-0 space-y-4">
         {toastMessage && (
@@ -83,8 +147,8 @@ export default function InventoryPage() {
         {/* Top Control Bar */}
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Medical Supplies & Drug Storage</h2>
-            <p className="text-[11px] text-slate-500">Live storage monitoring from PostgreSQL database</p>
+            <h2 className="text-sm font-bold text-slate-900">Medical Supplies &amp; Drug Storage</h2>
+            <p className="text-[11px] text-slate-500">Live storage &amp; pricing monitoring from PostgreSQL database</p>
           </div>
           <div className="flex items-center gap-2">
             <Link
@@ -104,6 +168,65 @@ export default function InventoryPage() {
               <Plus className="w-3.5 h-3.5" />
               <span>Restock Order (GRN)</span>
             </button>
+          </div>
+        </div>
+
+        {/* 4 Financial & Pricing KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+              <span>Total Inventory Value (Retail)</span>
+              <DollarSign className="w-4 h-4 text-[#087E80]" />
+            </div>
+            <div className="text-xl font-bold font-mono text-slate-900">
+              ₹{inventoryStats.totalSellingVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-1">
+              At current selling prices (MRP)
+            </div>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+              <span>Purchase Capital Invested (Buy)</span>
+              <Package className="w-4 h-4 text-slate-600" />
+            </div>
+            <div className="text-xl font-bold font-mono text-slate-800">
+              ₹{inventoryStats.totalBuyingVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-1">
+              Total capital invested in current stock
+            </div>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+              <span>Projected Gross Margin</span>
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            </div>
+            <div className="text-xl font-bold font-mono text-emerald-700">
+              ₹{inventoryStats.projectedProfit.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+            </div>
+            <div className="text-[11px] text-emerald-600 font-semibold mt-1">
+              +{inventoryStats.overallMarkup}% Avg. Commercial Markup
+            </div>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
+            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+              <span>Catalogue SKUs</span>
+              <Boxes className="w-4 h-4 text-amber-600" />
+            </div>
+            <div className="text-xl font-bold font-mono text-slate-900">
+              {inventoryStats.totalCount} <span className="text-xs font-normal text-slate-400">items</span>
+            </div>
+            <div className="text-[11px] text-slate-500 mt-1">
+              {inventoryStats.lowStockCount > 0 ? (
+                <span className="text-amber-600 font-semibold">{inventoryStats.lowStockCount} items need reorder</span>
+              ) : (
+                <span className="text-emerald-600 font-semibold">All items well stocked</span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -140,7 +263,7 @@ export default function InventoryPage() {
           </div>
         </div>
 
-        {/* Inventory Table */}
+        {/* Inventory & Pricing Table */}
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 shadow-card">
           {isLoading ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
@@ -153,28 +276,37 @@ export default function InventoryPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] text-left text-xs border-collapse">
+              <table className="w-full min-w-[850px] text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10px] uppercase font-bold text-slate-400">
                     <th className="pb-3">Item / Drug Name</th>
                     <th className="pb-3">Category</th>
-                    <th className="pb-3">Batch & Expiry</th>
-                    <th className="pb-3">Current Stock</th>
-                    <th className="pb-3">Min Safe Level</th>
+                    <th className="pb-3">Batch &amp; Expiry</th>
+                    <th className="pb-3 text-right">Buy Price (₹)</th>
+                    <th className="pb-3 text-right">Sell Price (₹)</th>
+                    <th className="pb-3 text-center">Margin</th>
+                    <th className="pb-3 text-center">Current Stock</th>
+                    <th className="pb-3 text-center">Min Level</th>
                     <th className="pb-3">Status</th>
-                    <th className="pb-3 text-right">Quick Restock</th>
+                    <th className="pb-3 text-right">Manage Pricing</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredItems.map((item) => {
                     const stock = Number(item.stockQuantity ?? item.stock_qty ?? 0);
                     const min = Number(item.minimumStock ?? item.reorder_level ?? 20);
+                    const buyPrice = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
+                    const sellPrice = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
+                    const profit = Math.max(0, sellPrice - buyPrice);
+                    const markupPct = buyPrice > 0 ? Math.round((profit / buyPrice) * 100) : 0;
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50 transition-colors">
                         <td className="py-3">
                           <div className="font-semibold text-slate-900">{item.name}</div>
-                          <div className="text-[10px] text-slate-400">{item.genericName || item.strength || item.dosageForm}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {item.genericName || item.strength || item.dosageForm}
+                          </div>
                         </td>
                         <td className="py-3">
                           <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
@@ -182,15 +314,54 @@ export default function InventoryPage() {
                           </span>
                         </td>
                         <td className="py-3">
-                          <div className="font-mono text-slate-800 text-[11px]">{item.batchNumber || item.batch_no || '—'}</div>
-                          <div className="text-[10px] text-slate-400">Exp: {item.expiryDate || item.expiry_date || '—'}</div>
+                          <div className="font-mono text-slate-800 text-[11px]">
+                            {item.batchNumber || item.batch_no || '—'}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            Exp: {item.expiryDate || item.expiry_date || '—'}
+                          </div>
                         </td>
-                        <td className="py-3">
-                          <span className={`font-mono font-bold text-xs ${stock === 0 ? 'text-rose-600' : stock <= min ? 'text-amber-600' : 'text-slate-800'}`}>
+
+                        {/* Buy Price */}
+                        <td className="py-3 text-right font-mono font-semibold text-slate-700">
+                          ₹{buyPrice.toFixed(2)}
+                        </td>
+
+                        {/* Sell Price */}
+                        <td className="py-3 text-right font-mono font-bold text-slate-900">
+                          ₹{sellPrice.toFixed(2)}
+                        </td>
+
+                        {/* Margin */}
+                        <td className="py-3 text-center">
+                          {buyPrice > 0 ? (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              +{markupPct}%
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* Current Stock */}
+                        <td className="py-3 text-center">
+                          <span
+                            className={`font-mono font-bold text-xs ${
+                              stock === 0
+                                ? 'text-rose-600'
+                                : stock <= min
+                                ? 'text-amber-600'
+                                : 'text-slate-800'
+                            }`}
+                          >
                             {stock} {item.unit || 'units'}
                           </span>
                         </td>
-                        <td className="py-3 text-slate-600 font-mono">{min}</td>
+
+                        {/* Min Safe Level */}
+                        <td className="py-3 text-center text-slate-600 font-mono">{min}</td>
+
+                        {/* Status */}
                         <td className="py-3">
                           {stock === 0 ? (
                             <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-600 border border-rose-200">
@@ -206,16 +377,32 @@ export default function InventoryPage() {
                             </span>
                           )}
                         </td>
+
+                        {/* Actions: Manage Price & Restock */}
                         <td className="py-3 text-right">
-                          <button
-                            onClick={() => {
-                              setSelectedMedId(item.id);
-                              setIsStockInOpen(true);
-                            }}
-                            className="text-[#087E80] hover:text-[#06696B] hover:underline font-semibold text-xs"
-                          >
-                            + Restock
-                          </button>
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => {
+                                setPriceTargetMedicine(item);
+                                setIsPriceModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors"
+                              title="Edit Buy &amp; Sell Prices"
+                            >
+                              <Tag className="w-3 h-3" />
+                              <span>Manage Price</span>
+                            </button>
+                            <button
+                              onClick={() => {
+                                setSelectedMedId(item.id);
+                                setIsStockInOpen(true);
+                              }}
+                              className="text-slate-600 hover:text-slate-900 hover:underline font-semibold text-xs px-1"
+                              title="Record stock arrival"
+                            >
+                              + Restock
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -225,6 +412,17 @@ export default function InventoryPage() {
             </div>
           )}
         </div>
+
+        {/* Manage Price Modal */}
+        <ManageMedicinePriceModal
+          isOpen={isPriceModalOpen}
+          onClose={() => {
+            setIsPriceModalOpen(false);
+            setPriceTargetMedicine(null);
+          }}
+          medicine={priceTargetMedicine}
+          onSavePrice={handleSaveMedicinePrice}
+        />
 
         {/* Stock In Drawer */}
         <StockInDrawer
