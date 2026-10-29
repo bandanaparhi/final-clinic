@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { X, Calendar, Clock, User, Phone, Stethoscope, Plus, Sun, Moon, CalendarClock, AlertCircle, UserPlus } from 'lucide-react';
 import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import DoctorSelector from '@/components/appointments/DoctorSelector';
 
 export default function NewAppointmentModal({
   isOpen,
@@ -248,46 +250,24 @@ export default function NewAppointmentModal({
               <label className="block text-slate-700 font-semibold mb-1">
                 Phone Number
               </label>
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="tel"
-                  value={patientPhone}
-                  onChange={(e) => setPatientPhone(e.target.value)}
-                  placeholder="+91 98450 12345"
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-                />
-              </div>
+              <CountryCodePhoneInput
+                value={patientPhone}
+                onChange={(num, obj) => setPatientPhone(obj.fullNumber)}
+                placeholder="98450 12345"
+              />
             </div>
 
-            {/* Doctor */}
-            <div>
-              <label className="block text-slate-700 font-semibold mb-1">
-                Doctor <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Stethoscope className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <select
-                  value={doctorId}
-                  onChange={(e) => setDoctorId(e.target.value)}
-                  disabled={!doctors || doctors.length === 0}
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] disabled:bg-slate-100 disabled:text-slate-400"
-                >
-                  {!doctors || doctors.length === 0 ? (
-                    <option value="">No doctors registered in database</option>
-                  ) : (
-                    doctors.map((doc) => (
-                      <option key={doc.id} value={doc.id}>
-                        {doc.name} — {doc.specialization}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-              {errors.doctor && (
-                <p className="text-[10px] text-rose-500 mt-1">{errors.doctor}</p>
-              )}
-            </div>
+            {/* Doctor Select with Today's Available Doctors */}
+            <DoctorSelector
+              doctors={doctors}
+              selectedDoctorId={doctorId}
+              onSelectDoctor={(newDocId) => setDoctorId(newDocId)}
+              date={date}
+              error={errors.doctor}
+              disabled={!doctors || doctors.length === 0}
+              label="Consulting Doctor"
+              required
+            />
 
             {/* Date Picker */}
             <div>

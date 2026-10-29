@@ -28,6 +28,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { getDoctors, createAppointment } from '@/services/api';
 import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import DoctorSelector from '@/components/appointments/DoctorSelector';
 
 function NewAppointmentForm() {
   const router = useRouter();
@@ -438,24 +439,18 @@ function NewAppointmentForm() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Doctor Select (Required) */}
+              {/* Doctor Select: Modern Today's Available Doctors Selector */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Consulting Doctor <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={doctorId}
-                  onChange={(e) => setDoctorId(e.target.value)}
+                <DoctorSelector
+                  doctors={doctors}
+                  selectedDoctorId={doctorId}
+                  onSelectDoctor={(newDocId) => setDoctorId(newDocId)}
+                  date={date}
+                  error={errors.doctor}
                   disabled={isLoadingDoctors || doctors.length === 0}
-                  className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all cursor-pointer"
-                >
-                  {doctors.map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      {doc.name} — {doc.specialization || 'General OPD'}
-                    </option>
-                  ))}
-                </select>
-                {errors.doctor && <p className="text-[11px] text-rose-600 mt-1">{errors.doctor}</p>}
+                  label="Consulting Doctor"
+                  required
+                />
               </div>
 
               {/* Appointment Date */}
