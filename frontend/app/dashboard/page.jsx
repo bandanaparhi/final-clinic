@@ -8,6 +8,7 @@ import JobDistributionChart from '@/components/JobDistributionChart';
 import ScheduleTable from '@/components/ScheduleTable';
 import LowStockAlerts from '@/components/LowStockAlerts';
 import UpcomingActivities from '@/components/UpcomingActivities';
+import NearExpiryAlerts from '@/components/NearExpiryAlerts';
 
 export default function DashboardPage() {
   return (
@@ -27,13 +28,14 @@ export default function DashboardPage() {
         </div>
 
         {/* Row 3: Bottom Dashboard Section (Two Columns) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-8 space-y-4">
             <ScheduleTable />
-          </div>
-          <div className="lg:col-span-4 flex flex-col">
-            <LowStockAlerts />
             <UpcomingActivities />
+          </div>
+          <div className="lg:col-span-4 space-y-4">
+            <LowStockAlerts />
+            <NearExpiryAlerts />
           </div>
         </div>
       </div>

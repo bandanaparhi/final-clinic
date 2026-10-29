@@ -8,7 +8,7 @@ export default function UpcomingActivities() {
   const { upcomingActivities } = useApp();
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card mt-4">
+    <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card">
       {/* Header */}
       <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-2">
         <h2 className="text-xs font-semibold text-slate-800">

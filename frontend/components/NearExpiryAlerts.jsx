@@ -1,0 +1,359 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
+import {
+  CalendarClock,
+  AlertTriangle,
+  Clock,
+  Calendar,
+  Plus,
+  Pencil,
+  X,
+  Check,
+  Loader2,
+  CheckCircle2,
+  ArrowRight,
+  ShieldAlert,
+} from 'lucide-react';
+import { getMedicines, updateMedicine } from '@/services/api';
+
+export default function NearExpiryAlerts() {
+  const [medicines, setMedicines] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedMed, setSelectedMed] = useState(null);
+  const [formBatchNo, setFormBatchNo] = useState('');
+  const [formExpiryDate, setFormExpiryDate] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [toastMessage, setToastMessage] = useState(null);
+
+  const showToast = (msg) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const loadData = useCallback(async () => {
+    try {
+      const data = await getMedicines();
+      setMedicines(Array.isArray(data) ? data : []);
+    } catch (err) {
+      console.error('Failed to load medicines for expiry tracking:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Compute days until expiry and categorize
+  const processedMedicines = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    return medicines
+      .map((med) => {
+        const expStr = med.expiryDate || med.expiry_date || '';
+        let daysLeft = 9999;
+        let isExpired = false;
+
+        if (expStr) {
+          const expDate = new Date(expStr);
+          if (!isNaN(expDate.getTime())) {
+            const diffTime = expDate.getTime() - today.getTime();
+            daysLeft = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+            if (daysLeft < 0) isExpired = true;
+          }
+        }
+
+        return {
+          ...med,
+          daysLeft,
+          isExpired,
+          rawExpiry: expStr,
+        };
+      })
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+  }, [medicines]);
+
+  // Focus on medicines with nearest expiry
+  const nearExpiryList = useMemo(() => {
+    // Show top 5 nearest expiring medicines
+    return processedMedicines.slice(0, 5);
+  }, [processedMedicines]);
+
+  const handleOpenEdit = (med) => {
+    setSelectedMed(med);
+    setFormBatchNo(med.batchNumber || med.batch_no || 'BAT-001');
+    setFormExpiryDate(med.expiryDate || med.expiry_date || new Date().toISOString().slice(0, 10));
+    setIsModalOpen(true);
+  };
+
+  const handleOpenNewExpiry = () => {
+    if (medicines.length > 0) {
+      setSelectedMed(medicines[0]);
+      setFormBatchNo('BAT-' + new Date().getFullYear() + '-' + Math.floor(100 + Math.random() * 900));
+      // Default to 60 days ahead as near-expiry test
+      const d = new Date();
+      d.setDate(d.getDate() + 45);
+      setFormExpiryDate(d.toISOString().slice(0, 10));
+    }
+    setIsModalOpen(true);
+  };
+
+  const handleSaveExpiry = async (e) => {
+    e.preventDefault();
+    if (!selectedMed || !formExpiryDate) return;
+
+    setIsSaving(true);
+    try {
+      await updateMedicine(selectedMed.id, {
+        expiryDate: formExpiryDate,
+        expiry_date: formExpiryDate,
+        batchNumber: formBatchNo,
+        batch_no: formBatchNo,
+      });
+
+      showToast(`Updated expiry for ${selectedMed.name} to ${formExpiryDate}`);
+      setIsModalOpen(false);
+      await loadData();
+    } catch (err) {
+      console.error('Failed to update expiry date:', err);
+      alert(`Could not save expiry date: ${err.message}`);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card space-y-3 relative">
+      {/* Toast */}
+      {toastMessage && (
+        <div className="absolute top-2 right-2 z-20 bg-slate-900 text-white text-[11px] px-3 py-1.5 rounded-lg shadow-lg flex items-center gap-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+        <div className="flex items-center gap-2">
+          <div className="w-6 h-6 rounded-md bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
+            <CalendarClock className="w-3.5 h-3.5" />
+          </div>
+          <div>
+            <h2 className="text-xs font-semibold text-slate-800">
+              Near Expiry Dates
+            </h2>
+            <p className="text-[10px] text-slate-400">
+              Batch shelf-life &amp; rotation alerts
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleOpenNewExpiry}
+          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#087E80] hover:text-[#066567] bg-teal-50 border border-teal-200/80 hover:bg-teal-100/70 px-2 py-0.5 rounded-md transition-colors"
+          title="Create or manage new expiry date for a drug"
+        >
+          <Plus className="w-3 h-3" />
+          <span>Update Batch</span>
+        </button>
+      </div>
+
+      {/* Expiry Items List */}
+      {isLoading ? (
+        <div className="py-6 flex items-center justify-center gap-2 text-slate-400 text-xs">
+          <Loader2 className="w-4 h-4 animate-spin text-[#087E80]" />
+          <span>Tracking expiration dates...</span>
+        </div>
+      ) : nearExpiryList.length === 0 ? (
+        <div className="py-6 text-center text-xs text-slate-400">
+          No medicines recorded in database.
+        </div>
+      ) : (
+        <div className="space-y-2.5 pt-0.5 divide-y divide-slate-100">
+          {nearExpiryList.map((item) => {
+            const isNearExpiry = item.daysLeft <= 90 && item.daysLeft >= 0;
+            const isExpired = item.isExpired;
+
+            return (
+              <div
+                key={item.id}
+                className="pt-2 first:pt-0 flex items-start justify-between gap-2 text-xs group"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-slate-800 truncate group-hover:text-[#087E80] transition-colors">
+                      {item.name}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      ({item.batchNumber || item.batch_no || 'BAT-001'})
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                    <span className="flex items-center gap-1 font-mono">
+                      <Calendar className="w-3 h-3 text-slate-400" />
+                      <span>{item.rawExpiry || 'No date'}</span>
+                    </span>
+                    <span>•</span>
+                    <span className="text-slate-600 font-medium">
+                      {item.stockQuantity ?? item.stock_qty ?? 0} in stock
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                  {isExpired ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
+                      Expired
+                    </span>
+                  ) : isNearExpiry ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                      {item.daysLeft}d left
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      Safe
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(item)}
+                    className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                    title="Change expiry date or batch"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Footer Navigation */}
+      <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+        <Link
+          href="/inventory"
+          className="text-[#087E80] hover:underline font-semibold flex items-center gap-1"
+        >
+          <span>Manage in Inventory</span>
+          <ArrowRight className="w-3 h-3" />
+        </Link>
+        <span className="text-[10px] text-slate-400">
+          Auto-synced with DB
+        </span>
+      </div>
+
+      {/* Modal to Set / Update Expiry Date */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="px-4 py-3.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CalendarClock className="w-4 h-4 text-amber-600" />
+                <h3 className="text-xs font-bold text-slate-900">
+                  Update Batch &amp; Expiry Date
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveExpiry} className="p-4 space-y-3.5 text-xs">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Select Medicine
+                </label>
+                <select
+                  value={selectedMed?.id || ''}
+                  onChange={(e) => {
+                    const found = medicines.find((m) => m.id === e.target.value);
+                    if (found) {
+                      setSelectedMed(found);
+                      setFormBatchNo(found.batchNumber || found.batch_no || 'BAT-001');
+                      setFormExpiryDate(found.expiryDate || found.expiry_date || '');
+                    }
+                  }}
+                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-medium focus:outline-none focus:border-[#087E80]"
+                >
+                  {medicines.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.strength || m.category})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Batch Number
+                </label>
+                <input
+                  type="text"
+                  value={formBatchNo}
+                  onChange={(e) => setFormBatchNo(e.target.value)}
+                  placeholder="e.g. BAT-2026-09"
+                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-200 font-mono text-slate-800 focus:outline-none focus:border-[#087E80]"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  Expiry Date
+                </label>
+                <input
+                  type="date"
+                  value={formExpiryDate}
+                  onChange={(e) => setFormExpiryDate(e.target.value)}
+                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-200 font-mono text-slate-800 focus:outline-none focus:border-[#087E80]"
+                  required
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  disabled={isSaving}
+                  className="px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-3 py-1.5 rounded-lg bg-[#087E80] text-white hover:bg-[#066567] font-semibold shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {isSaving ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Save Expiry</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
