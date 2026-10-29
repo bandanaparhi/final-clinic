@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Edit2, Save, User, Phone, MapPin, Mail, AlertTriangle, Stethoscope, Calendar, Scale } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
@@ -48,7 +48,6 @@ export default function EditClientDrawer() {
   const [dobDisplay, setDobDisplay] = useState('');
   const [dobError, setDobError] = useState('');
   const [errors, setErrors] = useState({});
-  const hiddenDateInputRef = useRef(null);
 
   useEffect(() => {
     if (selectedClientForEdit) {
@@ -132,29 +131,6 @@ export default function EditClientDrawer() {
         age: '',
       }));
     }
-  };
-
-  const handleNativePickerChange = (e) => {
-    const ymd = e.target.value;
-    if (!ymd) return;
-    const [y, m, d] = ymd.split('-');
-    const formatted = `${d}/${m}/${y}`;
-    setDobDisplay(formatted);
-    setDobError('');
-
-    const birthDate = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
-    const today = new Date();
-    let calculatedAge = today.getFullYear() - birthDate.getFullYear();
-    const mo = today.getMonth() - birthDate.getMonth();
-    if (mo < 0 || (mo === 0 && today.getDate() < birthDate.getDate())) {
-      calculatedAge--;
-    }
-
-    setFormData((prev) => ({
-      ...prev,
-      dob: formatted,
-      age: calculatedAge >= 0 ? String(calculatedAge) : prev.age,
-    }));
   };
 
   useEffect(() => {
@@ -286,46 +262,19 @@ export default function EditClientDrawer() {
                     DD/MM/YYYY
                   </span>
                 </div>
-                <div className="relative">
-                  <Calendar className="w-3.5 h-3.5 text-teal-600 absolute left-2.5 top-2.5 pointer-events-none" />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={10}
-                    value={dobDisplay}
-                    onChange={handleDobTextChange}
-                    placeholder="30/12/2022"
-                    className={`w-full pl-8 pr-7 py-1.5 rounded-lg border text-xs font-mono text-slate-800 placeholder-slate-300 focus:outline-none focus:ring-1 transition-all ${
-                      dobError
-                        ? 'border-amber-400 focus:ring-amber-400 focus:border-amber-400 bg-amber-50/20'
-                        : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80] bg-white'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (hiddenDateInputRef.current) {
-                        if (typeof hiddenDateInputRef.current.showPicker === 'function') {
-                          hiddenDateInputRef.current.showPicker();
-                        } else {
-                          hiddenDateInputRef.current.focus();
-                        }
-                      }
-                    }}
-                    className="absolute right-2 top-2 p-0.5 text-slate-400 hover:text-teal-600 rounded transition-colors"
-                    title="Open calendar picker"
-                  >
-                    <Calendar className="w-3.5 h-3.5" />
-                  </button>
-                  <input
-                    ref={hiddenDateInputRef}
-                    type="date"
-                    tabIndex={-1}
-                    aria-hidden="true"
-                    className="sr-only"
-                    onChange={handleNativePickerChange}
-                  />
-                </div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={10}
+                  value={dobDisplay}
+                  onChange={handleDobTextChange}
+                  placeholder="30/12/2022"
+                  className={`w-full px-3 py-1.5 rounded-lg border text-xs font-mono text-slate-800 placeholder-slate-300 focus:outline-none focus:ring-1 transition-all ${
+                    dobError
+                      ? 'border-amber-400 focus:ring-amber-400 focus:border-amber-400 bg-amber-50/20'
+                      : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80] bg-white'
+                  }`}
+                />
                 {dobError && <p className="text-[10px] text-amber-600 mt-1 font-medium">{dobError}</p>}
               </div>
 
