@@ -33,7 +33,7 @@ import {
   Lock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { getPatients, getDoctors, getInvoices, createInvoice } from '@/services/api';
+import { getPatients, getDoctors, getInvoices, createInvoice, createPatient } from '@/services/api';
 import SelectMedicineModal from '@/components/billing/SelectMedicineModal';
 import SelectServiceModal from '@/components/billing/SelectServiceModal';
 import MedicineDiscountModal from '@/components/billing/MedicineDiscountModal';
@@ -107,6 +107,7 @@ function NewInvoiceForm() {
   const [patientPhone, setPatientPhone] = useState('');
   const [patientSearch, setPatientSearch] = useState('');
   const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
+  const [isNewPatient, setIsNewPatient] = useState(false);
   const patientDropdownRef = useRef(null);
 
   const [doctorId, setDoctorId] = useState('');
@@ -293,6 +294,7 @@ function NewInvoiceForm() {
     setPatientName(patient.name);
     setPatientPhone(patient.mobile || patient.phone || '');
     setPatientSearch(patient.name);
+    setIsNewPatient(false);
     setIsPatientDropdownOpen(false);
 
     // Automatically fetch Attending / Prescribing Doctor and Specialization (Dermatology)
@@ -503,6 +505,21 @@ function NewInvoiceForm() {
     };
 
     try {
+      if ((isNewPatient || !patientId) && patientName.trim()) {
+        try {
+          const newPat = await createPatient({
+            name: patientName.trim(),
+            mobile: patientPhone.trim(),
+            doctor: doctorName.trim() || undefined,
+          });
+          if (newPat && newPat.id) {
+            payload.patientId = newPat.id;
+          }
+        } catch (patErr) {
+          console.warn('Could not register new patient record in PostgreSQL:', patErr);
+        }
+      }
+
       const created = await createInvoice(payload);
       setSuccessMessage(
         `Invoice ${created.invoiceNumber || created.id} successfully generated and recorded in PostgreSQL!`
@@ -652,134 +669,265 @@ function NewInvoiceForm() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Patient Selection with Real-time Search */}
+              {/* Patient Selection: Shows All Patients + New Patient Option */}
               <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70 relative">
-                <div className="flex items-center justify-between">
+                {/* Header with Mode Toggle */}
+                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
                   <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-[#087E80]" />
-                    <span>Search / Select Patient</span>
+                    <span>Patient Details</span>
                     <span className="text-rose-500">*</span>
                   </label>
-                  {patientId && (
-                    <span className="text-[11px] font-mono text-teal-700 bg-teal-100/70 border border-teal-200 px-2 py-0.5 rounded font-semibold">
-                      {patientId}
-                    </span>
-                  )}
+
+                  <div className="flex items-center gap-1 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setIsNewPatient(false)}
+                      className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                        !isNewPatient
+                          ? 'bg-teal-50 text-[#087E80] border border-teal-200 font-semibold'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      Existing Patient
+                    </button>
+                    <span className="text-slate-300">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNewPatient(true);
+                        setPatientId('');
+                        setPatientName('');
+                        setPatientPhone('');
+                        setPatientSearch('');
+                      }}
+                      className={`px-2 py-0.5 rounded-md font-medium transition-colors ${
+                        isNewPatient
+                          ? 'bg-teal-50 text-[#087E80] border border-teal-200 font-semibold'
+                          : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      + New Patient
+                    </button>
+                  </div>
                 </div>
 
-                {/* Search Input with Autocomplete Dropdown */}
-                <div ref={patientDropdownRef} className="relative">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={patientSearch}
-                      onChange={(e) => {
-                        setPatientSearch(e.target.value);
-                        setPatientName(e.target.value);
-                        setIsPatientDropdownOpen(true);
-                      }}
-                      onFocus={() => setIsPatientDropdownOpen(true)}
-                      placeholder="Search patient by name, mobile or UHID..."
-                      className="w-full text-xs pl-8 pr-8 py-2.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                      required
-                    />
-                    {patientSearch && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPatientSearch('');
-                          setPatientName('');
-                          setPatientPhone('');
-                          setPatientId('');
-                          setIsPatientDropdownOpen(false);
+                {!isNewPatient ? (
+                  /* Existing Patient Selector */
+                  <div className="space-y-2.5">
+                    {/* All Patients Dropdown */}
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        Select from Hospital Registry ({patients.length} patients)
+                      </label>
+                      <select
+                        value={patientId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === 'NEW') {
+                            setIsNewPatient(true);
+                            setPatientId('');
+                            setPatientName('');
+                            setPatientPhone('');
+                            setPatientSearch('');
+                          } else {
+                            const found = patients.find((p) => p.id === val);
+                            if (found) {
+                              handleSelectPatient(found);
+                            } else {
+                              setPatientId('');
+                              setPatientName('');
+                              setPatientPhone('');
+                            }
+                          }
                         }}
-                        className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5"
-                        title="Clear patient search"
+                        className="w-full text-xs px-3 py-2.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] font-medium text-slate-800"
                       >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+                        <option value="">-- Choose Existing Patient ({patients.length} available) --</option>
+                        <option value="NEW" className="font-bold text-[#087E80] bg-teal-50">
+                          + Not Available? (Add New Patient)
+                        </option>
+                        {patients.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} {p.mobile ? `(${p.mobile})` : ''} - {p.id}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
 
-                  {/* Real-time Search Results Dropdown */}
-                  {isPatientDropdownOpen && (
-                    <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-50 max-h-56 overflow-y-auto divide-y divide-slate-100">
-                      {isLoadingData ? (
-                        <div className="p-3 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
-                          <span>Loading patients from database...</span>
-                        </div>
-                      ) : filteredPatients.length > 0 ? (
-                        filteredPatients.map((p) => (
-                          <div
-                            key={p.id}
-                            onClick={() => handleSelectPatient(p)}
-                            className="p-2.5 hover:bg-teal-50/70 cursor-pointer transition-colors flex items-center justify-between"
+                    {/* Quick Search Autocomplete */}
+                    <div ref={patientDropdownRef} className="relative">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={patientSearch}
+                          onChange={(e) => {
+                            setPatientSearch(e.target.value);
+                            setIsPatientDropdownOpen(true);
+                          }}
+                          onFocus={() => setIsPatientDropdownOpen(true)}
+                          placeholder="Or type to search patient by name, mobile, or UHID..."
+                          className="w-full text-xs pl-8 pr-8 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-700 placeholder:text-slate-400"
+                        />
+                        {patientSearch && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPatientSearch('');
+                              setIsPatientDropdownOpen(false);
+                            }}
+                            className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 p-0.5"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-7 h-7 rounded-full bg-teal-100 text-[#087E80] font-bold text-xs flex items-center justify-center shrink-0">
-                                {p.name.charAt(0)}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-900 truncate">
-                                  {p.name}
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Dropdown Suggestions */}
+                      {isPatientDropdownOpen && patientSearch.trim() && (
+                        <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl z-50 max-h-52 overflow-y-auto divide-y divide-slate-100">
+                          {filteredPatients.length > 0 ? (
+                            filteredPatients.map((p) => (
+                              <div
+                                key={p.id}
+                                onClick={() => handleSelectPatient(p)}
+                                className="p-2.5 hover:bg-teal-50/70 cursor-pointer transition-colors flex items-center justify-between"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <div className="w-6 h-6 rounded-full bg-teal-100 text-[#087E80] font-bold text-[11px] flex items-center justify-center shrink-0">
+                                    {p.name.charAt(0)}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 truncate">
+                                      {p.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400 font-mono">
+                                      {p.id} {p.mobile && `• ${p.mobile}`}
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="text-[11px] text-slate-400 flex items-center gap-2">
-                                  <span className="font-mono text-teal-700 font-medium">{p.id}</span>
-                                  {p.mobile && <span>• {p.mobile}</span>}
-                                </div>
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0 pl-2">
-                              {p.doctor && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#087E80] bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
-                                  <Stethoscope className="w-3 h-3" />
-                                  {p.doctor} ({p.type || 'Dermatology'})
+                                <span className="text-[10px] text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold shrink-0">
+                                  Select
                                 </span>
-                              )}
+                              </div>
+                            ))
+                          ) : (
+                            <div className="p-3 text-center text-xs space-y-2">
+                              <p className="text-slate-500">Patient "{patientSearch}" not found in database.</p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIsNewPatient(true);
+                                  setPatientName(patientSearch.trim());
+                                  setPatientPhone('');
+                                  setPatientId('');
+                                  setIsPatientDropdownOpen(false);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087E80] text-white text-xs font-semibold hover:bg-[#066567] shadow-2xs transition-colors"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Add "{patientSearch}" as New Patient</span>
+                              </button>
                             </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="p-3 text-center text-xs text-slate-500">
-                          No matching patient in database. Enter name manually below.
+                          )}
                         </div>
                       )}
                     </div>
-                  )}
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Patient Full Name <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={patientName}
-                      onChange={(e) => {
-                        setPatientName(e.target.value);
-                        setPatientSearch(e.target.value);
-                      }}
-                      placeholder="e.g. Ramesh Chandra"
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
-                      required
-                    />
+                    {/* Selected Patient Confirmed Box */}
+                    {patientId ? (
+                      <div className="p-2.5 bg-teal-50/70 border border-teal-200/80 rounded-lg flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-[#087E80] shrink-0" />
+                          <div>
+                            <div className="font-bold text-slate-900">{patientName}</div>
+                            <div className="text-[11px] text-slate-500 font-mono">
+                              UHID: <span className="font-semibold text-teal-800">{patientId}</span>
+                              {patientPhone && ` • Phone: ${patientPhone}`}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPatientId('');
+                            setPatientName('');
+                            setPatientPhone('');
+                            setPatientSearch('');
+                          }}
+                          className="text-[11px] text-slate-500 hover:text-slate-800 underline"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-400 flex items-center gap-1 pt-0.5">
+                        <span>Patient not available in database?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsNewPatient(true);
+                            setPatientId('');
+                            setPatientName('');
+                            setPatientPhone('');
+                            setPatientSearch('');
+                          }}
+                          className="font-semibold text-[#087E80] hover:underline"
+                        >
+                          Click here to enter New Patient
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Mobile Number (Optional)
-                    </label>
-                    <input
-                      type="tel"
-                      value={patientPhone}
-                      onChange={(e) => setPatientPhone(e.target.value)}
-                      placeholder="+91 98765 43210"
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
-                    />
+                ) : (
+                  /* New Patient Entry Form (Name & Mobile No) */
+                  <div className="space-y-3 p-3 bg-teal-50/50 border border-teal-200/80 rounded-xl">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-[#087E80] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>New Patient Entry (Save to Database)</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsNewPatient(false)}
+                        className="text-[11px] text-slate-500 hover:text-slate-800 underline font-medium"
+                      >
+                        Choose from existing patients
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Patient Full Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={patientName}
+                          onChange={(e) => setPatientName(e.target.value)}
+                          placeholder="e.g. Ramesh Chandra"
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                          required
+                          autoFocus
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Mobile Number <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="tel"
+                          value={patientPhone}
+                          onChange={(e) => setPatientPhone(e.target.value)}
+                          placeholder="e.g. 9876543210"
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                          required
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Doctor Selection (Automatically fetched from Patient) */}
