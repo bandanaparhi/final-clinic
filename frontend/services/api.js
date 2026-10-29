@@ -85,17 +85,23 @@ export function toBackendPayload(apt) {
 async function requestApi(endpoint, options = {}) {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   
-  // In browser, try relative proxy first (/api/v1/...) then direct backend (http://localhost:8000/api/v1/...)
+  const baseBackend = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
   const urlsToTry = [
-    `/api/v1${cleanEndpoint}`,
-    `http://localhost:8000/api/v1${cleanEndpoint}`,
+    `${baseBackend}${cleanEndpoint}`,
     `http://127.0.0.1:8000/api/v1${cleanEndpoint}`,
+    `/api/v1${cleanEndpoint}`,
   ];
 
   let lastError = null;
   for (const url of urlsToTry) {
     try {
-      const res = await fetch(url, options);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      const res = await fetch(url, {
+        ...options,
+        signal: options.signal || controller.signal,
+      });
+      clearTimeout(timeoutId);
       if (res.ok || res.status < 500) {
         return res;
       }

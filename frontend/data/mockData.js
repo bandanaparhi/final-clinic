@@ -6,19 +6,19 @@ export const initialUpcomingActivities = [];
 
 export const revenueChartData = {
   Month: [
-    { label: "Wk 1", revenue: 2900, jobs: 2 },
-    { label: "Wk 2", revenue: 4100, jobs: 3 },
-    { label: "Wk 3", revenue: 4100, jobs: 4 },
-    { label: "Wk 4", revenue: 4100, jobs: 4 },
+    { label: "Wk 1", revenue: 0, jobs: 0 },
+    { label: "Wk 2", revenue: 0, jobs: 0 },
+    { label: "Wk 3", revenue: 0, jobs: 0 },
+    { label: "Wk 4", revenue: 0, jobs: 0 },
   ],
   Week: [
-    { label: "Mon", revenue: 2900, jobs: 2 },
-    { label: "Tue", revenue: 1200, jobs: 1 },
-    { label: "Wed", revenue: 0, jobs: 1 },
-    { label: "Thu", revenue: 4100, jobs: 4 },
-    { label: "Fri", revenue: 4100, jobs: 4 },
-    { label: "Sat", revenue: 4100, jobs: 4 },
-    { label: "Sun", revenue: 4100, jobs: 4 },
+    { label: "Mon", revenue: 0, jobs: 0 },
+    { label: "Tue", revenue: 0, jobs: 0 },
+    { label: "Wed", revenue: 0, jobs: 0 },
+    { label: "Thu", revenue: 0, jobs: 0 },
+    { label: "Fri", revenue: 0, jobs: 0 },
+    { label: "Sat", revenue: 0, jobs: 0 },
+    { label: "Sun", revenue: 0, jobs: 0 },
   ],
   Day: [
     { label: "08 AM", revenue: 0, jobs: 0 },
@@ -32,9 +32,8 @@ export const revenueChartData = {
 };
 
 export const jobDistributionData = [
-  { name: "Completed", value: 1, percentage: "25%", color: "#087E80" },
-  { name: "In Progress", value: 1, percentage: "25%", color: "#F59E0B" },
-  { name: "Scheduled", value: 2, percentage: "50%", color: "#3B82F6" },
+  { name: "Completed", value: 0, percentage: "0%", color: "#087E80" },
+  { name: "Scheduled", value: 0, percentage: "0%", color: "#3B82F6" },
 ];
 
 export const servicesList = [

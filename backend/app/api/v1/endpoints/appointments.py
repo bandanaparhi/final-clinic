@@ -14,6 +14,7 @@ from app.schemas.appointment import (
 router = APIRouter()
 
 
+@router.get("", response_model=List[AppointmentResponse])
 @router.get("/", response_model=List[AppointmentResponse])
 def get_appointments(
     date: Optional[str] = Query(None, description="Filter by appointment date (YYYY-MM-DD)"),

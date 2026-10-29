@@ -11,6 +11,7 @@ from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
 router = APIRouter()
 
 
+@router.get("", response_model=List[PatientResponse])
 @router.get("/", response_model=List[PatientResponse])
 def get_patients(
     search: Optional[str] = Query(None, description="Search by name, mobile, UHID, doctor, or department"),

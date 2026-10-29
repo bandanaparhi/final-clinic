@@ -43,7 +43,7 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
     total_appointments = len(all_appointments)
     
     today_appointments_list = [a for a in all_appointments if a.date == today_str]
-    today_appointments_count = len(today_appointments_list) if today_appointments_list else total_appointments
+    today_appointments_count = len(today_appointments_list)
 
     completed_appointments = len([a for a in all_appointments if a.status == "Completed"])
     in_progress_appointments = len([a for a in all_appointments if a.status in ("In Progress", "In Consultation")])

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useMemo, useEffect } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   initialUpcomingActivities,
   revenueChartData as fallbackRevenueChartData,
@@ -146,7 +146,11 @@ export function AppProvider({ children }) {
       });
   };
 
-  const refreshDashboardData = async () => {
+  const isRefreshingDashboardRef = useRef(false);
+
+  const refreshDashboardData = useCallback(async () => {
+    if (isRefreshingDashboardRef.current) return;
+    isRefreshingDashboardRef.current = true;
     try {
       const [metrics, apts, pts, meds, docs] = await Promise.all([
         getDashboardMetrics(),
@@ -219,8 +223,10 @@ export function AppProvider({ children }) {
       }
     } catch (err) {
       console.error('Error refreshing dashboard data in AppContext:', err);
+    } finally {
+      isRefreshingDashboardRef.current = false;
     }
-  };
+  }, []);
 
   // Load appointments, patients, metrics and stock alerts strictly from DB on mount
   useEffect(() => {
