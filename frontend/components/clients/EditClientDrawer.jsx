@@ -24,6 +24,23 @@ const formatDobInput = (val) => {
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 };
 
+// Calculate age in full years from DD/MM/YYYY or YYYY-MM-DD
+const calculateAgeFromDob = (dobStr) => {
+  if (!dobStr) return '';
+  const display = toDisplayDob(dobStr);
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(display)) return '';
+  const [d, m, y] = display.split('/').map(Number);
+  const birthDate = new Date(y, m - 1, d);
+  const today = new Date();
+  if (birthDate > today || isNaN(birthDate.getTime())) return '';
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    age--;
+  }
+  return age >= 0 ? String(age) : '';
+};
+
 export default function EditClientDrawer() {
   const { selectedClientForEdit, setSelectedClientForEdit, updateClient, doctors } = useApp();
 
@@ -36,6 +53,7 @@ export default function EditClientDrawer() {
   useEffect(() => {
     if (selectedClientForEdit) {
       const displayDob = toDisplayDob(selectedClientForEdit.dob || '');
+      const calculatedAge = calculateAgeFromDob(displayDob) || (selectedClientForEdit.age ? String(selectedClientForEdit.age) : '');
       setDobDisplay(displayDob);
       setDobError('');
       setFormData({
@@ -44,7 +62,7 @@ export default function EditClientDrawer() {
         name: selectedClientForEdit.name || '',
         email: selectedClientForEdit.email || '',
         dob: displayDob,
-        age: selectedClientForEdit.age ? String(selectedClientForEdit.age) : '',
+        age: calculatedAge,
         weight: selectedClientForEdit.weight || selectedClientForEdit.vitals?.weight || '',
         address: selectedClientForEdit.address || '',
         city: selectedClientForEdit.city || '',
@@ -74,12 +92,12 @@ export default function EditClientDrawer() {
 
       if (month < 1 || month > 12) {
         setDobError('Invalid month (01-12)');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
         return;
       }
       if (day < 1 || day > 31) {
         setDobError('Invalid day (01-31)');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
         return;
       }
 
@@ -88,7 +106,7 @@ export default function EditClientDrawer() {
 
       if (birthDate > today) {
         setDobError('DOB cannot be in the future');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
         return;
       }
 
@@ -101,16 +119,17 @@ export default function EditClientDrawer() {
         setFormData((prev) => ({
           ...prev,
           dob: formatted,
-          age: calculatedAge >= 0 ? String(calculatedAge) : prev.age,
+          age: calculatedAge >= 0 ? String(calculatedAge) : '',
         }));
       } else {
         setDobError('Invalid calendar date');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
       }
     } else {
       setFormData((prev) => ({
         ...prev,
         dob: formatted,
+        age: '',
       }));
     }
   };
@@ -311,15 +330,21 @@ export default function EditClientDrawer() {
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Age (Years)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-slate-700 font-semibold text-xs">
+                    Age (Years)
+                  </label>
+                  <span className="text-[10px] text-teal-700 font-medium bg-teal-50 px-1.5 py-0.2 rounded border border-teal-100">
+                    Auto
+                  </span>
+                </div>
                 <input
-                  type="number"
-                  value={formData.age || ''}
-                  onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                  placeholder="e.g. 32"
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  type="text"
+                  readOnly
+                  disabled
+                  value={formData.age ? `${formData.age} yrs` : ''}
+                  placeholder="Auto from DOB"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 text-slate-700 cursor-not-allowed select-none focus:outline-none placeholder-slate-400"
                 />
               </div>
 

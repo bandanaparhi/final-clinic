@@ -39,6 +39,23 @@ const formatDobInput = (val) => {
   return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
 };
 
+// Calculate age in full years from DD/MM/YYYY or YYYY-MM-DD
+const calculateAgeFromDob = (dobStr) => {
+  if (!dobStr) return '';
+  const display = toDisplayDob(dobStr);
+  if (!/^\d{2}\/\d{2}\/\d{4}$/.test(display)) return '';
+  const [d, m, y] = display.split('/').map(Number);
+  const birthDate = new Date(y, m - 1, d);
+  const today = new Date();
+  if (birthDate > today || isNaN(birthDate.getTime())) return '';
+  let age = today.getFullYear() - birthDate.getFullYear();
+  const monthDiff = today.getMonth() - birthDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+    age--;
+  }
+  return age >= 0 ? String(age) : '';
+};
+
 export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
   const { addClient } = useApp();
   const [doctorsList, setDoctorsList] = useState(mockDoctors);
@@ -101,12 +118,12 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
 
       if (month < 1 || month > 12) {
         setDobError('Invalid month (01-12)');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
         return;
       }
       if (day < 1 || day > 31) {
         setDobError('Invalid day (01-31)');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
         return;
       }
 
@@ -115,7 +132,7 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
 
       if (birthDate > today) {
         setDobError('DOB cannot be in the future');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
         return;
       }
 
@@ -128,16 +145,17 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
         setFormData((prev) => ({
           ...prev,
           dob: formatted,
-          age: calculatedAge >= 0 ? String(calculatedAge) : prev.age,
+          age: calculatedAge >= 0 ? String(calculatedAge) : '',
         }));
       } else {
         setDobError('Invalid calendar date');
-        setFormData((prev) => ({ ...prev, dob: formatted }));
+        setFormData((prev) => ({ ...prev, dob: formatted, age: '' }));
       }
     } else {
       setFormData((prev) => ({
         ...prev,
         dob: formatted,
+        age: '',
       }));
     }
   };
@@ -208,7 +226,7 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
       name: fullName,
       avatar: initials || 'PT',
       avatarBg: 'bg-teal-600',
-      age: formData.age || (formData.dob ? '32' : '30'),
+      age: calculateAgeFromDob(formData.dob) || formData.age || '30',
       dob: formData.dob || '',
       weight: formData.weight || '',
       gender: formData.gender,
