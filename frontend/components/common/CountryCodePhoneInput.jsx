@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { ChevronDown, Phone } from 'lucide-react';
 
 export const COUNTRY_CODES = [
-  { code: '+91', country: 'India', flag: '🇮🇳' },
+  { code: '+91', country: '', flag: '' },
   { code: '+1', country: 'USA / Canada', flag: '🇺🇸' },
   { code: '+44', country: 'United Kingdom', flag: '🇬🇧' },
   { code: '+971', country: 'UAE', flag: '🇦🇪' },
@@ -149,21 +149,24 @@ export default function CountryCodePhoneInput({
       <div className="relative border-r border-slate-200 bg-slate-50/80 hover:bg-slate-100 transition-colors shrink-0 flex items-center">
         {!isCustomCode ? (
           <div className="relative flex items-center pl-2.5 pr-5 py-1.5 cursor-pointer">
+            <span className="text-xs font-semibold text-slate-800 select-none">
+              {countryCode}
+            </span>
+            <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
             <select
               value={countryCode}
               onChange={handleCountrySelect}
               disabled={disabled}
-              className="text-xs font-semibold text-slate-800 bg-transparent pr-1 focus:outline-none cursor-pointer appearance-none"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-xs"
               title="Change country code (Default +91)"
             >
               {COUNTRY_CODES.map((c) => (
                 <option key={c.code} value={c.code}>
-                  {c.code} ({c.country})
+                  {c.code === '+91' ? '+91' : `${c.code} (${c.country})`}
                 </option>
               ))}
               <option value="custom">Other (+...)</option>
             </select>
-            <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
           </div>
         ) : (
           <div className="flex items-center px-1.5 py-1 gap-1">
