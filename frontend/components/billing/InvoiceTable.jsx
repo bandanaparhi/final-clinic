@@ -183,7 +183,6 @@ export default function InvoiceTable({
               </th>
               <th className="py-3 px-3.5">SERVICES / ITEMS</th>
               <th className="py-3 px-3.5">AMOUNT</th>
-              <th className="py-3 px-3.5">PAYMENT STATUS</th>
               <th className="py-3 px-3.5">PAYMENT METHOD</th>
               <th className="py-3 px-3.5 text-right pr-4">ACTIONS</th>
             </tr>
@@ -192,7 +191,7 @@ export default function InvoiceTable({
           <tbody className="divide-y divide-slate-100">
             {currentInvoices.length === 0 ? (
               <tr>
-                <td colSpan="9" className="py-28 sm:py-36 text-center text-slate-400">
+                <td colSpan="8" className="py-28 sm:py-36 text-center text-slate-400">
                   <div className="flex flex-col items-center justify-center gap-3">
                     <div className="w-12 h-12 rounded-xl bg-slate-100/90 border border-slate-200/80 flex items-center justify-center text-slate-400 mb-0.5">
                       <FileText className="w-5 h-5" />
@@ -285,11 +284,6 @@ export default function InvoiceTable({
                   {/* Amount */}
                   <td className="py-3 px-3 whitespace-nowrap font-bold text-slate-900">
                     ₹{inv.total.toLocaleString('en-IN')}
-                  </td>
-
-                  {/* Payment Status */}
-                  <td className="py-3 px-3 whitespace-nowrap">
-                    {getStatusBadge(inv.status)}
                   </td>
 
                   {/* Payment Method */}
