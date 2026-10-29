@@ -12,11 +12,10 @@ export default function JobDistributionChart() {
     setMounted(true);
   }, []);
 
-  // Calculate distributions from data
+  // Calculate distributions from data (Completed and Scheduled only)
   const completedCount = jobs.filter((j) => j.status === 'Completed').length;
-  const inProgressCount = jobs.filter((j) => j.status === 'In Progress').length;
   const scheduledCount = jobs.filter((j) => j.status === 'Scheduled').length;
-  const totalJobs = completedCount + inProgressCount + scheduledCount;
+  const totalJobs = completedCount + scheduledCount;
 
   const data = [
     {
@@ -24,12 +23,6 @@ export default function JobDistributionChart() {
       value: completedCount,
       percentage: totalJobs > 0 ? `${Math.round((completedCount / totalJobs) * 100)}%` : '0%',
       color: '#087E80',
-    },
-    {
-      name: 'In Progress',
-      value: inProgressCount,
-      percentage: totalJobs > 0 ? `${Math.round((inProgressCount / totalJobs) * 100)}%` : '0%',
-      color: '#F59E0B',
     },
     {
       name: 'Scheduled',
