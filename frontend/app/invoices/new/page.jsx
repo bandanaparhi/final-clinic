@@ -31,6 +31,7 @@ import {
   X,
   RotateCcw,
   Lock,
+  ChevronDown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { getPatients, getDoctors, getInvoices, createInvoice, createPatient } from '@/services/api';
@@ -115,12 +116,18 @@ function NewInvoiceForm() {
   const [doctorId, setDoctorId] = useState('');
   const [doctorName, setDoctorName] = useState('');
   const [doctorSpecialty, setDoctorSpecialty] = useState('');
+  const [isDoctorDropdownOpen, setIsDoctorDropdownOpen] = useState(false);
+  const [isCustomDoctor, setIsCustomDoctor] = useState(false);
+  const doctorDropdownRef = useRef(null);
 
-  // Close patient suggestions on click outside
+  // Close patient & doctor suggestions on click outside
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (patientDropdownRef.current && !patientDropdownRef.current.contains(event.target)) {
         setIsPatientDropdownOpen(false);
+      }
+      if (doctorDropdownRef.current && !doctorDropdownRef.current.contains(event.target)) {
+        setIsDoctorDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -301,6 +308,26 @@ function NewInvoiceForm() {
 
     // Automatically fetch Attending / Prescribing Doctor and Specialization (Dermatology)
     syncDoctorFromPatient(patient, doctors);
+  };
+
+  // Selected doctor helper
+  const selectedDoctor = useMemo(() => {
+    return (
+      doctors.find((d) => d.id === doctorId) ||
+      doctors.find((d) => d.name?.toLowerCase() === doctorName?.toLowerCase()) ||
+      null
+    );
+  }, [doctors, doctorId, doctorName]);
+
+  // Handle Doctor Pick from Custom Dropdown
+  const handleSelectDoctor = (doc) => {
+    if (!doc) return;
+    setDoctorId(doc.id);
+    setDoctorName(doc.name);
+    setDoctorSpecialty(doc.specialization || 'General OPD');
+    updateFeeForDoctor(doc);
+    setIsDoctorDropdownOpen(false);
+    setIsCustomDoctor(false);
   };
 
   // Handle Manual Doctor Change
@@ -964,66 +991,211 @@ function NewInvoiceForm() {
               </div>
 
               {/* Doctor Selection (Automatically fetched from Patient) */}
-              <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70">
-                <div className="flex items-center justify-between">
+              <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70 relative">
+                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
                   <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
                     <Stethoscope className="w-3.5 h-3.5 text-[#087E80]" />
                     <span>Attending / Prescribing Doctor</span>
+                    <span className="text-rose-500">*</span>
                   </label>
-                  {doctorSpecialty && (
+                  {doctorSpecialty && !isCustomDoctor && (
                     <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
                       <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      <span>{doctorSpecialty} (Auto-fetched)</span>
+                      <span>{doctorSpecialty}</span>
+                    </span>
+                  )}
+                  {isCustomDoctor && (
+                    <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                      Visiting Doctor
                     </span>
                   )}
                 </div>
 
                 {isLoadingData ? (
-                  <div className="flex items-center gap-2 text-xs text-slate-400 py-2">
+                  <div className="flex items-center gap-2 text-xs text-slate-400 py-3">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
                     <span>Loading consulting doctors...</span>
                   </div>
-                ) : (
-                  <select
-                    value={doctorId}
-                    onChange={handleDoctorSelect}
-                    className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                  >
-                    <option value="">-- Choose or Override Doctor --</option>
-                    {doctors.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name} ({d.specialization || 'General OPD'}) • Fee: {d.consultationFee || d.consultation_fee || '₹700'}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                ) : !isCustomDoctor ? (
+                  <div ref={doctorDropdownRef} className="relative space-y-2">
+                    {/* Selected Doctor Display Card / Custom Dropdown Trigger */}
+                    <button
+                      type="button"
+                      onClick={() => setIsDoctorDropdownOpen(!isDoctorDropdownOpen)}
+                      className={`w-full p-3 rounded-xl border bg-white text-left transition-all flex items-center justify-between group hover:border-[#087E80]/70 ${
+                        isDoctorDropdownOpen
+                          ? 'border-[#087E80] ring-1 ring-[#087E80] shadow-sm'
+                          : 'border-slate-200 shadow-2xs'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-teal-50 border border-teal-200 text-[#087E80] font-bold text-xs flex items-center justify-center shrink-0">
+                          {selectedDoctor?.avatar || doctorName?.charAt(0) || 'D'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-2">
+                            <span>{doctorName || 'Select Consulting Doctor'}</span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                              Active OPD
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
+                            {doctorSpecialty || 'General OPD'}
+                            {selectedDoctor?.room ? ` • Room ${selectedDoctor.room}` : ''}
+                          </div>
+                        </div>
+                      </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Doctor Name
-                    </label>
-                    <input
-                      type="text"
-                      value={doctorName}
-                      onChange={(e) => setDoctorName(e.target.value)}
-                      placeholder="e.g. Dr. jiyu"
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
-                    />
+                      <div className="flex items-center gap-2.5 shrink-0 ml-2">
+                        {(selectedDoctor?.consultationFee || selectedDoctor?.consultation_fee) && (
+                          <span className="text-[11px] font-semibold text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
+                            {selectedDoctor.consultationFee || selectedDoctor.consultation_fee}
+                          </span>
+                        )}
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-transform ${
+                            isDoctorDropdownOpen ? 'rotate-180 text-[#087E80]' : ''
+                          }`}
+                        />
+                      </div>
+                    </button>
+
+                    {/* Custom Doctor Dropdown Popover */}
+                    {isDoctorDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-50 divide-y divide-slate-100 overflow-hidden animate-in fade-in zoom-in-95">
+                        <div className="px-3 py-1.5 bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                          <span>Clinic Consulting Doctors ({doctors.length})</span>
+                          <span className="text-[10px] text-slate-400">Click to assign</span>
+                        </div>
+
+                        <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                          {doctors.map((d) => {
+                            const isSelected = d.id === doctorId || d.name === doctorName;
+                            return (
+                              <div
+                                key={d.id}
+                                onClick={() => handleSelectDoctor(d)}
+                                className={`p-2.5 cursor-pointer transition-colors flex items-center justify-between ${
+                                  isSelected
+                                    ? 'bg-teal-50/70 border-l-2 border-[#087E80]'
+                                    : 'hover:bg-slate-50'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div
+                                    className={`w-7 h-7 rounded-lg font-bold text-[11px] flex items-center justify-center shrink-0 ${
+                                      isSelected
+                                        ? 'bg-[#087E80] text-white'
+                                        : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {d.avatar || d.name.charAt(0)}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                                      <span>{d.name}</span>
+                                      {isSelected && (
+                                        <Check className="w-3.5 h-3.5 text-[#087E80] shrink-0" />
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {d.specialization || 'General OPD'}
+                                      {d.room ? ` • ${d.room}` : ''}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="text-right shrink-0 ml-2">
+                                  <span className="text-[11px] font-semibold text-slate-700">
+                                    {d.consultationFee || d.consultation_fee || '₹700'}
+                                  </span>
+                                  <div className="text-[10px] text-emerald-600 font-medium">Available</div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="p-2 bg-slate-50/80">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsCustomDoctor(true);
+                              setIsDoctorDropdownOpen(false);
+                            }}
+                            className="w-full text-center text-xs text-[#087E80] hover:text-[#066567] font-semibold py-1 hover:underline flex items-center justify-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Other / Visiting Doctor (Type Manually)</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between pt-0.5 text-[11px] text-slate-400">
+                      <span>Click to switch doctor</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsCustomDoctor(true)}
+                        className="font-medium text-[#087E80] hover:underline"
+                      >
+                        + Enter custom doctor
+                      </button>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                      Specialization
-                    </label>
-                    <input
-                      type="text"
-                      value={doctorSpecialty}
-                      onChange={(e) => setDoctorSpecialty(e.target.value)}
-                      placeholder="e.g. Dermatology"
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
-                    />
+                ) : (
+                  /* Custom / Visiting Doctor Inputs */
+                  <div className="space-y-3 p-3 bg-teal-50/50 border border-teal-200/80 rounded-xl">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-[#087E80] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Visiting / External Doctor</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsCustomDoctor(false);
+                          if (doctors.length > 0) {
+                            handleSelectDoctor(doctors[0]);
+                          }
+                        }}
+                        className="text-[11px] text-slate-500 hover:text-slate-800 underline font-medium"
+                      >
+                        ← Choose clinic doctor
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Doctor Full Name <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={doctorName}
+                          onChange={(e) => setDoctorName(e.target.value)}
+                          placeholder="e.g. Dr. A. K. Sharma"
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-800 font-medium"
+                          required
+                          autoFocus
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Specialization
+                        </label>
+                        <input
+                          type="text"
+                          value={doctorSpecialty}
+                          onChange={(e) => setDoctorSpecialty(e.target.value)}
+                          placeholder="e.g. Dermatology / General OPD"
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-800"
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
             </div>
           </div>
