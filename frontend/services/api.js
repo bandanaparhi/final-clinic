@@ -62,13 +62,31 @@ export function normalizeAppointment(apt) {
             minute: '2-digit',
           })
         : null),
+    preferredTimeSlot:
+      apt.preferred_time_slot ||
+      apt.preferredTimeSlot ||
+      startTime,
+    preferred_time_slot:
+      apt.preferred_time_slot ||
+      apt.preferredTimeSlot ||
+      startTime,
     createdAt: apt.created_at ?? apt.createdAt,
   };
 }
 
 export function toBackendPayload(apt) {
+  const getActualNowTime = () =>
+    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  const preferredTime =
+    apt.preferredTimeSlot ||
+    apt.preferred_time_slot ||
+    apt.startTime ||
+    apt.start_time ||
+    getActualNowTime();
+
   let startMinutes = 540;
-  const sTime = apt.startTime || apt.start_time || '09:00 AM';
+  const sTime = preferredTime;
   const match = sTime.match(/(\d+):(\d+)\s*(AM|PM)/i);
   if (match) {
     let h = parseInt(match[1], 10);
@@ -96,7 +114,8 @@ export function toBackendPayload(apt) {
     doctor_name: apt.doctorName || apt.doctor_name || undefined,
     specialization: apt.specialization || 'General OPD',
     date: apt.date || todayStr,
-    start_time: sTime,
+    start_time: preferredTime,
+    preferred_time_slot: preferredTime,
     end_time: apt.endTime || apt.end_time || '09:30 AM',
     start_minutes: startMinutes,
     end_minutes: startMinutes + 30,

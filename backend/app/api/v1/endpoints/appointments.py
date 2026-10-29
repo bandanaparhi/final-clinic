@@ -177,8 +177,13 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         }
     )
 
+    actual_now_time = datetime.now().strftime("%I:%M %p")
     booked_at_val = payload.booked_at or datetime.now().strftime("%d %b %Y, %I:%M %p")
+    preferred_slot_val = payload.preferred_time_slot or payload.start_time or actual_now_time
     apt_data["booked_at"] = booked_at_val
+    apt_data["preferred_time_slot"] = preferred_slot_val
+    if not apt_data.get("start_time"):
+        apt_data["start_time"] = preferred_slot_val
 
     apt = Appointment(
         id=apt_id,

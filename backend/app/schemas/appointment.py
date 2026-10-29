@@ -27,6 +27,7 @@ class AppointmentBase(BaseModel):
     status: Optional[str] = "Scheduled"
     appointment_type: Optional[str] = "General Consultation"
     notes: Optional[str] = None
+    preferred_time_slot: Optional[str] = None
     booked_at: Optional[str] = None
 
 

@@ -21,8 +21,11 @@ export default function NewAppointmentModal({
   const [patientPhone, setPatientPhone] = useState('');
   const [doctorId, setDoctorId] = useState('');
   const [date, setDate] = useState('2026-10-26');
+  const getActualCurrentTime = () =>
+    new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
   const [selectedSlotId, setSelectedSlotId] = useState('');
-  const [startTime, setStartTime] = useState('09:00 AM');
+  const [startTime, setStartTime] = useState(() => getActualCurrentTime());
   const [appointmentType, setAppointmentType] = useState('General Consultation');
   const [status, setStatus] = useState('Scheduled');
   const [notes, setNotes] = useState('');
@@ -126,6 +129,8 @@ export default function NewAppointmentModal({
         endTime: '01:00 PM',
       };
 
+    const bookingTime = startTime || getActualCurrentTime();
+
     const newAppointment = {
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim() || undefined,
@@ -136,11 +141,20 @@ export default function NewAppointmentModal({
       slotId: activeSlotConfig.id,
       slotName: activeSlotConfig.name || 'OPD Slot',
       slotRange: `${activeSlotConfig.startTime} – ${activeSlotConfig.endTime}`,
-      startTime: startTime || activeSlotConfig.startTime,
+      startTime: bookingTime,
+      preferredTimeSlot: bookingTime,
+      preferred_time_slot: bookingTime,
       endTime: activeSlotConfig.endTime,
       status,
       appointmentType,
       notes: notes || 'New clinic consultation booked via calendar.',
+      bookedAt: new Date().toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     };
 
     onSaveAppointment(newAppointment);
@@ -353,22 +367,34 @@ export default function NewAppointmentModal({
               </div>
             )}
 
-            {/* Consultation arrival time */}
+            {/* Consultation arrival time / Preferred Time Slot */}
             {isDoctorAvailable && (
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Expected Patient Consultation Time
+                <label className="block text-slate-700 font-semibold mb-1 flex items-center justify-between">
+                  <span>Preferred Time Slot</span>
+                  <button
+                    type="button"
+                    onClick={() => setStartTime(getActualCurrentTime())}
+                    className="text-[10px] text-[#087E80] font-semibold hover:underline flex items-center gap-0.5"
+                    title="Reset to current actual time"
+                  >
+                    <Clock className="w-2.5 h-2.5" />
+                    <span>Current Time</span>
+                  </button>
                 </label>
                 <div className="relative">
-                  <Clock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <Clock className="w-3.5 h-3.5 text-[#087E80] absolute left-2.5 top-2.5" />
                   <input
                     type="text"
                     value={startTime}
                     onChange={(e) => setStartTime(e.target.value)}
-                    placeholder="09:00 AM"
+                    placeholder={getActualCurrentTime()}
                     className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                   />
                 </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Stores the actual time when the appointment is booked.
+                </p>
               </div>
             )}
 

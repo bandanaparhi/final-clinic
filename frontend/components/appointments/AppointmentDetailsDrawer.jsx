@@ -147,15 +147,15 @@ export default function AppointmentDetailsDrawer({
                 </div>
 
                 <div>
-                  <span className="text-slate-400 text-[11px] block">Doctor OPD Session</span>
-                  <span className="font-semibold text-slate-800 flex items-center gap-1 mt-0.5">
+                  <span className="text-slate-400 text-[11px] block">Preferred Time Slot (Booking Time)</span>
+                  <span className="font-bold text-slate-900 flex items-center gap-1 mt-0.5 font-mono">
                     <Clock className="w-3.5 h-3.5 text-[#087E80]" />
                     <span>
-                      {appointment.slotName || (appointment.startTime?.toLowerCase().includes('pm') && !appointment.startTime?.includes('12:') ? 'Slot 2 (Evening OPD)' : 'Slot 1 (Morning OPD)')}
+                      {appointment.preferredTimeSlot || appointment.preferred_time_slot || appointment.startTime}
                     </span>
                   </span>
-                  <span className="font-mono text-[10px] text-slate-500 block mt-0.5">
-                    Consultation: {appointment.startTime} – {appointment.endTime}
+                  <span className="text-[10px] text-slate-500 block mt-0.5">
+                    OPD: {appointment.slotName || (appointment.startTime?.toLowerCase().includes('pm') && !appointment.startTime?.includes('12:') ? 'Evening Session' : 'Morning Session')}
                   </span>
                 </div>
               </div>
