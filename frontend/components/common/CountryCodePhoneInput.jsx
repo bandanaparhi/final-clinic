@@ -148,23 +148,20 @@ export default function CountryCodePhoneInput({
       {/* Country Code Selector */}
       <div className="relative border-r border-slate-200 bg-slate-50/80 hover:bg-slate-100 transition-colors shrink-0 flex items-center">
         {!isCustomCode ? (
-          <div className="flex items-center px-2 py-1.5 gap-1 cursor-pointer">
-            <span className="text-sm select-none" aria-hidden="true">
-              {selectedCountry?.flag || '🌐'}
-            </span>
+          <div className="relative flex items-center pl-2.5 pr-5 py-1.5 cursor-pointer">
             <select
               value={countryCode}
               onChange={handleCountrySelect}
               disabled={disabled}
-              className="text-xs font-semibold text-slate-800 bg-transparent pr-4 focus:outline-none cursor-pointer appearance-none"
-              title="Change country code (Default +91 India)"
+              className="text-xs font-semibold text-slate-800 bg-transparent pr-1 focus:outline-none cursor-pointer appearance-none"
+              title="Change country code (Default +91)"
             >
               {COUNTRY_CODES.map((c) => (
                 <option key={c.code} value={c.code}>
-                  {c.flag} {c.code} ({c.country})
+                  {c.code} ({c.country})
                 </option>
               ))}
-              <option value="custom">✏️ Other (+...)</option>
+              <option value="custom">Other (+...)</option>
             </select>
             <ChevronDown className="w-3 h-3 text-slate-400 absolute right-1.5 pointer-events-none" />
           </div>
