@@ -268,6 +268,17 @@ function AppointmentsContent() {
           />
         ) : (
           <>
+            {/* Today's Available Doctors on Head */}
+            <TodayAvailableDoctors
+              doctors={doctors}
+              selectedDate={selectedDate}
+              selectedDoctorId={doctorFilter}
+              onSelectDoctor={(docId) => {
+                setDoctorFilter((prev) => (prev === docId ? 'All Doctors' : docId));
+              }}
+              onManageAvailability={setDoctorForAvailability}
+            />
+
             {/* Top Calendar Toolbar */}
             <CalendarToolbar
               currentView={currentView}
@@ -350,14 +361,6 @@ function AppointmentsContent() {
                     doctors={doctors}
                     selectedDoctorIds={selectedDoctorIds}
                     setSelectedDoctorIds={setSelectedDoctorIds}
-                    onManageAvailability={setDoctorForAvailability}
-                  />
-
-                  {/* 3. Today's Available Doctors */}
-                  <TodayAvailableDoctors
-                    doctors={doctors}
-                    selectedDate={selectedDate}
-                    onSelectDoctor={(docId) => setDoctorFilter(docId)}
                     onManageAvailability={setDoctorForAvailability}
                   />
                 </div>
