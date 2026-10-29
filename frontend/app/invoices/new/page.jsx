@@ -589,7 +589,7 @@ function NewInvoiceForm() {
         </Link>
       }
     >
-      <div className="w-full min-w-0 max-w-[1200px] mx-auto space-y-5">
+      <div className="w-full min-w-0 space-y-5">
         {/* Top Header Navigation & Back Button */}
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5">
