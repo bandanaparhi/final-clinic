@@ -19,6 +19,17 @@ import {
 import { useApp } from '@/context/AppContext';
 import Link from 'next/link';
 
+const toDisplayDob = (raw) => {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    const [y, m, d] = trimmed.slice(0, 10).split('-');
+    return `${d}/${m}/${y}`;
+  }
+  return trimmed;
+};
+
 export default function ClientDetailsDrawer() {
   const {
     selectedClientForDetails,
@@ -94,7 +105,7 @@ export default function ClientDetailsDrawer() {
                   {patient.dob && (
                     <>
                       <span>·</span>
-                      <span>DOB: {patient.dob}</span>
+                      <span>DOB: {toDisplayDob(patient.dob)}</span>
                     </>
                   )}
                   <span>·</span>

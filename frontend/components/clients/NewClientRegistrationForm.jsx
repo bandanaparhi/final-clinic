@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ChevronLeft,
   Check,
@@ -18,6 +18,26 @@ import {
 import { useApp } from '@/context/AppContext';
 import { mockDoctors } from '@/data/mockDoctors';
 import { getDoctors } from '@/services/api';
+
+// Convert stored format to DD/MM/YYYY
+const toDisplayDob = (raw) => {
+  if (!raw) return '';
+  const trimmed = String(raw).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+    const [y, m, d] = trimmed.slice(0, 10).split('-');
+    return `${d}/${m}/${y}`;
+  }
+  return trimmed;
+};
+
+// Auto-mask typed digits into DD/MM/YYYY format (e.g. typing 30122022 -> 30/12/2022)
+const formatDobInput = (val) => {
+  const digits = val.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+};
 
 export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
   const { addClient } = useApp();
@@ -62,6 +82,88 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
       }
     }).catch(console.error);
   }, []);
+
+  const [dobDisplay, setDobDisplay] = useState('');
+  const [dobError, setDobError] = useState('');
+  const hiddenDateInputRef = useRef(null);
+
+  const handleDobTextChange = (e) => {
+    const raw = e.target.value;
+    const formatted = formatDobInput(raw);
+    setDobDisplay(formatted);
+    setDobError('');
+
+    if (formatted.length === 10) {
+      const parts = formatted.split('/');
+      const day = parseInt(parts[0], 10);
+      const month = parseInt(parts[1], 10);
+      const year = parseInt(parts[2], 10);
+
+      if (month < 1 || month > 12) {
+        setDobError('Invalid month (01-12)');
+        setFormData((prev) => ({ ...prev, dob: formatted }));
+        return;
+      }
+      if (day < 1 || day > 31) {
+        setDobError('Invalid day (01-31)');
+        setFormData((prev) => ({ ...prev, dob: formatted }));
+        return;
+      }
+
+      const birthDate = new Date(year, month - 1, day);
+      const today = new Date();
+
+      if (birthDate > today) {
+        setDobError('DOB cannot be in the future');
+        setFormData((prev) => ({ ...prev, dob: formatted }));
+        return;
+      }
+
+      if (birthDate.getFullYear() === year && birthDate.getMonth() === month - 1 && birthDate.getDate() === day) {
+        let calculatedAge = today.getFullYear() - birthDate.getFullYear();
+        const m = today.getMonth() - birthDate.getMonth();
+        if (m < 0 || (m === 0 && today.getDate() < birthDate.getDate())) {
+          calculatedAge--;
+        }
+        setFormData((prev) => ({
+          ...prev,
+          dob: formatted,
+          age: calculatedAge >= 0 ? String(calculatedAge) : prev.age,
+        }));
+      } else {
+        setDobError('Invalid calendar date');
+        setFormData((prev) => ({ ...prev, dob: formatted }));
+      }
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        dob: formatted,
+      }));
+    }
+  };
+
+  const handleNativePickerChange = (e) => {
+    const ymd = e.target.value;
+    if (!ymd) return;
+    const [y, m, d] = ymd.split('-');
+    const formatted = `${d}/${m}/${y}`;
+    setDobDisplay(formatted);
+    setDobError('');
+
+    const birthDate = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
+    const today = new Date();
+    let calculatedAge = today.getFullYear() - birthDate.getFullYear();
+    const mo = today.getMonth() - birthDate.getMonth();
+    if (mo < 0 || (mo === 0 && today.getDate() < birthDate.getDate())) {
+      calculatedAge--;
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      dob: formatted,
+      age: calculatedAge >= 0 ? String(calculatedAge) : prev.age,
+    }));
+  };
 
   const [errors, setErrors] = useState({});
 
@@ -247,34 +349,55 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
               </div>
 
               <div className="min-w-0">
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Date of birth {formData.age ? `(Age: ${formData.age} yrs)` : ''}
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Date of birth {formData.age ? `(Age: ${formData.age} yrs)` : ''}
+                  </label>
+                  <span className="text-[10px] text-teal-600 font-semibold bg-teal-50 px-1.5 py-0.2 rounded border border-teal-100 font-mono">
+                    DD/MM/YYYY
+                  </span>
+                </div>
                 <div className="relative">
+                  <Calendar className="w-3.5 h-3.5 text-teal-600 absolute left-2.5 top-2.5 pointer-events-none" />
                   <input
-                    type="date"
-                    value={formData.dob}
-                    onChange={(e) => {
-                      const newDob = e.target.value;
-                      let newAge = formData.age;
-                      if (newDob) {
-                        const birth = new Date(newDob);
-                        const today = new Date();
-                        let calculatedAge = today.getFullYear() - birth.getFullYear();
-                        const m = today.getMonth() - birth.getMonth();
-                        if (m < 0 || (m === 0 && today.getDate() < birth.getDate())) {
-                          calculatedAge--;
-                        }
-                        if (calculatedAge >= 0 && !isNaN(calculatedAge)) {
-                          newAge = String(calculatedAge);
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={10}
+                    value={dobDisplay}
+                    onChange={handleDobTextChange}
+                    placeholder="30/12/2022"
+                    className={`w-full min-w-0 pl-8 pr-7 py-1.5 text-xs font-mono bg-white border rounded-lg text-slate-800 placeholder-slate-300 focus:outline-none focus:ring-1 transition-all ${
+                      dobError
+                        ? 'border-amber-400 focus:ring-amber-400 focus:border-amber-400 bg-amber-50/20'
+                        : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80]'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (hiddenDateInputRef.current) {
+                        if (typeof hiddenDateInputRef.current.showPicker === 'function') {
+                          hiddenDateInputRef.current.showPicker();
+                        } else {
+                          hiddenDateInputRef.current.focus();
                         }
                       }
-                      setFormData({ ...formData, dob: newDob, age: newAge });
                     }}
-                    className="w-full min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                    className="absolute right-2 top-2 p-0.5 text-slate-400 hover:text-teal-600 rounded transition-colors"
+                    title="Open calendar picker"
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    ref={hiddenDateInputRef}
+                    type="date"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    className="sr-only"
+                    onChange={handleNativePickerChange}
                   />
-                  <Calendar className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
                 </div>
+                {dobError && <p className="text-[10px] text-amber-600 mt-1 font-medium">{dobError}</p>}
               </div>
             </div>
 
