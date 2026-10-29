@@ -12,7 +12,7 @@ import WeekScheduleView from '@/components/appointments/WeekScheduleView';
 import MonthScheduleView from '@/components/appointments/MonthScheduleView';
 import MiniCalendar from '@/components/appointments/MiniCalendar';
 import DoctorFilterPanel from '@/components/appointments/DoctorFilterPanel';
-import AppointmentStatusLegend from '@/components/appointments/AppointmentStatusLegend';
+import TodayAvailableDoctors from '@/components/appointments/TodayAvailableDoctors';
 import AppointmentDetailsDrawer from '@/components/appointments/AppointmentDetailsDrawer';
 import DoctorAvailabilityDrawer from '@/components/appointments/DoctorAvailabilityDrawer';
 import NewAppointmentModal from '@/components/appointments/NewAppointmentModal';
@@ -353,10 +353,12 @@ function AppointmentsContent() {
                     onManageAvailability={setDoctorForAvailability}
                   />
 
-                  {/* 3. Appointment Status Legend */}
-                  <AppointmentStatusLegend
-                    activeStatusFilter={statusFilter}
-                    onSelectStatus={setStatusFilter}
+                  {/* 3. Today's Available Doctors */}
+                  <TodayAvailableDoctors
+                    doctors={doctors}
+                    selectedDate={selectedDate}
+                    onSelectDoctor={(docId) => setDoctorFilter(docId)}
+                    onManageAvailability={setDoctorForAvailability}
                   />
                 </div>
               </div>
