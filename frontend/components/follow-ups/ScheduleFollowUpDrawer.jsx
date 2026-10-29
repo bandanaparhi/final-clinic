@@ -19,6 +19,7 @@ import {
   followUpTypesList,
   mockPatientsDirectory,
 } from '@/data/mockFollowUps';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 
 export default function ScheduleFollowUpDrawer({
   isOpen,
@@ -329,18 +330,13 @@ export default function ScheduleFollowUpDrawer({
                 <label className="block text-slate-700 font-semibold mb-1">
                   Mobile Number
                 </label>
-                <div className="relative">
-                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                  <input
-                    type="tel"
-                    value={formData.patientPhone}
-                    onChange={(e) =>
-                      setFormData({ ...formData, patientPhone: e.target.value })
-                    }
-                    placeholder="+91 98450 12345"
-                    className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-                  />
-                </div>
+                <CountryCodePhoneInput
+                  value={formData.patientPhone}
+                  onChange={(cleanNumber, details) =>
+                    setFormData({ ...formData, patientPhone: details.fullNumber })
+                  }
+                  placeholder="98765 43210"
+                />
               </div>
             </div>
 

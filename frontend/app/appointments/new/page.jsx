@@ -27,6 +27,7 @@ import {
 import DashboardLayout from '@/components/DashboardLayout';
 import { getDoctors, createAppointment } from '@/services/api';
 import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 
 function NewAppointmentForm() {
   const router = useRouter();
@@ -318,16 +319,11 @@ function NewAppointmentForm() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Mobile / Phone Number <span className="text-slate-400 font-normal">(Optional)</span>
                 </label>
-                <div className="relative">
-                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
-                  <input
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                    value={patientPhone}
-                    onChange={(e) => setPatientPhone(e.target.value)}
-                    className="w-full text-xs pl-8 pr-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
-                  />
-                </div>
+                <CountryCodePhoneInput
+                  value={patientPhone}
+                  onChange={(cleanNumber, details) => setPatientPhone(details.fullNumber)}
+                  placeholder="98765 43210"
+                />
               </div>
 
               {/* Email Address (Optional) */}

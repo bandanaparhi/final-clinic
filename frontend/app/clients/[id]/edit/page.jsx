@@ -6,6 +6,7 @@ import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
 import { getPatient } from '@/services/api';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import {
   ChevronLeft,
   Save,
@@ -437,24 +438,19 @@ export default function EditPatientPage() {
                         <label className="block text-slate-700 font-semibold text-xs mb-1">
                           Mobile Number <span className="text-rose-500">*</span>
                         </label>
-                        <div className="relative">
-                          <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                          <input
-                            type="tel"
-                            maxLength={10}
-                            value={formData.mobile}
-                            onChange={(e) => {
-                              const cleaned = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
-                              setFormData({ ...formData, mobile: cleaned });
-                            }}
-                            className={`w-full pl-8 pr-3 py-1.5 rounded-lg border text-xs focus:outline-none focus:ring-1 ${
-                              errors.mobile
-                                ? 'border-rose-400 focus:ring-rose-400'
-                                : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80]'
-                            }`}
-                            placeholder="10-digit mobile"
-                          />
-                        </div>
+                        <CountryCodePhoneInput
+                          value={formData.mobile}
+                          onChange={(cleanNumber, details) => {
+                            setFormData({
+                              ...formData,
+                              mobile: cleanNumber,
+                              countryCode: details.countryCode,
+                              formattedMobile: details.fullNumber,
+                            });
+                          }}
+                          error={errors.mobile}
+                          placeholder="98765 43210"
+                        />
                         {errors.mobile && (
                           <p className="text-[10px] text-rose-500 mt-1 font-medium">{errors.mobile}</p>
                         )}

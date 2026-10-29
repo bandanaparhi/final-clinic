@@ -38,6 +38,7 @@ import { getPatients, getDoctors, getInvoices, createInvoice, createPatient } fr
 import SelectMedicineModal from '@/components/billing/SelectMedicineModal';
 import SelectServiceModal from '@/components/billing/SelectServiceModal';
 import MedicineDiscountModal from '@/components/billing/MedicineDiscountModal';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 
 // Helper to auto-assign invoice number format: INV-YYYY-MMDD (e.g. INV-2026-1026 for 2026-10-26)
 export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
@@ -965,16 +966,14 @@ function NewInvoiceForm() {
                         <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                           Mobile Number <span className="text-rose-500">*</span>
                         </label>
-                        <input
-                          type="tel"
+                        <CountryCodePhoneInput
                           value={patientPhone}
-                          onChange={(e) => {
-                            setPatientPhone(e.target.value);
+                          onChange={(cleanNumber, details) => {
+                            setPatientPhone(details.fullNumber);
                             if (errors.patientPhone) setErrors((prev) => ({ ...prev, patientPhone: null }));
                           }}
-                          placeholder="e.g. 9876543210"
-                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-800 font-medium"
-                          required
+                          error={errors.patientPhone}
+                          placeholder="98765 43210"
                         />
                         {errors.patientPhone && (
                           <p className="text-[10px] text-rose-500 font-medium mt-1">

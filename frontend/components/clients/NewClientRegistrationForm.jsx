@@ -18,6 +18,7 @@ import {
 import { useApp } from '@/context/AppContext';
 import { mockDoctors } from '@/data/mockDoctors';
 import { getDoctors } from '@/services/api';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 
 // Convert stored format to DD/MM/YYYY
 const toDisplayDob = (raw) => {
@@ -207,8 +208,8 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
       weight: formData.weight || '',
       gender: formData.gender,
       bloodGroup: formData.bloodGroup,
-      mobile: formData.mobile,
-      formattedMobile: `+91 ${formData.mobile}`,
+      mobile: formData.mobile ? formData.mobile.replace(/[^0-9]/g, '').slice(-10) : '',
+      formattedMobile: `${formData.countryCode || '+91'} ${formData.mobile ? formData.mobile.replace(/[^0-9]/g, '').slice(-10) : ''}`,
       email: formData.email,
       address: formData.address,
       city: formData.city,
@@ -438,23 +439,20 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Mobile number <span className="text-rose-500 font-bold">*</span>
               </label>
-              <div className="flex rounded-lg border border-slate-200 overflow-hidden focus-within:ring-1 focus-within:ring-[#087E80] focus-within:border-[#087E80]">
-                <span className="inline-flex items-center px-2.5 bg-slate-50 text-slate-500 font-semibold border-r border-slate-200 text-xs">
-                  +91
-                </span>
-                <input
-                  type="tel"
-                  value={formData.mobile}
-                  onChange={(e) => {
-                    const cleaned = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
-                    setFormData({ ...formData, mobile: cleaned });
-                    if (errors.mobile) setErrors({ ...errors, mobile: undefined });
-                  }}
-                  placeholder="10-digit mobile"
-                  maxLength={10}
-                  className="block w-full min-w-0 px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none"
-                />
-              </div>
+              <CountryCodePhoneInput
+                value={formData.mobile}
+                onChange={(cleanNumber, details) => {
+                  setFormData({
+                    ...formData,
+                    mobile: cleanNumber,
+                    countryCode: details.countryCode,
+                    formattedMobile: details.fullNumber,
+                  });
+                  if (errors.mobile) setErrors({ ...errors, mobile: undefined });
+                }}
+                error={errors.mobile}
+                placeholder="98765 43210"
+              />
               {errors.mobile && (
                 <p className="text-[10px] text-rose-500 mt-1">{errors.mobile}</p>
               )}
@@ -643,12 +641,12 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Emergency Phone
                 </label>
-                <input
-                  type="tel"
+                <CountryCodePhoneInput
                   value={formData.emergencyPhone}
-                  onChange={(e) => setFormData({ ...formData, emergencyPhone: e.target.value })}
-                  placeholder="10-digit mobile"
-                  className="w-full min-w-0 px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  onChange={(cleanNumber, details) =>
+                    setFormData({ ...formData, emergencyPhone: details.fullNumber })
+                  }
+                  placeholder="98765 43210"
                 />
               </div>
             </div>

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Edit2, Save, User, Phone, MapPin, Mail, AlertTriangle, Stethoscope, Calendar, Scale } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
+import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 
 // Convert stored format (YYYY-MM-DD or DD/MM/YYYY) to DD/MM/YYYY
 const toDisplayDob = (raw) => {
@@ -163,10 +164,15 @@ export default function EditClientDrawer() {
     e.preventDefault();
     if (!validate()) return;
 
+    const countryCode = formData.countryCode || '+91';
+    const cleanMobile = formData.mobile ? formData.mobile.replace(/[^0-9]/g, '').slice(-10) : '';
+
     updateClient({
       ...selectedClientForEdit,
       ...formData,
-      formattedMobile: `+91 ${formData.mobile.slice(0, 5)} ${formData.mobile.slice(5)}`,
+      mobile: cleanMobile,
+      age: formData.age || calculateAgeFromDob(formData.dob) || null,
+      formattedMobile: `${countryCode} ${cleanMobile.slice(0, 5)} ${cleanMobile.slice(5)}`,
     });
 
     setSelectedClientForEdit(null);
@@ -233,21 +239,19 @@ export default function EditClientDrawer() {
               <label className="block text-slate-700 font-semibold mb-1">
                 Mobile Number <span className="text-rose-500">*</span>
               </label>
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                <input
-                  type="tel"
-                  value={formData.mobile}
-                  onChange={(e) => {
-                    const cleaned = e.target.value.replace(/[^0-9]/g, '').slice(0, 10);
-                    setFormData({ ...formData, mobile: cleaned });
-                  }}
-                  maxLength={10}
-                  className={`w-full pl-8 pr-3 py-1.5 rounded-lg border text-xs focus:outline-none focus:ring-1 ${
-                    errors.mobile ? 'border-rose-400 focus:ring-rose-400' : 'border-slate-200 focus:ring-[#087E80] focus:border-[#087E80]'
-                  }`}
-                />
-              </div>
+              <CountryCodePhoneInput
+                value={formData.mobile}
+                onChange={(cleanNumber, details) => {
+                  setFormData({
+                    ...formData,
+                    mobile: cleanNumber,
+                    countryCode: details.countryCode,
+                    formattedMobile: details.fullNumber,
+                  });
+                }}
+                error={errors.mobile}
+                placeholder="98765 43210"
+              />
               {errors.mobile && <p className="text-[10px] text-rose-500 mt-1">{errors.mobile}</p>}
             </div>
 
