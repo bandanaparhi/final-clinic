@@ -54,9 +54,22 @@ def get_patients(
     if department:
         query = query.filter(Patient.type.ilike(f"%{department}%"))
 
-    results = query.order_by(Patient.created_at.desc()).offset(offset).limit(limit).all()
-    fast_cache.set(cache_key, results, ttl=60.0)
-    return results
+    results = query.order_by(Patient.created_at.desc()).offset(offset).limit(limit * 2).all()
+    # Deduplicate patients by normalized identity (name + 10-digit phone)
+    unique_patients = []
+    seen = set()
+    for p in results:
+        clean_phone = "".join(filter(str.isdigit, p.mobile or ""))[-10:]
+        norm_key = (p.name.strip().lower(), clean_phone) if clean_phone else p.name.strip().lower()
+        if norm_key not in seen and p.id not in seen:
+            seen.add(norm_key)
+            seen.add(p.id)
+            unique_patients.append(p)
+        if len(unique_patients) >= limit:
+            break
+
+    fast_cache.set(cache_key, unique_patients, ttl=60.0)
+    return unique_patients
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)

@@ -27,7 +27,19 @@ export default function ChangePatientModal({
       // Query database with search keyword and limit 100
       const data = await getPatients({ search: query, limit: 100 });
       if (seq === reqSeqRef.current) {
-        setPatientsList(data || []);
+        // Strictly prevent any duplicate patients from appearing in the list
+        const unique = [];
+        const seen = new Set();
+        for (const p of data || []) {
+          const cleanPhone = (p.mobile || p.formatted_mobile || '').replace(/\D/g, '').slice(-10);
+          const normKey = `${(p.name || '').trim().toLowerCase()}_${cleanPhone}`;
+          if (!seen.has(normKey) && !seen.has(p.id)) {
+            seen.add(normKey);
+            seen.add(p.id);
+            unique.push(p);
+          }
+        }
+        setPatientsList(unique);
       }
     } catch (err) {
       if (seq === reqSeqRef.current) {

@@ -247,7 +247,19 @@ export function AppProvider({ children }) {
             lastServiceType: lastServiceType || p.diagnosis || '',
           };
         });
-        setClients(clientList);
+
+        // Deduplicate clients so no patient appears twice
+        const uniqueClients = [];
+        const seenClients = new Set();
+        for (const c of clientList) {
+          const normKey = `${(c.name || '').trim().toLowerCase()}_${(c.mobile || '').replace(/\D/g, '').slice(-10)}`;
+          if (!seenClients.has(normKey) && !seenClients.has(c.id)) {
+            seenClients.add(normKey);
+            seenClients.add(c.id);
+            uniqueClients.push(c);
+          }
+        }
+        setClients(uniqueClients);
       }
 
       if (Array.isArray(meds)) {

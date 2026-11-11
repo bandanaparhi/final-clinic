@@ -248,17 +248,22 @@ def create_appointment(
 
     # 2. Database Patient ID / UHID Resolution
     patient_id = payload.patient_id
-    if not patient_id and payload.patient_phone:
-        existing_patient = (
-            db.query(Patient)
-            .filter(
+    if not patient_id and (payload.patient_phone or payload.patient_name):
+        clean_phone = "".join(filter(str.isdigit, payload.patient_phone or ""))[-10:]
+        p_query = db.query(Patient)
+        if clean_phone and payload.patient_name:
+            existing_patient = p_query.filter(
                 or_(
-                    Patient.mobile == payload.patient_phone,
-                    Patient.name == payload.patient_name,
+                    Patient.mobile.ilike(f"%{clean_phone}%"),
+                    Patient.name.ilike(payload.patient_name.strip()),
                 )
-            )
-            .first()
-        )
+            ).order_by(Patient.created_at.desc()).first()
+        elif clean_phone:
+            existing_patient = p_query.filter(Patient.mobile.ilike(f"%{clean_phone}%")).order_by(Patient.created_at.desc()).first()
+        elif payload.patient_name:
+            existing_patient = p_query.filter(Patient.name.ilike(payload.patient_name.strip())).order_by(Patient.created_at.desc()).first()
+        else:
+            existing_patient = None
         if existing_patient:
             patient_id = existing_patient.id
             if payload.patient_blood_group:
