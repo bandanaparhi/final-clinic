@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   LayoutGrid,
   Users,
@@ -24,41 +24,115 @@ import {
   UserCheck,
   Stethoscope,
   Pill,
+  UserCog,
+  Shield,
+  Receipt,
+  PackagePlus,
+  AlertTriangle,
+  AlertCircle,
+  User as UserIcon,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const {
+    user,
+    logout,
+    hasPermission,
     isSidebarCollapsed,
     isMobileSidebarOpen,
     closeMobileSidebar,
     toggleSidebar,
     activeBranch,
-    setActiveBranch,
   } = useApp();
-  const [showBranchMenu, setShowBranchMenu] = useState(false);
 
   const isCollapsed = isSidebarCollapsed && !isMobileSidebarOpen;
+  const roleSlug = (user?.role || '').toLowerCase();
 
-  const branches = ['Arogya Skin Clinic', 'Arogya Dental Care', 'Arogya Polyclinic'];
+  // Strict role-specific navigation menus matching RBAC specification
+  const getNavItems = () => {
+    if (roleSlug === 'doctor') {
+      return [
+        { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+        { name: 'My Appointments', href: '/appointments', icon: Calendar },
+        { name: 'My Patients', href: '/clients', icon: Users },
+        { name: 'Consultation', href: '/consultation', icon: Stethoscope },
+        { name: 'Prescriptions', href: '/prescriptions', icon: Pill },
+        { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
+        { name: 'My Availability', href: '/profile?tab=availability', icon: CalendarClock },
+        { name: 'My Profile', href: '/profile', icon: UserCheck },
+      ];
+    }
 
-  const navItems = [
-    { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
-    { name: 'Appointments', href: '/appointments', icon: Calendar },
-    { name: 'Patients', href: '/clients', icon: Users },
-    { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
-    { name: 'Doctors & Staff', href: '/staff', icon: UserCheck },
-    { name: 'Clinical Services', href: '/services', icon: Stethoscope },
-    { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
-    { name: 'Inventory', href: '/inventory', icon: Package },
-    { name: 'Medical Equipment', href: '/equipment', icon: Wrench },
-    { name: 'Clinical SOPs', href: '/checklists', icon: CheckSquare },
-    { name: 'NABH Audits', href: '/inspections', icon: ShieldCheck },
-    { name: 'Reports', href: '/reports', icon: BarChart3, badge: '1' },
-    { name: 'Billing & Invoices', href: '/billing', icon: FileText },
-    { name: 'Clinic Settings', href: '/settings', icon: Settings },
-  ];
+    if (roleSlug === 'receptionist') {
+      return [
+        { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+        { name: 'Patients', href: '/clients', icon: Users },
+        { name: 'Appointments', href: '/appointments', icon: Calendar },
+        { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
+        { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
+        { name: 'My Profile', href: '/profile', icon: UserCheck },
+      ];
+    }
+
+    if (roleSlug === 'pharmacist') {
+      return [
+        { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+        { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
+        { name: 'Dispensing', href: '/pharmacy?tab=dispense', icon: Sparkles },
+        { name: 'Inventory', href: '/inventory', icon: Package },
+        { name: 'Stock Management', href: '/inventory', icon: PackagePlus },
+        { name: 'Near Expiry', href: '/pharmacy?tab=near-expiry', icon: AlertTriangle },
+        { name: 'Low Stock Alerts', href: '/pharmacy?tab=low-stock', icon: AlertCircle },
+        { name: 'Billing & Invoices', href: '/billing', icon: FileText },
+        { name: 'Payment History', href: '/billing?tab=payments', icon: Receipt },
+        { name: 'My Profile', href: '/profile', icon: UserCheck },
+      ];
+    }
+
+    if (roleSlug === 'billing_staff') {
+      return [
+        { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+        { name: 'Billing & Invoices', href: '/billing', icon: FileText },
+        { name: 'Payment History', href: '/billing?tab=payments', icon: Receipt },
+        { name: 'Patients', href: '/clients', icon: Users },
+        { name: 'Clinical Services', href: '/services', icon: Stethoscope },
+        { name: 'Reports', href: '/reports', icon: BarChart3 },
+        { name: 'My Profile', href: '/profile', icon: UserCheck },
+      ];
+    }
+
+    // Default: SUPER_ADMIN & CLINIC_ADMIN complete 15-item system menu
+    return [
+      { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
+      { name: 'User Management', href: '/users', icon: UserCog },
+      { name: 'Appointments', href: '/appointments', icon: Calendar },
+      { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
+      { name: 'Patients', href: '/clients', icon: Users },
+      { name: 'Doctors', href: '/staff', icon: UserCheck },
+      { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
+      { name: 'Consultations', href: '/consultation', icon: Stethoscope },
+      { name: 'Prescriptions', href: '/prescriptions', icon: Pill },
+      { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
+      { name: 'Inventory', href: '/inventory', icon: Package },
+      { name: 'Billing & Invoices', href: '/billing', icon: FileText },
+      { name: 'Clinical Services', href: '/services', icon: Stethoscope },
+      { name: 'Equipment & SOPs', href: '/checklists', icon: CheckSquare },
+      { name: 'Reports', href: '/reports', icon: BarChart3, badge: '1' },
+      { name: 'Settings', href: '/settings', icon: Settings },
+    ];
+  };
+
+  const navItems = getNavItems();
+
+  const userInitials = (user?.full_name || user?.username || 'AC')
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
 
   return (
     <>
@@ -80,21 +154,21 @@ export default function Sidebar() {
         {/* Top Area: Logo & Branch Selector */}
         <div className="flex flex-col">
           {/* Logo Brand Header */}
-          <div className="h-14 px-4 flex items-center justify-between border-b border-slate-100">
+          <div className="h-16 px-4 flex items-center justify-between border-b border-slate-200">
             <Link
               href="/dashboard"
               onClick={closeMobileSidebar}
-              className="flex items-center gap-2.5 overflow-hidden"
+              className="flex items-center gap-3 overflow-hidden"
             >
-              <div className="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center shrink-0 border border-teal-100/80">
+              <div className="w-9 h-9 rounded-xl bg-teal-100 flex items-center justify-center shrink-0 border border-teal-300 shadow-2xs">
                 <div className="relative">
-                  <Activity className="w-4 h-4 text-[#087E80]" />
+                  <Activity className="w-5 h-5 text-[#087E80] stroke-[2.5]" />
                   <Sparkles className="w-2.5 h-2.5 text-[#087E80] absolute -top-1 -right-1" />
                 </div>
               </div>
               {!isCollapsed && (
                 <div className="flex items-center gap-1.5 overflow-hidden">
-                  <span className="font-bold text-[15px] text-slate-900 tracking-tight">Goclinicbox</span>
+                  <span className="font-black text-lg text-black tracking-tight">Goclinicbox</span>
                 </div>
               )}
             </Link>
@@ -102,77 +176,50 @@ export default function Sidebar() {
             <button
               onClick={closeMobileSidebar}
               aria-label="Close sidebar menu"
-              className="lg:hidden p-1 text-slate-400 hover:text-slate-600 rounded"
+              className="lg:hidden p-1 text-slate-600 hover:text-black rounded"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4 stroke-[2.5]" />
             </button>
           </div>
 
-          {/* Branch Switcher Card */}
-          <div className="p-3 border-b border-slate-100">
-            <div className="relative">
-              <button
-                onClick={() => setShowBranchMenu(!showBranchMenu)}
-                className={`w-full bg-slate-50 hover:bg-slate-100/80 border border-slate-200/70 rounded-lg p-2 flex items-center transition-colors text-left ${
-                  isCollapsed ? 'justify-center px-0' : 'justify-between'
-                }`}
-                title={activeBranch}
-              >
-                <div className="flex items-center gap-2 overflow-hidden">
-                  <div className="w-7 h-7 rounded-md bg-purple-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
-                    AC
+          {/* Clinic Brand Card */}
+          <div className="p-3 border-b border-slate-200">
+            <div
+              className={`w-full bg-slate-100 border border-slate-300 rounded-lg p-2 flex items-center ${
+                isCollapsed ? 'justify-center px-0' : 'justify-start gap-2'
+              }`}
+              title="New Life Clinic"
+            >
+              <div className="w-7 h-7 rounded-md bg-[#087E80] text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
+                NL
+              </div>
+              {!isCollapsed && (
+                <div className="truncate">
+                  <div className="text-xs font-black text-black truncate leading-tight">
+                    New Life Clinic
                   </div>
-                  {!isCollapsed && (
-                    <div className="truncate">
-                      <div className="text-xs font-semibold text-slate-800 truncate leading-tight">
-                        {activeBranch}
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-medium flex items-center gap-1">
-                        <span>Switch Branch</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                {!isCollapsed && (
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
-                )}
-              </button>
-
-              {/* Branch Dropdown */}
-              {showBranchMenu && !isCollapsed && (
-                <div className="absolute top-full left-0 mt-1 w-full bg-white rounded-lg border border-slate-200 shadow-lg py-1 z-50">
-                  <div className="px-3 py-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                    Select Branch
+                  <div className="text-[10px] text-teal-900 font-extrabold flex items-center gap-1">
+                    <span>Super-Speciality Clinic</span>
                   </div>
-                  {branches.map((branch) => (
-                    <button
-                      key={branch}
-                      onClick={() => {
-                        setActiveBranch(branch);
-                        setShowBranchMenu(false);
-                      }}
-                      className={`w-full px-3 py-1.5 text-left text-xs flex items-center gap-2 hover:bg-slate-50 transition-colors ${
-                        activeBranch === branch ? 'text-[#087E80] font-semibold bg-teal-50/60' : 'text-slate-700'
-                      }`}
-                    >
-                      <Building2 className="w-3.5 h-3.5 text-slate-400" />
-                      <span className="truncate">{branch}</span>
-                    </button>
-                  ))}
                 </div>
               )}
             </div>
           </div>
 
           {/* Navigation Links List */}
-          <nav className="p-2 space-y-0.5 overflow-y-auto max-h-[calc(100vh-200px)]">
+          <nav className="p-2 space-y-1 overflow-y-auto max-h-[calc(100vh-200px)]">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const currentTab = searchParams ? searchParams.get('tab') : null;
               const isActive =
-                pathname === item.href ||
-                (item.href === '/dashboard' && pathname === '/') ||
-                (item.href === '/clients' && pathname.startsWith('/clients')) ||
-                (item.href === '/billing' && (pathname.startsWith('/billing') || pathname.startsWith('/invoices')));
+                item.href === '/profile?tab=availability'
+                  ? pathname === '/profile' && currentTab === 'availability'
+                  : item.href === '/profile'
+                  ? pathname === '/profile' && currentTab !== 'availability'
+                  : pathname === item.href ||
+                    (item.href === '/dashboard' && pathname === '/') ||
+                    (item.href === '/clients' && pathname.startsWith('/clients')) ||
+                    (item.href === '/billing' && (pathname.startsWith('/billing') || pathname.startsWith('/invoices')));
 
               const isCollapsedOnCurrentView = isSidebarCollapsed && !isMobileSidebarOpen;
 
@@ -181,16 +228,16 @@ export default function Sidebar() {
                   key={item.name}
                   href={item.href}
                   onClick={closeMobileSidebar}
-                  className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-all group relative ${
+                  className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold transition-all group relative ${
                     isActive
-                      ? 'bg-teal-50 text-[#087E80] font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                      ? 'bg-teal-100 text-teal-950 font-black border border-teal-300'
+                      : 'text-slate-800 hover:text-black hover:bg-slate-100'
                   } ${isCollapsedOnCurrentView ? 'justify-center px-0' : ''}`}
                   title={isCollapsedOnCurrentView ? item.name : undefined}
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 transition-colors ${
-                      isActive ? 'text-[#087E80]' : 'text-slate-400 group-hover:text-slate-600'
+                      isActive ? 'text-[#087E80] stroke-[2.5]' : 'text-slate-700 stroke-[2] group-hover:text-black'
                     }`}
                   />
                   {!isCollapsedOnCurrentView && (
@@ -198,14 +245,14 @@ export default function Sidebar() {
                   )}
 
                   {!isCollapsedOnCurrentView && item.badge && (
-                    <span className="w-4 h-4 rounded-full bg-emerald-500 text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                    <span className="w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] font-black flex items-center justify-center shrink-0">
                       {item.badge}
                     </span>
                   )}
 
                   {/* Collapsed Tooltip */}
                   {isCollapsedOnCurrentView && (
-                    <div className="absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-xs rounded opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
+                    <div className="absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-xs font-bold rounded opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap z-50">
                       {item.name}
                     </div>
                   )}
@@ -215,35 +262,42 @@ export default function Sidebar() {
           </nav>
         </div>
 
-        {/* Sidebar Footer: Admin Profile */}
+        {/* Sidebar Footer: Authenticated User Profile */}
         <div className="p-3 border-t border-slate-200 bg-white">
           <div
             className={`flex items-center gap-2.5 ${
               isCollapsed ? 'justify-center' : 'justify-between'
             }`}
           >
-            <div className="flex items-center gap-2 overflow-hidden">
-              <div className="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xs font-semibold shrink-0 shadow-xs">
-                KC
+            <Link
+              href="/profile"
+              onClick={closeMobileSidebar}
+              className="flex items-center gap-2 overflow-hidden hover:opacity-80 transition-opacity cursor-pointer flex-1"
+              title="View Profile & Settings"
+            >
+              <div className="w-7 h-7 rounded-full bg-[#087E80] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                {userInitials}
               </div>
               {!isCollapsed && (
                 <div className="truncate">
-                  <div className="text-xs font-semibold text-slate-900 truncate leading-tight">
-                    Karan Choudhary
+                  <div className="text-xs font-black text-black truncate leading-tight">
+                    {user?.full_name || user?.username || 'User'}
                   </div>
-                  <div className="text-[10px] text-slate-500 truncate leading-tight">
-                    Clinic admin · My account
+                  <div className="text-xs font-bold text-slate-800 truncate leading-tight capitalize">
+                    {user?.role_name || user?.role || 'Staff'} · Online
                   </div>
                 </div>
               )}
-            </div>
+            </Link>
 
             {!isCollapsed && (
               <button
-                className="p-1 text-slate-400 hover:text-slate-600 rounded transition-colors"
+                type="button"
+                onClick={logout}
+                className="p-1 text-slate-600 hover:text-rose-700 rounded transition-colors cursor-pointer"
                 title="Sign out"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4 stroke-[2.5]" />
               </button>
             )}
           </div>

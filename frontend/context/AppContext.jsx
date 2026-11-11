@@ -21,6 +21,12 @@ import {
   updatePatient,
   deletePatient,
   getDoctors,
+  getLocalTodayDate,
+  loginUser,
+  logoutUser,
+  getAuthProfile,
+  refreshAuthToken,
+  changeUserPassword,
 } from '@/services/api';
 
 const AppContext = createContext(null);
@@ -69,9 +75,9 @@ function appointmentToJob(apt) {
         ? 'rose'
         : 'blue',
     price: '₹800',
-    date: apt.date || '2026-10-26',
+    date: apt.date || getLocalTodayDate(),
     time: apt.start_time || apt.startTime || '10:00 AM',
-    formattedDateTime: `${apt.date || '26 Oct 2026'} · ${apt.start_time || apt.startTime || '10:00 AM'}`,
+    formattedDateTime: `${apt.date || getLocalTodayDate()} · ${apt.start_time || apt.startTime || '10:00 AM'}`,
     notes: apt.notes || 'Routine consultation and clinical review.',
     checklist: [
       { task: 'Vital signs recording & triage', done: true },
@@ -83,6 +89,11 @@ function appointmentToJob(apt) {
 }
 
 export function AppProvider({ children }) {
+  // Authentication & RBAC State
+  const [user, setUser] = useState(null);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+
   const [jobs, setJobs] = useState([]);
   const [clients, setClients] = useState([]);
   const [doctors, setDoctors] = useState(mockDoctors);
@@ -95,7 +106,7 @@ export function AppProvider({ children }) {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isNewJobModalOpen, setIsNewJobModalOpen] = useState(false);
   const [revenuePeriod, setRevenuePeriod] = useState('Month');
-  const [activeBranch, setActiveBranch] = useState('Arogya Skin Clinic');
+  const [activeBranch, setActiveBranch] = useState('New Life Clinic');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   // Appointments / Jobs Page States
@@ -181,6 +192,36 @@ export function AppProvider({ children }) {
       if (Array.isArray(pts)) {
         const clientList = pts.map((p) => {
           const ptWeight = p.weight || p.vitals?.weight || '';
+          const patientApts = Array.isArray(apts)
+            ? apts.filter(
+                (a) =>
+                  (a.patient_id && a.patient_id === p.id) ||
+                  (a.patient_name && a.patient_name === p.name)
+              )
+            : [];
+
+          let lastServiceDate = '';
+          let lastServiceType = '';
+          if (patientApts.length > 0) {
+            const sorted = [...patientApts].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+            const latest = sorted[0];
+            if (latest.date) {
+              const parts = latest.date.split('-');
+              if (parts.length === 3) {
+                const dt = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                lastServiceDate = dt.toLocaleDateString('en-GB', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                });
+              } else {
+                lastServiceDate = latest.date;
+              }
+            }
+            lastServiceType =
+              latest.appointment_type || latest.appointmentType || latest.specialization || '';
+          }
+
           return {
             id: p.id,
             name: p.name,
@@ -201,6 +242,9 @@ export function AppProvider({ children }) {
             avatarBg: p.avatar_bg || 'bg-teal-600',
             email: p.email || '',
             address: p.address || '',
+            jobsCount: patientApts.length,
+            lastServiceDate: lastServiceDate,
+            lastServiceType: lastServiceType || p.diagnosis || '',
           };
         });
         setClients(clientList);
@@ -228,10 +272,135 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  // Load appointments, patients, metrics and stock alerts strictly from DB on mount
-  useEffect(() => {
-    refreshDashboardData();
+  // RBAC Permission & Role Checkers
+  const hasPermission = useCallback(
+    (permCode) => {
+      if (!user) return false;
+      if (user.is_super_admin || user.role === 'super_admin') return true;
+      const perms = user.permissions || [];
+      if (perms.includes('*:*') || perms.includes(permCode)) return true;
+      const module = permCode.includes(':') ? permCode.split(':')[0] : '';
+      if (module && (perms.includes(`${module}:manage`) || perms.includes(`${module}:*`))) return true;
+      return false;
+    },
+    [user]
+  );
+
+  const hasRole = useCallback(
+    (roleOrRoles) => {
+      if (!user) return false;
+      if (user.is_super_admin || user.role === 'super_admin') return true;
+      const roles = Array.isArray(roleOrRoles) ? roleOrRoles : [roleOrRoles];
+      return roles.includes(user.role);
+    },
+    [user]
+  );
+
+  const canAccess = useCallback(
+    (module) => {
+      if (!user) return false;
+      if (user.is_super_admin || user.role === 'super_admin') return true;
+      const perms = user.permissions || [];
+      if (perms.includes('*:*')) return true;
+      if (perms.some((p) => p.startsWith(`${module}:`))) return true;
+      return false;
+    },
+    [user]
+  );
+
+  const login = useCallback(
+    async (credentials) => {
+      const data = await loginUser(credentials);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('arogya_access_token', data.access_token);
+        localStorage.setItem('arogya_refresh_token', data.refresh_token);
+        localStorage.setItem('arogya_user', JSON.stringify(data.user));
+      }
+      setUser(data.user);
+      setIsAuthenticated(true);
+      return data.user;
+    },
+    []
+  );
+
+  const logout = useCallback(async () => {
+    await logoutUser();
+    setUser(null);
+    setIsAuthenticated(false);
+    if (typeof window !== 'undefined') {
+      window.location.href = '/login';
+    }
   }, []);
+
+  const changePassword = useCallback(async (currentPassword, newPassword) => {
+    return await changeUserPassword({
+      current_password: currentPassword,
+      new_password: newPassword,
+    });
+  }, []);
+
+  // Check auth session on client mount
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof window !== 'undefined') {
+          const token = localStorage.getItem('arogya_access_token');
+          if (token) {
+            const cachedUser = localStorage.getItem('arogya_user');
+            if (cachedUser) {
+              try {
+                const parsed = JSON.parse(cachedUser);
+                setUser(parsed);
+                setIsAuthenticated(true);
+                // Immediately render app with cached session to eliminate time-consuming loading screen
+                setIsAuthLoading(false);
+              } catch (_) {}
+            }
+            try {
+              const freshUser = await getAuthProfile();
+              setUser(freshUser);
+              setIsAuthenticated(true);
+              localStorage.setItem('arogya_user', JSON.stringify(freshUser));
+            } catch (err) {
+              const refreshToken = localStorage.getItem('arogya_refresh_token');
+              if (refreshToken) {
+                try {
+                  const refreshed = await refreshAuthToken(refreshToken);
+                  localStorage.setItem('arogya_access_token', refreshed.access_token);
+                  const freshUser = await getAuthProfile();
+                  setUser(freshUser);
+                  setIsAuthenticated(true);
+                  localStorage.setItem('arogya_user', JSON.stringify(freshUser));
+                } catch (rErr) {
+                  await logoutUser();
+                  setUser(null);
+                  setIsAuthenticated(false);
+                }
+              } else {
+                await logoutUser();
+                setUser(null);
+                setIsAuthenticated(false);
+              }
+            }
+          } else {
+            setUser(null);
+            setIsAuthenticated(false);
+          }
+        }
+      } finally {
+        setIsAuthLoading(false);
+      }
+    };
+
+    initAuth();
+  }, []);
+
+  // Fetch clinical & dashboard data whenever authenticated
+  useEffect(() => {
+    if (isAuthenticated) {
+      refreshDashboardData();
+    }
+  }, [isAuthenticated, refreshDashboardData]);
 
 
   const addJob = (jobData) => {
@@ -284,9 +453,9 @@ export function AppProvider({ children }) {
           ? 'rose'
           : 'blue',
       price: jobData.price ? (jobData.price.startsWith('₹') ? jobData.price : `₹${jobData.price}`) : '₹800',
-      date: jobData.date || '2026-10-26',
+      date: jobData.date || getLocalTodayDate(),
       time: jobData.time || '10:00 AM',
-      formattedDateTime: `${jobData.date || '26 Oct 2026'} · ${jobData.time || '10:00 AM'}`,
+      formattedDateTime: `${jobData.date || getLocalTodayDate()} · ${jobData.time || '10:00 AM'}`,
       notes: jobData.notes || 'Routine consultation and clinical review.',
       checklist: [
         { task: 'Vital signs recording & triage', done: true },
@@ -593,6 +762,19 @@ export function AppProvider({ children }) {
         setSelectedClientForDelete,
         activeDocPreview,
         setActiveDocPreview,
+        // Auth & RBAC
+        user,
+        setUser,
+        isAuthenticated,
+        isAuthLoading,
+        login,
+        logout,
+        changePassword,
+        hasPermission,
+        hasRole,
+        canAccess,
+        role: user?.role,
+        permissions: user?.permissions || [],
         refreshStockAlerts,
         dashboardMetrics,
         setDashboardMetrics,

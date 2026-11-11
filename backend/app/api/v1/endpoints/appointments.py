@@ -1,10 +1,17 @@
 from typing import List, Optional
+from datetime import datetime, date
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func
 
 from app.db.session import get_db
 from app.models.appointment import Appointment
+from app.models.auth import User, AuditLog
+from app.models.doctor import Doctor
+from app.models.patient import Patient
+from app.models.doctor import Doctor
+from app.core.cache import fast_cache
+from app.api.deps import require_permission
 from app.schemas.appointment import (
     AppointmentCreate,
     AppointmentUpdate,
@@ -12,6 +19,37 @@ from app.schemas.appointment import (
 )
 
 router = APIRouter()
+
+
+def parse_time_to_minutes(time_str: str) -> int:
+    """Parse '09:00 AM', '01:00 PM', or '14:30' into minutes from midnight (0..1439)."""
+    if not time_str:
+        return 0
+    t = time_str.strip().upper()
+    try:
+        dt = datetime.strptime(t, "%I:%M %p")
+        return dt.hour * 60 + dt.minute
+    except ValueError:
+        pass
+    try:
+        dt = datetime.strptime(t, "%H:%M")
+        return dt.hour * 60 + dt.minute
+    except ValueError:
+        return 0
+
+
+def get_day_key(date_str: str) -> str:
+    """Extract 'Mon', 'Tue', etc. from YYYY-MM-DD or DD/MM/YYYY."""
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    try:
+        if "/" in date_str:
+            parts = date_str.split("/")
+            d = date(int(parts[2]), int(parts[1]), int(parts[0]))
+        else:
+            d = date.fromisoformat(date_str.strip()[:10])
+        return day_names[d.weekday()]
+    except Exception:
+        return "Mon"
 
 
 @router.get("", response_model=List[AppointmentResponse])
@@ -22,16 +60,42 @@ def get_appointments(
     status_filter: Optional[str] = Query(None, alias="status", description="Filter by status"),
     search: Optional[str] = Query(None, description="Search by patient name, phone, or appointment ID"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("appointments:view")),
 ):
     """
     List appointments with optional date, doctor, status, and search filters.
     """
+    cache_key = f"appointments:{current_user.role}:{current_user.doctor_id}:{date}:{doctor_id}:{status_filter}:{search}"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     query = db.query(Appointment)
 
     if date:
         query = query.filter(Appointment.date == date)
 
-    if doctor_id and doctor_id != "All Doctors":
+    # Doctor role scoping: default to doctor's own queue unless explicit filter requested
+    is_doctor_user = (current_user.role or "").lower() == "doctor"
+    scoped_doctor_id = current_user.doctor_id
+    if is_doctor_user and not scoped_doctor_id:
+        doc = db.query(Doctor).filter(
+            or_(
+                Doctor.email.ilike(current_user.email or "###"),
+                Doctor.name.ilike(current_user.full_name or "###"),
+            )
+        ).first()
+        if doc:
+            scoped_doctor_id = doc.id
+            current_user.doctor_id = doc.id
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+
+    if is_doctor_user and scoped_doctor_id and not doctor_id:
+        query = query.filter(Appointment.doctor_id == scoped_doctor_id)
+    elif doctor_id and doctor_id not in ["All Doctors", "All", "ALL"]:
         query = query.filter(Appointment.doctor_id == doctor_id)
 
     if status_filter and status_filter not in ["All", "ALL"]:
@@ -48,11 +112,18 @@ def get_appointments(
             )
         )
 
-    return query.order_by(Appointment.start_minutes.asc()).all()
+    # Order strictly by registered token / serial number ascending, then time
+    results = query.order_by(Appointment.serial_no.asc(), Appointment.start_minutes.asc()).all()
+    fast_cache.set(cache_key, results, ttl=30.0)
+    return results
 
 
 @router.get("/{appointment_id}", response_model=AppointmentResponse)
-def get_appointment_by_id(appointment_id: str, db: Session = Depends(get_db)):
+def get_appointment_by_id(
+    appointment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("appointments:view")),
+):
     """
     Retrieve single appointment details by ID.
     """
@@ -68,11 +139,24 @@ def get_appointment_by_id(appointment_id: str, db: Session = Depends(get_db)):
 from app.models.patient import Patient
 from app.models.doctor import Doctor
 
+@router.post("", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
-def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)):
+def create_appointment(
+    payload: AppointmentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("appointments:create")),
+):
     """
     Book a new appointment with automatic database-managed token and patient UHID.
     """
+    # 0. Validate appointment date is not in the past
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    if payload.date and payload.date < today_str:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Appointments cannot be booked for past dates. Please select today or a future date.",
+        )
+
     # 1. Validate that doctor exists in database
     doctor = db.query(Doctor).filter(Doctor.id == payload.doctor_id).first()
     if not doctor and payload.doctor_id:
@@ -88,6 +172,56 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
     doc_id = doctor.id if doctor else payload.doctor_id
     doc_name = doctor.name if doctor else payload.doctor_name
     spec = doctor.specialization if doctor else payload.specialization
+
+    # 1.1 Verify doctor availability from doctor's saved schedule
+    if doctor:
+        if doctor.status == "On Leave":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Dr. {doc_name} is currently on leave on {payload.date}.",
+            )
+
+        day_key = get_day_key(payload.date)
+        day_slots = doctor.day_slots or (doctor.slot1.get("day_slots") if doctor.slot1 else None)
+        if day_slots and day_key in day_slots:
+            day_conf = day_slots[day_key]
+            if day_conf.get("enabled") is False:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Dr. {doc_name} is not available on {day_key} ({payload.date}).",
+                )
+            # Verify appointment time falls inside active sessions
+            slots = day_conf.get("slots", [])
+            if slots and payload.start_time:
+                apt_min = parse_time_to_minutes(payload.start_time)
+                in_session = any(
+                    parse_time_to_minutes(s.get("startTime") or s.get("start_time")) <= apt_min <= parse_time_to_minutes(s.get("endTime") or s.get("end_time"))
+                    for s in slots
+                )
+                if not in_session:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Requested time ({payload.start_time}) is outside Dr. {doc_name}'s consultation hours on {day_key}.",
+                    )
+        elif doctor.working_days and day_key not in doctor.working_days:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Dr. {doc_name} does not have clinic hours on {day_key} ({payload.date}).",
+            )
+
+    # 1.2 Prevent double-booking on same doctor, date and start_time
+    if payload.start_time and payload.date and doc_id:
+        duplicate = db.query(Appointment).filter(
+            Appointment.doctor_id == doc_id,
+            Appointment.date == payload.date,
+            Appointment.start_time == payload.start_time,
+            Appointment.status.notin_(["Cancelled"]),
+        ).first()
+        if duplicate:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Time slot '{payload.start_time}' on {payload.date} is already booked for Dr. {doc_name} (Token {duplicate.token}). Please choose another available slot.",
+            )
 
     # 2. Database Patient ID / UHID Resolution
     patient_id = payload.patient_id
@@ -119,8 +253,17 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
             if payload.patient_allergies:
                 existing_patient.allergies = payload.patient_allergies
         else:
-            pat_count = db.query(Patient).count()
-            patient_id = f"UHID-2026-{1001 + pat_count}"
+            existing_ids = db.query(Patient.id).all()
+            max_uhid = 1000
+            for (p_id,) in existing_ids:
+                if p_id and "UHID-2026-" in p_id:
+                    try:
+                        num = int(p_id.split("-")[-1])
+                        if num > max_uhid:
+                            max_uhid = num
+                    except (ValueError, IndexError):
+                        pass
+            patient_id = f"UHID-2026-{max_uhid + 1}"
             new_patient = Patient(
                 id=patient_id,
                 name=payload.patient_name,
@@ -138,8 +281,17 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
             db.add(new_patient)
             db.flush()
     elif not patient_id:
-        pat_count = db.query(Patient).count()
-        patient_id = f"UHID-2026-{1001 + pat_count}"
+        existing_ids = db.query(Patient.id).all()
+        max_uhid = 1000
+        for (p_id,) in existing_ids:
+            if p_id and "UHID-2026-" in p_id:
+                try:
+                    num = int(p_id.split("-")[-1])
+                    if num > max_uhid:
+                        max_uhid = num
+                except (ValueError, IndexError):
+                    pass
+        patient_id = f"UHID-2026-{max_uhid + 1}"
 
     # 3. Calculate daily sequential token/serial number from database
     max_serial = (
@@ -153,8 +305,17 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
     # 4. Generate sequential Appointment ID from database
     apt_id = payload.id
     if not apt_id:
-        total_apts = db.query(Appointment).count()
-        apt_id = f"APT-{500 + total_apts + 1}"
+        existing_apt_ids = db.query(Appointment.id).all()
+        max_apt = 500
+        for (a_id,) in existing_apt_ids:
+            if a_id and "APT-" in a_id:
+                try:
+                    num = int(a_id.split("-")[-1])
+                    if num > max_apt:
+                        max_apt = num
+                except (ValueError, IndexError):
+                    pass
+        apt_id = f"APT-{max_apt + 1}"
 
     # Calculate minutes from start/end times if not passed
     start_min = payload.start_minutes or 540
@@ -198,14 +359,43 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         **apt_data,
     )
     db.add(apt)
+
+    # Audit log
+    try:
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="APPOINTMENT_CREATE",
+            resource="appointments",
+            resource_id=apt.id,
+            details={
+                "patient_name": payload.patient_name,
+                "doctor_name": doc_name,
+                "date": payload.date,
+                "start_time": payload.start_time,
+                "token": token,
+                "booked_by_role": current_user.role,
+            },
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
     db.commit()
     db.refresh(apt)
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("dashboard")
     return apt
 
 
 @router.put("/{appointment_id}", response_model=AppointmentResponse)
 def update_appointment(
-    appointment_id: str, payload: AppointmentUpdate, db: Session = Depends(get_db)
+    appointment_id: str,
+    payload: AppointmentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("appointments:edit")),
 ):
     """
     Update appointment status, reschedule date/time slot, or edit notes.
@@ -217,17 +407,68 @@ def update_appointment(
             detail=f"Appointment '{appointment_id}' not found",
         )
 
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    if payload.date and payload.date < today_str:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Appointments cannot be rescheduled to a past date. Please select today or a future date.",
+        )
+
+    # Prevent double-booking if rescheduling slot
+    new_date = payload.date or apt.date
+    new_time = payload.start_time or apt.start_time
+    if (payload.date and payload.date != apt.date) or (payload.start_time and payload.start_time != apt.start_time):
+        dup = db.query(Appointment).filter(
+            Appointment.doctor_id == apt.doctor_id,
+            Appointment.date == new_date,
+            Appointment.start_time == new_time,
+            Appointment.id != apt.id,
+            Appointment.status.notin_(["Cancelled"]),
+        ).first()
+        if dup:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Time slot '{new_time}' on {new_date} is already booked for this doctor (Token {dup.token}). Please choose an available slot.",
+            )
+
     update_data = payload.dict(exclude_unset=True)
     for field, value in update_data.items():
         setattr(apt, field, value)
 
+    # Audit log
+    try:
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="APPOINTMENT_UPDATE",
+            resource="appointments",
+            resource_id=apt.id,
+            details={
+                "updated_fields": list(update_data.keys()),
+                "status": apt.status,
+                "date": apt.date,
+                "start_time": apt.start_time,
+            },
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
     db.commit()
     db.refresh(apt)
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("dashboard")
     return apt
 
 
 @router.delete("/{appointment_id}", status_code=status.HTTP_204_NO_CONTENT)
-def cancel_or_delete_appointment(appointment_id: str, db: Session = Depends(get_db)):
+def cancel_or_delete_appointment(
+    appointment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("appointments:delete")),
+):
     """
     Cancel and remove an appointment.
     """
@@ -239,4 +480,6 @@ def cancel_or_delete_appointment(appointment_id: str, db: Session = Depends(get_
         )
     db.delete(apt)
     db.commit()
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("dashboard")
     return None

@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.db.base import Base
@@ -43,10 +45,36 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.BACKEND_CORS_ORIGINS,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Global Request Validation Exception Handler
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    errors = exc.errors()
+    error_messages = []
+    sanitized_errors = []
+    for err in errors:
+        loc = " -> ".join(str(l) for l in err.get("loc", []) if l != "body")
+        msg = str(err.get("msg", "Invalid value"))
+        error_messages.append(f"{loc}: {msg}" if loc else msg)
+        sanitized_errors.append({
+            "loc": [str(l) for l in err.get("loc", [])],
+            "msg": msg,
+            "type": str(err.get("type", "")),
+        })
+    readable_detail = "; ".join(error_messages)
+    print(f"Validation error on {request.method} {request.url}: {readable_detail}")
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": readable_detail,
+            "errors": sanitized_errors,
+        },
+    )
 
 # Include API v1 Router
 app.include_router(api_router, prefix=settings.API_V1_STR)

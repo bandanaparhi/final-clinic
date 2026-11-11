@@ -18,15 +18,22 @@ export default function AddMedicineDrawer({
     genericName: '',
     brandName: '',
     sku: '',
+    hsnCode: '',
     category: 'Tablets',
     dosageForm: 'Tablet',
     strength: '500mg',
     unit: 'Strip',
+    packSize: '10',
     batchNumber: '',
     stockQuantity: '',
+    freeQuantity: '0',
     minimumStock: '20',
     purchasePrice: '',
+    mrp: '',
     sellingPrice: '',
+    cgstPercent: '0',
+    sgstPercent: '0',
+    igstPercent: '0',
     manufacturingDate: '2026-01-15',
     expiryDate: '2028-01-15',
     supplierId: 'SUP-001',
@@ -41,20 +48,27 @@ export default function AddMedicineDrawer({
     if (initialData) {
       setFormData({
         name: initialData.name || '',
-        genericName: initialData.genericName || '',
+        genericName: initialData.genericName || initialData.generic_name || '',
         brandName: initialData.brandName || '',
         sku: initialData.sku || initialData.id || '',
+        hsnCode: initialData.hsnCode || initialData.hsn_code || '',
         category: initialData.category || 'Tablets',
-        dosageForm: initialData.dosageForm || 'Tablet',
+        dosageForm: initialData.dosageForm || initialData.dosage_form || 'Tablet',
         strength: initialData.strength || '',
         unit: initialData.unit || 'Strip',
-        batchNumber: initialData.batchNumber || '',
-        stockQuantity: initialData.stockQuantity !== undefined ? initialData.stockQuantity.toString() : '0',
-        minimumStock: initialData.minimumStock !== undefined ? initialData.minimumStock.toString() : '20',
-        purchasePrice: initialData.purchasePrice !== undefined ? initialData.purchasePrice.toString() : '',
-        sellingPrice: initialData.sellingPrice !== undefined ? initialData.sellingPrice.toString() : '',
-        manufacturingDate: initialData.manufacturingDate || '2026-01-15',
-        expiryDate: initialData.expiryDate || '2028-01-15',
+        packSize: initialData.packSize !== undefined ? initialData.packSize.toString() : (initialData.pack_size !== undefined ? initialData.pack_size.toString() : '10'),
+        batchNumber: initialData.batchNumber || initialData.batch_no || '',
+        stockQuantity: initialData.stockQuantity !== undefined ? initialData.stockQuantity.toString() : (initialData.stock_qty !== undefined ? initialData.stock_qty.toString() : '0'),
+        freeQuantity: initialData.freeQuantity !== undefined ? initialData.freeQuantity.toString() : (initialData.free_qty !== undefined ? initialData.free_qty.toString() : '0'),
+        minimumStock: initialData.minimumStock !== undefined ? initialData.minimumStock.toString() : (initialData.min_stock_level !== undefined ? initialData.min_stock_level.toString() : '20'),
+        purchasePrice: initialData.purchasePrice !== undefined ? initialData.purchasePrice.toString() : (initialData.cost_price !== undefined ? initialData.cost_price.toString() : ''),
+        mrp: initialData.mrp !== undefined ? initialData.mrp.toString() : '',
+        sellingPrice: initialData.sellingPrice !== undefined ? initialData.sellingPrice.toString() : (initialData.unit_price !== undefined ? initialData.unit_price.toString() : ''),
+        cgstPercent: initialData.cgstPercent !== undefined ? initialData.cgstPercent.toString() : (initialData.cgst_percent !== undefined ? initialData.cgst_percent.toString() : '0'),
+        sgstPercent: initialData.sgstPercent !== undefined ? initialData.sgstPercent.toString() : (initialData.sgst_percent !== undefined ? initialData.sgst_percent.toString() : '0'),
+        igstPercent: initialData.igstPercent !== undefined ? initialData.igstPercent.toString() : (initialData.igst_percent !== undefined ? initialData.igst_percent.toString() : '0'),
+        manufacturingDate: initialData.manufacturingDate || initialData.manufacturing_date || '2026-01-15',
+        expiryDate: initialData.expiryDate || initialData.expiry_date || '2028-01-15',
         supplierId: initialData.supplierId || 'SUP-001',
         invoiceNumber: initialData.invoiceNumber || '',
         storageInstructions: initialData.storageInstructions || 'Store in a cool and dry place',
@@ -68,15 +82,22 @@ export default function AddMedicineDrawer({
         genericName: '',
         brandName: '',
         sku: `MED-${randomSuffix}`,
+        hsnCode: '',
         category: 'Tablets',
         dosageForm: 'Tablet',
         strength: '500mg',
         unit: 'Strip',
+        packSize: '10',
         batchNumber: `BT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
         stockQuantity: '100',
+        freeQuantity: '0',
         minimumStock: '20',
         purchasePrice: '4.50',
+        mrp: '6.00',
         sellingPrice: '6.00',
+        cgstPercent: '0',
+        sgstPercent: '0',
+        igstPercent: '5',
         manufacturingDate: '2026-01-15',
         expiryDate: '2028-06-30',
         supplierId: 'SUP-001',
@@ -137,19 +158,25 @@ export default function AddMedicineDrawer({
     if (!validate()) return;
 
     const stock = Number(formData.stockQuantity);
+    const freeStock = Number(formData.freeQuantity) || 0;
     const minStock = Number(formData.minimumStock);
     const sellPrice = Number(formData.sellingPrice);
     const purchPrice = Number(formData.purchasePrice) || (sellPrice * 0.7);
+    const mrpPrice = Number(formData.mrp) || sellPrice;
+    const pack = Number(formData.packSize) || 10;
+    const cgst = Number(formData.cgstPercent) || 0;
+    const sgst = Number(formData.sgstPercent) || 0;
+    const igst = Number(formData.igstPercent) || 0;
 
     // Calculate status
     let status = 'In Stock';
     const expDate = new Date(formData.expiryDate);
-    const today = new Date('2026-10-26');
+    const today = new Date();
     if (expDate < today) {
       status = 'Expired';
-    } else if (stock === 0) {
+    } else if (stock + freeStock === 0) {
       status = 'Out of Stock';
-    } else if (stock <= minStock) {
+    } else if (stock + freeStock <= minStock) {
       status = 'Low Stock';
     }
 
@@ -159,15 +186,22 @@ export default function AddMedicineDrawer({
       genericName: formData.genericName || formData.name,
       brandName: formData.brandName || formData.name,
       sku: formData.sku || (isEdit ? initialData.sku : `MED-${Date.now().toString().slice(-4)}`),
+      hsnCode: formData.hsnCode || '',
       category: formData.category,
       dosageForm: formData.dosageForm,
       strength: formData.strength,
       unit: formData.unit,
+      packSize: pack,
       batchNumber: formData.batchNumber,
       stockQuantity: stock,
+      freeQuantity: freeStock,
       minimumStock: minStock,
       purchasePrice: purchPrice,
+      mrp: mrpPrice,
       sellingPrice: sellPrice,
+      cgstPercent: cgst,
+      sgstPercent: sgst,
+      igstPercent: igst,
       manufacturingDate: formData.manufacturingDate,
       expiryDate: formData.expiryDate,
       supplierId: formData.supplierId,

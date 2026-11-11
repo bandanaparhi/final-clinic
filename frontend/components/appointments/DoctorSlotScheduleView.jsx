@@ -22,7 +22,8 @@ import {
   Activity,
   Users,
 } from 'lucide-react';
-import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
+import { getDoctorSlotsForDay, getDayKeyFromDate, isSlotExpiredForDate } from '@/data/doctorSlots';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function DoctorSlotScheduleView({
   doctors = [],
@@ -36,24 +37,35 @@ export default function DoctorSlotScheduleView({
 }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
 
+  // Check if selectedDate is today's local date or in the past
+  const todayIso = React.useMemo(() => getLocalTodayDate(), []);
+  const isToday = selectedDate === todayIso;
+  const isPastDate = selectedDate < todayIso;
+
   // Format date display
   const formatHeaderDate = (isoDate) => {
-    if (!isoDate) return 'Monday, 26 Oct 2026';
-    const d = new Date(isoDate);
-    if (isNaN(d.getTime())) return 'Monday, 26 Oct 2026';
-    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const monthNames = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December',
-    ];
-    return `${dayNames[d.getDay()]}, ${d.getDate()} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+    if (!isoDate) return '';
+    const parts = isoDate.split('-');
+    if (parts.length === 3) {
+      const [y, m, d] = parts.map(Number);
+      const dt = new Date(y, m - 1, d);
+      if (!isNaN(dt.getTime())) {
+        return dt.toLocaleDateString('en-IN', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        });
+      }
+    }
+    return isoDate;
   };
 
   // Doctors to display
   const activeDoctors = doctors;
 
   // Appointments on selected date
-  const dateAppointments = appointments.filter((a) => a.date === selectedDate);
+  const dateAppointments = appointments.filter((a) => (a.date || '').slice(0, 10) === selectedDate);
 
   // Helper to determine if an appointment falls in Slot 1 (Morning) or Slot 2 (Evening)
   const isMorningAppointment = (startTime) => {
@@ -97,11 +109,27 @@ export default function DoctorSlotScheduleView({
               <Calendar className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                {formatHeaderDate(selectedDate)}
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-bold text-slate-900">
+                  {formatHeaderDate(selectedDate)}
+                </h2>
+                {isToday ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#087E80] border border-teal-200 inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#087E80] animate-pulse" />
+                    Today
+                  </span>
+                ) : isPastDate ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                    Past Date (Booking Closed)
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                    Upcoming Date
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-slate-500">
-                Doctor OPD Consultation Sessions (Morning &amp; Evening Slots)
+                Doctor OPD Consultation Sessions {isToday ? "(Live Today's Sessions)" : isPastDate ? '(Archived Past Sessions)' : '(Scheduled Sessions)'}
               </p>
             </div>
           </div>
@@ -243,25 +271,38 @@ export default function DoctorSlotScheduleView({
                             icon: <Moon className="w-3.5 h-3.5" />,
                           };
 
+                      const isSlotEnded = isPastDate || (isToday && isSlotExpiredForDate(slotConfig, selectedDate));
+
                       return (
                         <div
                           key={slotConfig.id || slotIdx}
-                          className="bg-white rounded-xl border border-slate-200/90 shadow-2xs flex flex-col justify-between overflow-hidden"
+                          className={`rounded-xl border shadow-2xs flex flex-col justify-between overflow-hidden transition-all ${
+                            isSlotEnded
+                              ? 'bg-slate-50/80 border-slate-200 opacity-80'
+                              : 'bg-white border-slate-200/90'
+                          }`}
                         >
                           {/* Slot Header */}
-                          <div className={`p-3.5 ${theme.headerBg}`}>
+                          <div className={`p-3.5 ${isSlotEnded ? 'bg-slate-100/70 border-b border-slate-200/80' : theme.headerBg}`}>
                             <div className="flex items-center justify-between mb-1.5">
                               <div className="flex items-center gap-2">
-                                <div className={`w-6 h-6 rounded-md ${theme.iconBg} flex items-center justify-center`}>
+                                <div className={`w-6 h-6 rounded-md ${isSlotEnded ? 'bg-slate-200 text-slate-500' : theme.iconBg} flex items-center justify-center`}>
                                   {theme.icon}
                                 </div>
-                                <span className="font-bold text-xs text-slate-900 uppercase tracking-wide">
+                                <span className={`font-bold text-xs uppercase tracking-wide ${isSlotEnded ? 'text-slate-600' : 'text-slate-900'}`}>
                                   {slotConfig.name || `Slot ${slotIdx + 1}`}
                                 </span>
                               </div>
-                              <span className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full border ${theme.badge}`}>
-                                {slotConfig.startTime} – {slotConfig.endTime}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`font-mono font-bold text-xs px-2.5 py-0.5 rounded-full border ${isSlotEnded ? 'bg-slate-200 text-slate-600 border-slate-300' : theme.badge}`}>
+                                  {slotConfig.startTime} – {slotConfig.endTime}
+                                </span>
+                                {isSlotEnded && !isPastDate && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                    Ended
+                                  </span>
+                                )}
+                              </div>
                             </div>
 
                             {/* Slot Capacity / Progress */}
@@ -370,16 +411,26 @@ export default function DoctorSlotScheduleView({
 
                           {/* Slot Bottom CTA */}
                           <div className="p-3 border-t border-slate-100 bg-slate-50/50">
-                            <button
-                              type="button"
-                              onClick={() => onBookSlot(doctor, slotConfig.startTime, slotConfig.id)}
-                              className={`w-full py-1.5 rounded-lg border border-dashed ${theme.dashedBtn} text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors`}
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>
-                                Book in {slotConfig.name || `Slot ${slotIdx + 1}`} ({slotConfig.startTime} – {slotConfig.endTime})
-                              </span>
-                            </button>
+                            {isPastDate ? (
+                              <div className="w-full py-1.5 px-3 rounded-lg bg-slate-100 border border-slate-200/80 text-center text-slate-400 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed select-none">
+                                <span>Past Date — Booking Closed</span>
+                              </div>
+                            ) : isSlotEnded ? (
+                              <div className="w-full py-1.5 px-3 rounded-lg bg-slate-100 border border-slate-200/80 text-center text-slate-400 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-not-allowed select-none">
+                                <span>Slot Ended ({slotConfig.endTime}) — Booking Closed</span>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onBookSlot(doctor, slotConfig.startTime, slotConfig.id)}
+                                className={`w-full py-1.5 rounded-lg border border-dashed ${theme.dashedBtn} text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors`}
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>
+                                  Book in {slotConfig.name || `Slot ${slotIdx + 1}`} ({slotConfig.startTime} – {slotConfig.endTime})
+                                </span>
+                              </button>
+                            )}
                           </div>
                         </div>
                       );

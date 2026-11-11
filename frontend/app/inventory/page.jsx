@@ -19,11 +19,11 @@ import {
 } from 'lucide-react';
 import StockInDrawer from '@/components/pharmacy/StockInDrawer';
 import ManageMedicinePriceModal from '@/components/inventory/ManageMedicinePriceModal';
-import { getMedicines, receiveStockIn, updateMedicine } from '@/services/api';
+import { getMedicines, receiveStockIn, updateMedicine, getCachedData } from '@/services/api';
 
 export default function InventoryPage() {
-  const [medicines, setMedicines] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [medicines, setMedicines] = useState(() => (typeof window !== 'undefined' ? getCachedData('medicines:{}') : null) || []);
+  const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('medicines:{}') : true));
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('ALL');
   const [isStockInOpen, setIsStockInOpen] = useState(false);
@@ -265,10 +265,10 @@ export default function InventoryPage() {
 
         {/* Inventory & Pricing Table */}
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 sm:p-5 shadow-card">
-          {isLoading ? (
+          {isLoading && medicines.length === 0 ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-slate-400">
               <Loader2 className="w-6 h-6 animate-spin text-[#087E80]" />
-              <span className="text-xs font-medium">Loading inventory from PostgreSQL...</span>
+              <span className="text-xs font-medium">Loading inventory...</span>
             </div>
           ) : filteredItems.length === 0 ? (
             <div className="py-12 text-center text-slate-400 text-xs">

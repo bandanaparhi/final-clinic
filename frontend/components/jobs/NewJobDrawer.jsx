@@ -14,6 +14,7 @@ import FormField from './FormField';
 import JobFormSection from './JobFormSection';
 import ClientSearch from './ClientSearch';
 import ToggleRow from './ToggleRow';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function NewJobDrawer() {
   const { isNewJobModalOpen, setIsNewJobModalOpen, addJob, nextJobSerial } = useApp();
@@ -23,11 +24,11 @@ export default function NewJobDrawer() {
     mobile: '',
     service: cleaningServicesData[0]?.name || 'Dermatology Consultation',
     fee: `₹${cleaningServicesData[0]?.baseFee || 800}`,
-    date: '2026-10-26',
+    date: getLocalTodayDate(),
     time: '10:00 AM',
     locationType: 'OPD Cabin 101',
     frequency: 'Initial OPD Visit',
-    address: 'Arogya Skin Clinic, OPD Wing A',
+    address: 'New Life Clinic, OPD Wing A',
     team: cleaningTeams[0] || '',
     notes: '',
     teamNotified: true,
@@ -130,6 +131,8 @@ export default function NewJobDrawer() {
 
     if (!formData.date) {
       newErrors.date = 'Date is required';
+    } else if (formData.date < getLocalTodayDate()) {
+      newErrors.date = 'Appointments cannot be booked for past dates';
     }
 
     if (!formData.time) {
@@ -172,11 +175,11 @@ export default function NewJobDrawer() {
       mobile: '',
       service: cleaningServicesData[0]?.name || 'Dermatology Consultation',
       fee: `₹${cleaningServicesData[0]?.baseFee || 800}`,
-      date: '2026-10-26',
+      date: getLocalTodayDate(),
       time: '10:00 AM',
       locationType: 'OPD Cabin 101',
       frequency: 'Initial OPD Visit',
-      address: 'Arogya Skin Clinic, OPD Wing A',
+      address: 'New Life Clinic, OPD Wing A',
       team: cleaningTeams[0] || '',
       notes: '',
       teamNotified: true,
@@ -309,10 +312,18 @@ export default function NewJobDrawer() {
                   <div className="relative">
                     <input
                       type="date"
+                      min={getLocalTodayDate()}
                       value={formData.date}
                       onChange={(e) => {
-                        setFormData({ ...formData, date: e.target.value });
-                        if (errors.date) setErrors({ ...errors, date: undefined });
+                        const val = e.target.value;
+                        const today = getLocalTodayDate();
+                        if (val && val < today) {
+                          setFormData({ ...formData, date: today });
+                          setErrors({ ...errors, date: 'Past dates are not allowed. Date reset to today.' });
+                        } else {
+                          setFormData({ ...formData, date: val });
+                          if (errors.date) setErrors({ ...errors, date: undefined });
+                        }
                       }}
                       className="w-full pl-2 pr-7 py-1.5 text-xs bg-white border border-slate-200/90 rounded-md text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] shadow-2xs"
                     />

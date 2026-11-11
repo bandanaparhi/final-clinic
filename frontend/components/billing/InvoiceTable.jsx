@@ -61,42 +61,42 @@ export default function InvoiceTable({
     switch (status) {
       case 'Paid':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-950 border border-emerald-300">
+            <span className="w-2 h-2 rounded-full bg-emerald-600" />
             Paid
           </span>
         );
       case 'Pending':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-950 border border-amber-300">
+            <span className="w-2 h-2 rounded-full bg-amber-600" />
             Pending
           </span>
         );
       case 'Partially Paid':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-blue-100 text-blue-950 border border-blue-300">
+            <span className="w-2 h-2 rounded-full bg-blue-600" />
             Partially Paid
           </span>
         );
       case 'Cancelled':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-100 text-rose-950 border border-rose-300">
+            <span className="w-2 h-2 rounded-full bg-rose-600" />
             Cancelled
           </span>
         );
       case 'Refunded':
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-pink-50 text-pink-700 border border-pink-200">
-            <span className="w-1.5 h-1.5 rounded-full bg-pink-500" />
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-purple-100 text-purple-950 border border-purple-300">
+            <span className="w-2 h-2 rounded-full bg-purple-600" />
             Refunded
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">
             {status}
           </span>
         );
@@ -154,9 +154,9 @@ export default function InvoiceTable({
 
       {/* Table Content */}
       <div className="overflow-x-auto w-full">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full text-left border-collapse text-xs font-bold text-black">
           <thead>
-            <tr className="bg-slate-50/90 text-slate-500 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
+            <tr className="bg-slate-100 text-black font-black uppercase text-xs tracking-wider border-b border-slate-300">
               <th className="py-3 px-3.5 w-10 text-center">
                 <input
                   type="checkbox"
@@ -165,20 +165,20 @@ export default function InvoiceTable({
                     selectedItems.length === currentInvoices.length
                   }
                   onChange={handleSelectAll}
-                  className="rounded border-slate-300 text-[#087E80] focus:ring-[#087E80] w-3.5 h-3.5 cursor-pointer"
+                  className="rounded border-slate-300 text-[#087E80] focus:ring-[#087E80] w-4 h-4 cursor-pointer"
                 />
               </th>
               <th className="py-3 px-3.5">
-                <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                   <span>INVOICE NO</span>
-                  <ArrowUpDown className="w-3 h-3" />
+                  <ArrowUpDown className="w-3.5 h-3.5" />
                 </div>
               </th>
               <th className="py-3 px-3.5">DATE & TIME</th>
               <th className="py-3 px-3.5">
-                <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                   <span>PATIENT</span>
-                  <ArrowUpDown className="w-3 h-3" />
+                  <ArrowUpDown className="w-3.5 h-3.5" />
                 </div>
               </th>
               <th className="py-3 px-3.5">SERVICES / ITEMS</th>
@@ -188,20 +188,20 @@ export default function InvoiceTable({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-200">
             {currentInvoices.length === 0 ? (
               <tr>
-                <td colSpan="8" className="py-12 sm:py-16 text-center text-slate-400">
+                <td colSpan="8" className="py-12 sm:py-16 text-center text-black">
                   <div className="flex flex-col items-center justify-center gap-2.5">
-                    <div className="w-10 h-10 rounded-xl bg-slate-100/90 border border-slate-200/80 flex items-center justify-center text-slate-400 mb-0.5">
-                      <FileText className="w-4 h-4" />
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-center text-black mb-0.5">
+                      <FileText className="w-5 h-5" />
                     </div>
-                    <p className="text-xs font-medium text-slate-600">No invoices found matching the selected filters.</p>
+                    <p className="text-sm font-bold text-black">No invoices found matching the selected filters.</p>
                     <Link
                       href="/invoices/new"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors mt-0.5"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-black rounded-lg shadow-sm transition-colors mt-0.5"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      <Plus className="w-4 h-4 stroke-[3]" />
                       <span>Create New Invoice</span>
                     </Link>
                   </div>
@@ -211,8 +211,8 @@ export default function InvoiceTable({
               currentInvoices.map((inv) => (
                 <tr
                   key={inv.id}
-                  className={`hover:bg-slate-50/70 transition-colors ${
-                    selectedItems.includes(inv.id) ? 'bg-teal-50/30' : ''
+                  className={`hover:bg-slate-50 transition-colors ${
+                    selectedItems.includes(inv.id) ? 'bg-teal-50/70' : ''
                   }`}
                 >
                   {/* Select Checkbox */}
@@ -221,19 +221,19 @@ export default function InvoiceTable({
                       type="checkbox"
                       checked={selectedItems.includes(inv.id)}
                       onChange={() => handleSelectItem(inv.id)}
-                      className="rounded border-slate-300 text-[#087E80] focus:ring-[#087E80] w-3.5 h-3.5 cursor-pointer"
+                      className="rounded border-slate-300 text-[#087E80] focus:ring-[#087E80] w-4 h-4 cursor-pointer"
                     />
                   </td>
 
                   {/* Invoice No */}
-                  <td className="py-3 px-3 font-mono font-medium text-slate-900 whitespace-nowrap">
+                  <td className="py-3 px-3 font-mono font-black text-black whitespace-nowrap text-xs sm:text-sm">
                     {inv.invoiceNumber}
                   </td>
 
                   {/* Date & Time */}
                   <td className="py-3 px-3 whitespace-nowrap">
-                    <div className="font-medium text-slate-800">{inv.date}</div>
-                    <div className="text-[11px] text-slate-400">{inv.time || '10:30 AM'}</div>
+                    <div className="font-black text-black">{inv.date}</div>
+                    <div className="text-xs font-bold text-slate-800">{inv.time || '10:30 AM'}</div>
                   </td>
 
                   {/* Patient */}
@@ -243,16 +243,16 @@ export default function InvoiceTable({
                         <img
                           src={inv.patientAvatar}
                           alt={inv.patientName}
-                          className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-200"
+                          className="w-7 h-7 rounded-full object-cover shrink-0 border border-slate-300"
                         />
                       ) : (
-                        <div className="w-7 h-7 rounded-full bg-teal-100 text-[#087E80] font-bold text-[11px] flex items-center justify-center shrink-0">
+                        <div className="w-7 h-7 rounded-full bg-teal-100 text-[#087E80] font-black text-xs flex items-center justify-center shrink-0 border border-teal-300">
                           {inv.patientName.charAt(0)}
                         </div>
                       )}
                       <div>
-                        <div className="font-semibold text-slate-900 text-xs">{inv.patientName}</div>
-                        <div className="text-[11px] text-slate-400 font-mono">{inv.patientId}</div>
+                        <div className="font-black text-black text-xs sm:text-sm">{inv.patientName}</div>
+                        <div className="text-xs font-bold text-slate-800 font-mono">{inv.patientId}</div>
                       </div>
                     </div>
                   </td>
@@ -263,16 +263,16 @@ export default function InvoiceTable({
                       const hasMedicines = inv.items?.some((it) => it.category === 'Medicines' || it.category === 'Pharmacy');
                       return (
                         <>
-                          <div className="font-medium text-slate-800 truncate flex items-center gap-1.5" title={inv.summaryService || inv.items?.[0]?.description}>
+                          <div className="font-bold text-black truncate flex items-center gap-1.5" title={inv.summaryService || inv.items?.[0]?.description}>
                             {hasMedicines && (
                               <span title="Includes prescribed medicines">
-                                <Pill className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                <Pill className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                               </span>
                             )}
                             <span className="truncate">{inv.summaryService || inv.items?.[0]?.description || 'General Consultation'}</span>
                           </div>
                           {inv.summaryItems && (
-                            <div className="text-[11px] text-slate-400 truncate">
+                            <div className="text-xs font-bold text-slate-800 truncate">
                               {inv.summaryItems}
                             </div>
                           )}
@@ -282,12 +282,12 @@ export default function InvoiceTable({
                   </td>
 
                   {/* Amount */}
-                  <td className="py-3 px-3 whitespace-nowrap font-bold text-slate-900">
+                  <td className="py-3 px-3 whitespace-nowrap font-black text-black text-xs sm:text-sm">
                     ₹{inv.total.toLocaleString('en-IN')}
                   </td>
 
                   {/* Payment Method */}
-                  <td className="py-3 px-3 whitespace-nowrap text-slate-700 font-medium text-xs">
+                  <td className="py-3 px-3 whitespace-nowrap text-black font-bold text-xs">
                     {inv.paymentMethod || '—'}
                   </td>
 
@@ -297,29 +297,29 @@ export default function InvoiceTable({
                       {/* View Button */}
                       <button
                         onClick={() => onViewInvoice(inv)}
-                        className="p-1.5 text-slate-400 hover:text-[#087E80] hover:bg-teal-50 rounded-lg transition-colors border border-slate-200/80"
+                        className="p-1.5 text-black hover:text-[#087E80] hover:bg-teal-50 rounded-lg transition-colors border border-slate-300"
                         title="View Invoice"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <Eye className="w-3.5 h-3.5 stroke-[2.5]" />
                       </button>
 
                       {/* Print Button */}
                       <button
                         onClick={() => onPrintInvoice(inv)}
-                        className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200/80"
+                        className="p-1.5 text-black hover:bg-slate-100 rounded-lg transition-colors border border-slate-300"
                         title="Print Invoice"
                       >
-                        <Printer className="w-3.5 h-3.5" />
+                        <Printer className="w-3.5 h-3.5 stroke-[2.5]" />
                       </button>
 
                       {/* More Menu Dropdown */}
                       <div className="relative">
                         <button
                           onClick={() => setOpenDropdownId(openDropdownId === inv.id ? null : inv.id)}
-                          className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200/80"
+                          className="p-1.5 text-black hover:bg-slate-100 rounded-lg transition-colors border border-slate-300"
                           title="More Actions"
                         >
-                          <MoreVertical className="w-3.5 h-3.5" />
+                          <MoreVertical className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
 
                         {openDropdownId === inv.id && (

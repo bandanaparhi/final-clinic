@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { useApp } from '@/context/AppContext';
 import {
   Plus,
   PackagePlus,
@@ -37,18 +39,28 @@ import {
   dispenseMedicines,
   getStockMovements,
   getDispensingHistory,
+  getCachedData,
 } from '@/services/api';
 import { initialSuppliers } from '@/data/mockSuppliers';
 import { initialPrescriptions } from '@/data/mockPrescriptions';
 
 export default function PharmacyPage() {
+  const router = useRouter();
+  const { user } = useApp();
+
+  useEffect(() => {
+    if (user && (user.role || '').toLowerCase() === 'doctor') {
+      router.replace('/prescriptions');
+    }
+  }, [user, router]);
+
   // Database-backed State
-  const [medicines, setMedicines] = useState([]);
+  const [medicines, setMedicines] = useState(() => (typeof window !== 'undefined' ? getCachedData('medicines:{}') : null) || []);
   const [prescriptions, setPrescriptions] = useState(initialPrescriptions);
   const [dispensingHistory, setDispensingHistory] = useState([]);
   const [stockMovements, setStockMovements] = useState([]);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('medicines:{}') : true));
   const [toastMessage, setToastMessage] = useState(null);
 
   // Main Section Tab & Sub-filters
@@ -76,6 +88,23 @@ export default function PharmacyPage() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
+
+  // Handle sidebar navigation queries (tab=dispense, near-expiry, low-stock)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      if (tab === 'dispense') {
+        setIsDispenseOpen(true);
+      } else if (tab === 'near-expiry') {
+        setMainTab('inventory');
+        setInventorySubTab('expiring');
+      } else if (tab === 'low-stock') {
+        setMainTab('inventory');
+        setInventorySubTab('low-stock');
+      }
+    }
+  }, []);
 
   // Fetch all data directly from PostgreSQL backend
   const loadPharmacyData = useCallback(async () => {
@@ -359,11 +388,11 @@ export default function PharmacyPage() {
           onSubTabChange={setInventorySubTab}
         />
 
-        {/* Loading Spinner */}
-        {isLoading ? (
+        {/* Loading Spinner only on cold initial fetch */}
+        {isLoading && medicines.length === 0 ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-400">
             <Loader2 className="w-6 h-6 animate-spin text-[#087E80]" />
-            <span className="text-xs font-medium">Loading inventory from PostgreSQL...</span>
+            <span className="text-xs font-medium">Loading inventory...</span>
           </div>
         ) : (
           <>

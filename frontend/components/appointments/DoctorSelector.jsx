@@ -11,6 +11,7 @@ import {
   Calendar,
   Sparkles,
   AlertCircle,
+  X,
 } from 'lucide-react';
 import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
 
@@ -77,9 +78,10 @@ export default function DoctorSelector({
       // Filter by search query if any
       if (query) {
         const nameMatch = (doc.name || '').toLowerCase().includes(query);
-        const specMatch = (doc.specialization || '').toLowerCase().includes(query);
+        const specMatch = (doc.specialization || doc.specialty || '').toLowerCase().includes(query);
         const roomMatch = (doc.room || '').toLowerCase().includes(query);
-        if (!nameMatch && !specMatch && !roomMatch) return;
+        const phoneMatch = (doc.phone || '').toLowerCase().includes(query);
+        if (!nameMatch && !specMatch && !roomMatch && !phoneMatch) return;
       }
 
       const slots = getDoctorSlotsForDay(doc, date);
@@ -311,10 +313,20 @@ export default function DoctorSelector({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search by doctor name or specialty..."
-                className="w-full text-xs pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                placeholder="Search by doctor name, specialty, or room..."
+                className="w-full text-xs pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
                 autoFocus
               />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2 top-2 p-0.5 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
 

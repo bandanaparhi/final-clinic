@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, text
 from datetime import datetime, date, timezone
 
 from app.db.session import get_db
@@ -9,34 +9,70 @@ from app.models.doctor import Doctor
 from app.models.appointment import Appointment
 from app.models.billing import Invoice
 from app.models.pharmacy import Medicine
+from app.models.auth import User
+from app.api.deps import require_permission
+from app.core.cache import fast_cache
+
+import time
 
 router = APIRouter()
 
+METRICS_CACHE_KEY = "dashboard:metrics"
+METRICS_CACHE_TTL = 60.0  # seconds
+
+def invalidate_dashboard_cache():
+    fast_cache.invalidate_prefix("dashboard")
+
 
 @router.get("/metrics")
-def get_dashboard_metrics(db: Session = Depends(get_db)):
+def get_dashboard_metrics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("dashboard:view")),
+):
     """
     Overview analytics for dashboard KPI cards, charts, and activities strictly calculated from DB.
+    Cached in memory with automatic invalidation to ensure lightning-fast responses.
     """
-    today_str = date.today().isoformat()
+    cached = fast_cache.get(METRICS_CACHE_KEY)
+    if cached is not None:
+        return cached
 
-    # 1. Patients
+    today_str = date.today().isoformat()
     now = datetime.now(timezone.utc)
     start_of_month = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
-    total_patients = db.query(Patient).count()
-    new_patients_this_month = (
-        db.query(Patient)
-        .filter(Patient.created_at >= start_of_month)
-        .count()
-    )
+
+    # Fast consolidated SQL query for all counts in ONE database round-trip
+    try:
+        counts = db.execute(text("""
+            SELECT 
+                (SELECT count(*) FROM patients) as total_patients,
+                (SELECT count(*) FROM patients WHERE created_at >= :som) as new_patients_this_month,
+                (SELECT count(*) FROM doctors) as total_doctors,
+                (SELECT count(*) FROM doctors WHERE status != 'Inactive') as doctors_on_duty,
+                (SELECT count(*) FROM doctors WHERE available = true) as available_doctors,
+                (SELECT count(*) FROM doctors WHERE available = false) as in_consultation_doctors,
+                (SELECT count(*) FROM medicines WHERE stock_qty <= reorder_level) as low_stock_count
+        """), {"som": start_of_month}).mappings().one()
+
+        total_patients = counts["total_patients"] or 0
+        new_patients_this_month = counts["new_patients_this_month"] or 0
+        total_doctors = counts["total_doctors"] or 0
+        doctors_on_duty = counts["doctors_on_duty"] or 0
+        available_doctors = counts["available_doctors"] or 0
+        in_consultation_doctors = counts["in_consultation_doctors"] or 0
+        low_stock_count = counts["low_stock_count"] or 0
+    except Exception:
+        # Fallback to ORM queries if SQL text fails
+        total_patients = db.query(Patient).count()
+        new_patients_this_month = db.query(Patient).filter(Patient.created_at >= start_of_month).count()
+        total_doctors = db.query(Doctor).count()
+        doctors_on_duty = db.query(Doctor).filter(Doctor.status != "Inactive").count()
+        available_doctors = db.query(Doctor).filter(Doctor.available == True).count()
+        in_consultation_doctors = db.query(Doctor).filter(Doctor.available == False).count()
+        low_stock_count = db.query(Medicine).filter(Medicine.stock_qty <= Medicine.reorder_level).count()
+
     active_patients = total_patients
     new_patients_this_week = total_patients
-
-    # 2. Doctors
-    total_doctors = db.query(Doctor).count()
-    doctors_on_duty = db.query(Doctor).filter(Doctor.status != "Inactive").count()
-    available_doctors = db.query(Doctor).filter(Doctor.available == True).count()
-    in_consultation_doctors = db.query(Doctor).filter(Doctor.available == False).count()
 
     # 3. Appointments
     all_appointments = db.query(Appointment).order_by(Appointment.serial_no.asc()).all()
@@ -71,7 +107,48 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
         db.query(Medicine).filter(Medicine.stock_qty <= Medicine.reorder_level).count()
     )
 
-    # 6. Dynamic Revenue Chart Data calculated from DB
+    # 6. Detailed Revenue Analytics (Doctors, Medicines, Clinic Services)
+    def compute_revenue_breakdown(inv_list):
+        doc_totals = {}
+        med_rev = 0.0
+        srv_totals = {}
+        for inv in inv_list:
+            doc = inv.doctor_name or "General Physician"
+            doc_totals[doc] = doc_totals.get(doc, 0.0) + (inv.net_payable or 0.0)
+            
+            # Line items breakdown
+            items = inv.items or []
+            if not items:
+                # Fallback to legacy fields
+                med_val = inv.subtotal_medicines or 0.0
+                srv_val = (inv.subtotal_services or inv.subtotal or inv.net_payable or 0.0) - med_val
+                med_rev += med_val
+                if srv_val > 0:
+                    srv_totals["Consultation"] = srv_totals.get("Consultation", 0.0) + srv_val
+            else:
+                for it in items:
+                    cat = (it.get("category") or "").strip()
+                    tot = float(it.get("total") or 0.0)
+                    if "med" in cat.lower() or "pharm" in cat.lower():
+                        med_rev += tot
+                    else:
+                        c_name = cat if cat else "Clinical Services"
+                        srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
+
+        doc_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(doc_totals.items(), key=lambda x: x[1], reverse=True)]
+        srv_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(srv_totals.items(), key=lambda x: x[1], reverse=True)]
+        total_srv = sum(s["revenue"] for s in srv_list)
+        total_doc = sum(d["revenue"] for d in doc_list)
+        return {
+            "doctor_revenue": {"total": round(total_doc, 2), "doctors": doc_list},
+            "medicine_revenue": {"total": round(med_rev, 2)},
+            "service_revenue": {"total": round(total_srv, 2), "services": srv_list},
+        }
+
+    day_breakdown = compute_revenue_breakdown(today_invoices)
+    all_breakdown = compute_revenue_breakdown(all_invoices)
+
+    # Dynamic Revenue Chart Data calculated from DB
     today_morning_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["08", "09", "10"]))
     today_midday_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["11", "12", "01"]))
     today_afternoon_rev = sum(inv.net_payable or 0.0 for inv in today_invoices if any(h in (inv.time or "") for h in ["02", "03", "04"]))
@@ -86,6 +163,111 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
     midday_jobs = len([a for a in all_appointments if any(h in (a.start_time or "") for h in ["11", "12", "01"])])
     afternoon_jobs = len([a for a in all_appointments if any(h in (a.start_time or "") for h in ["02", "03", "04"])])
     evening_jobs = len([a for a in all_appointments if any(h in (a.start_time or "") for h in ["05", "06", "07"])])
+
+    # Medicine revenue time distribution
+    today_med_morning = sum(
+        float(it.get("total") or 0.0)
+        for inv in today_invoices if any(h in (inv.time or "") for h in ["08", "09", "10"])
+        for it in (inv.items or []) if "med" in (it.get("category") or "").lower()
+    )
+    today_med_midday = sum(
+        float(it.get("total") or 0.0)
+        for inv in today_invoices if any(h in (inv.time or "") for h in ["11", "12", "01"])
+        for it in (inv.items or []) if "med" in (it.get("category") or "").lower()
+    )
+    today_med_afternoon = sum(
+        float(it.get("total") or 0.0)
+        for inv in today_invoices if any(h in (inv.time or "") for h in ["02", "03", "04"])
+        for it in (inv.items or []) if "med" in (it.get("category") or "").lower()
+    )
+
+    all_med_morning = sum(
+        float(it.get("total") or 0.0)
+        for inv in all_invoices if any(h in (inv.time or "") for h in ["08", "09", "10"])
+        for it in (inv.items or []) if "med" in (it.get("category") or "").lower()
+    )
+    all_med_midday = sum(
+        float(it.get("total") or 0.0)
+        for inv in all_invoices if any(h in (inv.time or "") for h in ["11", "12", "01"])
+        for it in (inv.items or []) if "med" in (it.get("category") or "").lower()
+    )
+    all_med_afternoon = sum(
+        float(it.get("total") or 0.0)
+        for inv in all_invoices if any(h in (inv.time or "") for h in ["02", "03", "04"])
+        for it in (inv.items or []) if "med" in (it.get("category") or "").lower()
+    )
+
+    tot_med = all_breakdown["medicine_revenue"]["total"]
+    tot_day_med = day_breakdown["medicine_revenue"]["total"]
+
+    med_day_chart = [
+        {"label": "08 AM", "revenue": 0},
+        {"label": "10 AM", "revenue": round(today_med_morning, 2)},
+        {"label": "12 PM", "revenue": round(today_med_morning + today_med_midday, 2)},
+        {"label": "02 PM", "revenue": round(today_med_morning + today_med_midday + today_med_afternoon, 2)},
+        {"label": "04 PM", "revenue": round(tot_day_med, 2)},
+        {"label": "06 PM", "revenue": round(tot_day_med, 2)},
+        {"label": "Now", "revenue": round(tot_day_med, 2)},
+    ]
+    med_week_chart = [
+        {"label": "Mon", "revenue": round(all_med_morning, 2)},
+        {"label": "Tue", "revenue": round(all_med_midday, 2)},
+        {"label": "Wed", "revenue": round(all_med_afternoon, 2)},
+        {"label": "Thu", "revenue": round(tot_med, 2)},
+        {"label": "Fri", "revenue": round(tot_med, 2)},
+        {"label": "Sat", "revenue": round(tot_med, 2)},
+        {"label": "Sun", "revenue": round(tot_med, 2)},
+    ]
+    med_month_chart = [
+        {"label": "Wk 1", "revenue": round(all_med_morning, 2)},
+        {"label": "Wk 2", "revenue": round(all_med_morning + all_med_midday, 2)},
+        {"label": "Wk 3", "revenue": round(tot_med, 2)},
+        {"label": "Wk 4", "revenue": round(tot_med, 2)},
+    ]
+
+    # Service revenue time trends
+    srv_day_chart = [
+        {"label": "08 AM", "revenue": 0},
+        {"label": "10 AM", "revenue": round(max(0, today_morning_rev - today_med_morning), 2)},
+        {"label": "12 PM", "revenue": round(max(0, (today_morning_rev + today_midday_rev) - (today_med_morning + today_med_midday)), 2)},
+        {"label": "02 PM", "revenue": round(max(0, (today_morning_rev + today_midday_rev + today_afternoon_rev) - (today_med_morning + today_med_midday + today_med_afternoon)), 2)},
+        {"label": "04 PM", "revenue": round(day_breakdown["service_revenue"]["total"], 2)},
+        {"label": "06 PM", "revenue": round(day_breakdown["service_revenue"]["total"], 2)},
+        {"label": "Now", "revenue": round(day_breakdown["service_revenue"]["total"], 2)},
+    ]
+    srv_week_chart = [
+        {"label": "Mon", "revenue": round(max(0, morning_rev - all_med_morning), 2)},
+        {"label": "Tue", "revenue": round(max(0, midday_rev - all_med_midday), 2)},
+        {"label": "Wed", "revenue": round(max(0, afternoon_rev - all_med_afternoon), 2)},
+        {"label": "Thu", "revenue": round(all_breakdown["service_revenue"]["total"], 2)},
+        {"label": "Fri", "revenue": round(all_breakdown["service_revenue"]["total"], 2)},
+        {"label": "Sat", "revenue": round(all_breakdown["service_revenue"]["total"], 2)},
+        {"label": "Sun", "revenue": round(all_breakdown["service_revenue"]["total"], 2)},
+    ]
+    srv_month_chart = [
+        {"label": "Wk 1", "revenue": round(max(0, morning_rev - all_med_morning), 2)},
+        {"label": "Wk 2", "revenue": round(max(0, (morning_rev + midday_rev) - (all_med_morning + all_med_midday)), 2)},
+        {"label": "Wk 3", "revenue": round(all_breakdown["service_revenue"]["total"], 2)},
+        {"label": "Wk 4", "revenue": round(all_breakdown["service_revenue"]["total"], 2)},
+    ]
+
+    revenue_analytics = {
+        "doctors": {
+            "Day": day_breakdown["doctor_revenue"],
+            "Week": all_breakdown["doctor_revenue"],
+            "Month": all_breakdown["doctor_revenue"],
+        },
+        "medicines": {
+            "Day": {"total": day_breakdown["medicine_revenue"]["total"], "trend": med_day_chart},
+            "Week": {"total": all_breakdown["medicine_revenue"]["total"], "trend": med_week_chart},
+            "Month": {"total": all_breakdown["medicine_revenue"]["total"], "trend": med_month_chart},
+        },
+        "services": {
+            "Day": {"total": day_breakdown["service_revenue"]["total"], "services": day_breakdown["service_revenue"]["services"], "trend": srv_day_chart},
+            "Week": {"total": all_breakdown["service_revenue"]["total"], "services": all_breakdown["service_revenue"]["services"], "trend": srv_week_chart},
+            "Month": {"total": all_breakdown["service_revenue"]["total"], "services": all_breakdown["service_revenue"]["services"], "trend": srv_month_chart},
+        },
+    }
 
     day_chart = [
         {"label": "08 AM", "revenue": 0, "jobs": 0},
@@ -130,9 +312,15 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
             "subtitle": f"{apt.doctor_name} · {apt.specialization or 'OPD Cabin'}",
             "time": f"{apt.date} · {apt.start_time}",
             "status": apt.status,
+            "patient_name": apt.patient_name,
+            "doctor_name": apt.doctor_name,
+            "specialty": apt.specialization or "General Medicine",
+            "appointment_date": apt.date,
+            "appointment_time": apt.start_time,
+            "appointment_type": apt.appointment_type,
         })
 
-    return {
+    result = {
         "total_patients": total_patients,
         "new_patients_this_month": new_patients_this_month,
         "active_patients": active_patients,
@@ -157,6 +345,9 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
         "low_stock_alerts": low_stock_count,
         "active_branch": "Arogya Skin Clinic",
         "revenue_chart_data": revenue_chart_data,
+        "revenue_analytics": revenue_analytics,
         "upcoming_activities": upcoming_activities,
     }
+    fast_cache.set(METRICS_CACHE_KEY, result, ttl=METRICS_CACHE_TTL)
+    return result
 

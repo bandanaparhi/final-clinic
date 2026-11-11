@@ -18,6 +18,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Users,
+  ExternalLink,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -278,6 +279,14 @@ export default function DoctorDetailsDrawer({
             </button>
 
             <div className="flex items-center gap-2">
+              <Link
+                href={`/staff/${doctor.id}`}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#087E80] text-[#087E80] hover:bg-teal-50 text-xs font-semibold transition-colors"
+                title="Open dedicated Doctor Profile Page"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Full Profile</span>
+              </Link>
               <Link
                 href="/appointments"
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors"

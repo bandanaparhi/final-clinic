@@ -3,24 +3,19 @@
 import React, { useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
-import ClientTabs from '@/components/clients/ClientTabs';
 import ClientStats from '@/components/clients/ClientStats';
 import ClientToolbar from '@/components/clients/ClientToolbar';
 import ClientsTable from '@/components/clients/ClientsTable';
-import NewClientRegistrationForm from '@/components/clients/NewClientRegistrationForm';
 import ClientDetailsDrawer from '@/components/clients/ClientDetailsDrawer';
 import EditClientDrawer from '@/components/clients/EditClientDrawer';
 import DeleteClientDialog from '@/components/clients/DeleteClientDialog';
-import DocPreviewModal from '@/components/clients/DocPreviewModal';
 
 export default function ClientsPage() {
   const {
     clients,
-    setActiveDocPreview,
     searchQuery,
   } = useApp();
 
-  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'add'
   const [searchTerm, setSearchTerm] = useState('');
 
   // Combined search filtering
@@ -40,49 +35,69 @@ export default function ClientsPage() {
     );
   });
 
+  // Export Patients to CSV
+  const handleExportCSV = () => {
+    if (!filteredClients || filteredClients.length === 0) return;
+    const headers = [
+      'UHID',
+      'Patient Name',
+      'Age',
+      'Gender',
+      'Blood Group',
+      'Mobile',
+      'Specialty / Department',
+      'Consulting Doctor',
+      'Address',
+      'Diagnosis',
+      'Allergies',
+    ];
+    const rows = filteredClients.map((c) =>
+      [
+        `"${c.id || ''}"`,
+        `"${(c.name || '').replace(/"/g, '""')}"`,
+        `"${c.age || ''}"`,
+        `"${c.gender || ''}"`,
+        `"${c.blood_group || c.bloodGroup || ''}"`,
+        `"${c.mobile || ''}"`,
+        `"${(c.type || c.department || 'General OPD').replace(/"/g, '""')}"`,
+        `"${(c.doctor || '').replace(/"/g, '""')}"`,
+        `"${(c.address || '').replace(/"/g, '""')}"`,
+        `"${(c.diagnosis || '').replace(/"/g, '""')}"`,
+        `"${(c.allergies || '').replace(/"/g, '""')}"`,
+      ].join(',')
+    );
+
+    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement('a');
+    link.setAttribute('href', encodedUri);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    link.setAttribute('download', `patients_directory_${todayStr}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
-    <DashboardLayout title={activeTab === 'add' ? 'New Patient Registration' : 'Patients'}>
-      <div className="w-full min-w-0">
-        {/* Client Top Tabs: All Clients / Add Client */}
-        <ClientTabs
-          activeTab={activeTab}
-          onTabChange={(tab) => setActiveTab(tab)}
+    <DashboardLayout title="Patients">
+      <div className="w-full min-w-0 space-y-4">
+        {/* 3 Summary Cards */}
+        <ClientStats />
+
+        {/* Toolbar: Search & Export */}
+        <ClientToolbar
+          searchTerm={searchTerm}
+          setSearchTerm={setSearchTerm}
+          onExport={handleExportCSV}
         />
 
-        {activeTab === 'all' ? (
-          /* All Clients View matching screenshot */
-          <div className="w-full min-w-0 space-y-4">
-            {/* 3 Summary Cards */}
-            <ClientStats />
-
-            {/* Toolbar: Blank Form, Blank Agreement, Search, + New Client */}
-            <ClientToolbar
-              searchTerm={searchTerm}
-              setSearchTerm={setSearchTerm}
-              onOpenNewClient={() => setActiveTab('add')}
-              onOpenBlankForm={() => setActiveDocPreview('registration')}
-              onOpenBlankAgreement={() => setActiveDocPreview('agreement')}
-            />
-
-            {/* Dense Clients Table */}
-            <ClientsTable
-              clients={filteredClients}
-              onOpenNewClient={() => setActiveTab('add')}
-            />
-          </div>
-        ) : (
-          /* Add Client View — Full-Width Optimized Two-Column Registration Form */
-          <NewClientRegistrationForm
-            onCancel={() => setActiveTab('all')}
-            onSuccess={() => setActiveTab('all')}
-          />
-        )}
+        {/* Dense Clients Table */}
+        <ClientsTable clients={filteredClients} />
 
         {/* Action Drawers and Dialogs */}
         <ClientDetailsDrawer />
         <EditClientDrawer />
         <DeleteClientDialog />
-        <DocPreviewModal />
       </div>
     </DashboardLayout>
   );

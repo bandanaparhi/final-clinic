@@ -122,6 +122,121 @@ export function getDoctorSlotsForDay(doctor, dateOrDayKey) {
 }
 
 /**
+ * Convert time string like "09:00 AM", "01:00 PM" into minutes from midnight (0..1439)
+ */
+export function parseTimeToMinutes(timeStr) {
+  if (!timeStr) return 0;
+  const match = timeStr.trim().match(/(\d+):(\d+)\s*(AM|PM)?/i);
+  if (!match) return 0;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const ampm = match[3] ? match[3].toUpperCase() : null;
+
+  if (ampm === 'PM' && hours < 12) hours += 12;
+  if (ampm === 'AM' && hours === 12) hours = 0;
+
+  return hours * 60 + minutes;
+}
+
+/**
+ * Check if a specific slot timing has passed for a given date
+ * (Only applies if date is TODAY and current time exceeds the slot's endTime)
+ */
+export function isSlotExpiredForDate(slot, dateStr) {
+  if (!slot || !dateStr) return false;
+
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const todayIso = `${y}-${m}-${d}`;
+
+  let targetDateIso = dateStr;
+  if (dateStr.includes('/')) {
+    const parts = dateStr.split('/');
+    if (parts.length === 3) {
+      targetDateIso = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+    }
+  } else {
+    targetDateIso = dateStr.slice(0, 10);
+  }
+
+  // If date is in the past, all slots are closed
+  if (targetDateIso < todayIso) return true;
+
+  // If date is in the future, slots haven't happened yet -> not expired
+  if (targetDateIso > todayIso) return false;
+
+  // Date is TODAY: compare current time with slot end time
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const endTimeStr = slot.endTime || slot.end_time || slot.startTime || slot.start_time;
+  const endMinutes = parseTimeToMinutes(endTimeStr);
+
+  return currentMinutes >= endMinutes;
+}
+
+/**
+ * Select the most suitable active slot according to current time:
+ * - If currentSelectedId is provided, valid, and not expired, keep it.
+ * - If date is TODAY, pick the currently ongoing slot or the next upcoming non-expired slot.
+ * - Otherwise, automatically select the first non-expired slot.
+ */
+export function getAutoSelectedSlotId(slots, dateStr, currentSelectedId = null) {
+  if (!slots || slots.length === 0) return '';
+
+  const activeSlots = slots.filter((s) => !isSlotExpiredForDate(s, dateStr));
+  if (activeSlots.length === 0) return '';
+
+  // If currently selected slot is still valid and not expired, keep it
+  if (currentSelectedId && activeSlots.some((s) => s.id === currentSelectedId)) {
+    return currentSelectedId;
+  }
+
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  const todayIso = `${y}-${m}-${d}`;
+
+  let targetDateIso = dateStr;
+  if (dateStr && dateStr.includes('/')) {
+    const parts = dateStr.split('/');
+    if (parts.length === 3) {
+      targetDateIso = `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+    }
+  } else if (dateStr) {
+    targetDateIso = dateStr.slice(0, 10);
+  }
+
+  // If date is TODAY: prioritize ongoing slot, or first upcoming slot
+  if (targetDateIso === todayIso) {
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+    // 1. Is any active slot ongoing right now? (start <= now < end)
+    const ongoingSlot = activeSlots.find((s) => {
+      const startMin = parseTimeToMinutes(s.startTime || s.start_time);
+      const endMin = parseTimeToMinutes(s.endTime || s.end_time);
+      return currentMinutes >= startMin && currentMinutes < endMin;
+    });
+    if (ongoingSlot) {
+      return ongoingSlot.id;
+    }
+
+    // 2. Otherwise find the earliest upcoming slot (start > currentMinutes)
+    const upcomingSlot = activeSlots.find((s) => {
+      const startMin = parseTimeToMinutes(s.startTime || s.start_time);
+      return startMin > currentMinutes;
+    });
+    if (upcomingSlot) {
+      return upcomingSlot.id;
+    }
+  }
+
+  // Fallback to first active slot
+  return activeSlots[0].id;
+}
+
+/**
  * Format schedule summary for table display (e.g. "Mon-Fri: 2 slots · Sat: 1 slot")
  */
 export function formatDoctorScheduleSummary(doctor) {

@@ -12,6 +12,8 @@ import {
   Filter,
   X,
   Calendar,
+  CalendarPlus,
+  Plus,
   Settings,
 } from 'lucide-react';
 import { getDoctorSlotsForDay } from '@/data/doctorSlots';
@@ -21,6 +23,8 @@ export default function TodayAvailableDoctors({
   selectedDate,
   selectedDoctorId = 'All Doctors',
   onSelectDoctor,
+  onBookDoctor,
+  onFilterDoctor,
   onManageAvailability,
 }) {
   const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -75,6 +79,16 @@ export default function TodayAvailableDoctors({
     return doctors.find((d) => d.id === selectedDoctorId);
   }, [doctors, selectedDoctorId]);
 
+  const todayIso = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+
+  const isToday = selectedDate === todayIso;
+
   return (
     <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 sm:p-4 shadow-2xs space-y-3 transition-all">
       {/* Head Bar */}
@@ -86,18 +100,26 @@ export default function TodayAvailableDoctors({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="font-bold text-sm text-slate-900 leading-tight">
-                Today&apos;s Available Doctors
+                {isToday ? "Today's Available Doctors" : `Available Doctors on ${currentDayName}`}
               </h2>
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>{availableDoctors.length} On Duty</span>
+              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
+                isToday
+                  ? 'text-emerald-700 bg-emerald-50 border border-emerald-200/80'
+                  : 'text-amber-800 bg-amber-50 border border-amber-200/80'
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${isToday ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                <span>
+                  {availableDoctors.length} {isToday ? 'On Duty Today' : 'Scheduled'}
+                </span>
               </span>
             </div>
             <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
               <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
               <span>{formattedDate}</span>
               <span className="text-slate-300">•</span>
-              <span className="font-medium text-slate-600">{currentDayName} OPD Roster</span>
+              <span className="font-medium text-slate-600">
+                {currentDayName} OPD Roster {isToday ? '(Today)' : '(Scheduled Roster)'}
+              </span>
             </p>
           </div>
         </div>
@@ -144,105 +166,175 @@ export default function TodayAvailableDoctors({
             return (
               <div
                 key={doc.id}
-                onClick={() => onSelectDoctor && onSelectDoctor(doc.id)}
-                className={`group relative rounded-xl border p-3 transition-all cursor-pointer ${
+                onClick={() => {
+                  if (onBookDoctor) {
+                    onBookDoctor(doc);
+                  } else if (onSelectDoctor) {
+                    onSelectDoctor(doc.id);
+                  }
+                }}
+                className={`group relative rounded-xl border p-3.5 transition-all cursor-pointer flex flex-col justify-between ${
                   isSelected
-                    ? 'bg-teal-50/70 border-[#087E80] ring-2 ring-[#087E80]/20 shadow-xs'
-                    : 'bg-slate-50/50 hover:bg-white border-slate-200 hover:border-teal-300 hover:shadow-xs'
+                    ? 'bg-teal-50/80 border-[#087E80] ring-2 ring-[#087E80]/20 shadow-sm'
+                    : 'bg-white hover:bg-slate-50 border-slate-300 hover:border-[#087E80] hover:shadow-md'
                 }`}
               >
-                {/* Top Section: Avatar & Info */}
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <div className="relative shrink-0">
-                    <div
-                      className={`w-9 h-9 rounded-lg font-bold text-xs flex items-center justify-center transition-colors ${
-                        isSelected
-                          ? 'bg-[#087E80] text-white shadow-xs'
-                          : 'bg-teal-50 text-[#087E80] border border-teal-200 group-hover:bg-[#087E80] group-hover:text-white'
-                      }`}
-                    >
-                      {doc.avatar || doc.name?.replace('Dr.', '').trim().charAt(0) || 'D'}
-                    </div>
-                    <span
-                      className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"
-                      title="Available Today"
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <h3
-                        className={`text-xs font-bold truncate transition-colors ${
-                          isSelected ? 'text-[#087E80]' : 'text-slate-900 group-hover:text-[#087E80]'
+                <div>
+                  {/* Top Section: Avatar & Info */}
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="relative shrink-0">
+                      <div
+                        className={`w-9 h-9 rounded-lg font-black text-xs flex items-center justify-center transition-colors ${
+                          isSelected
+                            ? 'bg-[#087E80] text-white shadow-xs'
+                            : 'bg-teal-50 text-[#087E80] border border-teal-200 group-hover:bg-[#087E80] group-hover:text-white'
                         }`}
                       >
-                        {doc.name}
-                      </h3>
-                      {isSelected ? (
-                        <span className="shrink-0 text-[10px] font-semibold text-teal-800 bg-teal-100/90 px-1.5 py-0.5 rounded flex items-center gap-0.5">
-                          <CheckCircle2 className="w-2.5 h-2.5" />
-                          Active
-                        </span>
-                      ) : (
-                        <span className="shrink-0 text-[10px] font-medium text-slate-500 bg-white border border-slate-200/80 px-1.5 py-0.5 rounded opacity-80 group-hover:opacity-100">
-                          OPD
-                        </span>
+                        {doc.avatar || doc.name?.replace('Dr.', '').trim().charAt(0) || 'D'}
+                      </div>
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-emerald-500 border-2 border-white rounded-full"
+                        title="Available Today"
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <h3
+                          className={`text-xs font-black truncate transition-colors ${
+                            isSelected ? 'text-[#087E80]' : 'text-black group-hover:text-[#087E80]'
+                          }`}
+                        >
+                          {doc.name}
+                        </h3>
+                        {isSelected ? (
+                          <span className="shrink-0 text-[10px] font-black text-teal-900 bg-teal-100 px-1.5 py-0.5 rounded flex items-center gap-0.5 border border-teal-300">
+                            <CheckCircle2 className="w-2.5 h-2.5" />
+                            Selected
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                            On Duty
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-[11px] text-[#087E80] font-extrabold truncate mt-0.5">
+                        {doc.specialization || 'General OPD'}
+                      </div>
+
+                      {/* Room & Fee */}
+                      <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-700">
+                        {doc.room && (
+                          <span className="flex items-center gap-0.5 font-mono font-bold text-slate-800 bg-slate-100 px-1 py-0.2 rounded border border-slate-200">
+                            <MapPin className="w-2.5 h-2.5 text-slate-500" />
+                            {doc.room}
+                          </span>
+                        )}
+                        {(doc.consultationFee || doc.consultation_fee) && (
+                          <span className="font-extrabold text-emerald-800">
+                            {doc.consultationFee || doc.consultation_fee}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Timings row */}
+                  <div className="mt-2.5 pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {slot1Time && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onBookDoctor) {
+                              onBookDoctor(doc, slot1.startTime);
+                            } else if (onSelectDoctor) {
+                              onSelectDoctor(doc.id, slot1.startTime);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 bg-white hover:bg-teal-50 border border-slate-200/90 hover:border-teal-400 px-1.5 py-0.5 rounded text-slate-800 font-mono font-bold transition-colors shadow-2xs cursor-pointer"
+                          title={`Select ${slot1.name || 'Morning Slot'} (${slot1Time})`}
+                        >
+                          <Clock className="w-2.5 h-2.5 text-[#087E80]" />
+                          <span>{slot1Time}</span>
+                        </button>
+                      )}
+                      {slot2Time && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (onBookDoctor) {
+                              onBookDoctor(doc, slot2.startTime);
+                            } else if (onSelectDoctor) {
+                              onSelectDoctor(doc.id, slot2.startTime);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 bg-white hover:bg-amber-50 border border-slate-200/90 hover:border-amber-400 px-1.5 py-0.5 rounded text-slate-800 font-mono font-bold transition-colors shadow-2xs cursor-pointer"
+                          title={`Select ${slot2.name || 'Evening Slot'} (${slot2Time})`}
+                        >
+                          <Clock className="w-2.5 h-2.5 text-amber-600" />
+                          <span>{slot2Time}</span>
+                        </button>
+                      )}
+                      {!slot1Time && !slot2Time && (
+                        <span className="text-slate-500 italic font-semibold">Full day OPD</span>
                       )}
                     </div>
 
-                    <div className="text-[11px] text-[#087E80] font-medium truncate mt-0.5">
-                      {doc.specialization || 'General OPD'}
-                    </div>
-
-                    {/* Room & Fee */}
-                    <div className="flex items-center gap-2 mt-1 text-[10px] text-slate-500">
-                      {doc.room && (
-                        <span className="flex items-center gap-0.5 font-mono text-slate-600 bg-white/80 px-1 py-0.2 rounded border border-slate-200/60">
-                          <MapPin className="w-2.5 h-2.5 text-slate-400" />
-                          {doc.room}
-                        </span>
-                      )}
-                      {(doc.consultationFee || doc.consultation_fee) && (
-                        <span className="font-semibold text-emerald-700">
-                          {doc.consultationFee || doc.consultation_fee}
-                        </span>
-                      )}
-                    </div>
+                    {onManageAvailability && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onManageAvailability(doc);
+                        }}
+                        className="text-[10px] text-slate-500 hover:text-black hover:underline flex items-center gap-0.5 ml-auto font-bold cursor-pointer"
+                        title="Edit Doctor Availability"
+                      >
+                        <Settings className="w-2.5 h-2.5" />
+                        <span>Edit</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
-                {/* Timings row */}
-                <div className="mt-2 pt-2 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-1 text-[10px]">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {slot1Time && (
-                      <span className="inline-flex items-center gap-1 bg-white border border-slate-200/80 px-1.5 py-0.5 rounded text-slate-600 font-mono">
-                        <Clock className="w-2.5 h-2.5 text-[#087E80]" />
-                        <span>{slot1Time}</span>
-                      </span>
-                    )}
-                    {slot2Time && (
-                      <span className="inline-flex items-center gap-1 bg-white border border-slate-200/80 px-1.5 py-0.5 rounded text-slate-600 font-mono">
-                        <Clock className="w-2.5 h-2.5 text-amber-600" />
-                        <span>{slot2Time}</span>
-                      </span>
-                    )}
-                    {!slot1Time && !slot2Time && (
-                      <span className="text-slate-400 italic">Full day OPD</span>
-                    )}
-                  </div>
+                {/* Direct Action Bar: Book Appointment button */}
+                <div className="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onBookDoctor) {
+                        onBookDoctor(doc);
+                      } else if (onSelectDoctor) {
+                        onSelectDoctor(doc.id);
+                      }
+                    }}
+                    className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+                    title={`Open New Appointment for ${doc.name}`}
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>Book Appointment</span>
+                  </button>
 
-                  {onManageAvailability && (
+                  {onFilterDoctor && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onManageAvailability(doc);
+                        onFilterDoctor(doc.id);
                       }}
-                      className="text-[10px] text-slate-400 hover:text-slate-700 hover:underline flex items-center gap-0.5 ml-auto"
-                      title="Edit Doctor Availability"
+                      className={`p-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                        selectedDoctorId === doc.id
+                          ? 'bg-teal-100 text-[#087E80] border-teal-300'
+                          : 'bg-white hover:bg-slate-100 text-slate-600 border-slate-300'
+                      }`}
+                      title={`Filter table below by ${doc.name}`}
                     >
-                      <Settings className="w-2.5 h-2.5" />
-                      <span>Edit</span>
+                      <Filter className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>

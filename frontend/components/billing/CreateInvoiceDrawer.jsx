@@ -17,9 +17,10 @@ import {
   Percent,
   Tag,
   ArrowLeft,
+  CalendarClock,
 } from 'lucide-react';
 import { invoiceCategories } from '@/data/mockInvoices';
-import { getPatients, getDoctors } from '@/services/api';
+import { getPatients, getDoctors, createAppointment, getLocalTodayDate } from '@/services/api';
 import SelectMedicineModal from './SelectMedicineModal';
 import SelectServiceModal from './SelectServiceModal';
 import MedicineDiscountModal from './MedicineDiscountModal';
@@ -45,9 +46,9 @@ export default function CreateInvoiceDrawer({
     doctorId: '',
     doctorName: '',
     doctorSpecialty: '',
-    date: '2026-10-26',
+    date: getLocalTodayDate(),
     time: '11:00 AM',
-    dueDate: '2026-10-26',
+    dueDate: getLocalTodayDate(),
     invoiceType: 'Consultation',
     items: [
       {
@@ -67,6 +68,25 @@ export default function CreateInvoiceDrawer({
     transactionReference: '',
     notes: '',
   });
+
+  // Optional Follow-up Scheduling during Billing
+  const [hasFollowUp, setHasFollowUp] = useState(false);
+  const [followUpDate, setFollowUpDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [followUpTime, setFollowUpTime] = useState('10:30 AM');
+  const [followUpType, setFollowUpType] = useState('Follow-up Review');
+  const [followUpNotes, setFollowUpNotes] = useState('');
+
+  const setFollowUpDaysOffset = (days) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    setFollowUpDate(
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    );
+  };
 
   const [errors, setErrors] = useState({});
 
@@ -369,6 +389,45 @@ export default function CreateInvoiceDrawer({
     };
 
     onSaveInvoice(newInvoice);
+
+    // Schedule Optional Follow-up Appointment if enabled
+    if (hasFollowUp && followUpDate) {
+      const today = getLocalTodayDate();
+      if (followUpDate >= today) {
+        createAppointment({
+          patient_name: formData.patientName,
+          patient_phone: formData.patientPhone || undefined,
+          patient_id: formData.patientId || undefined,
+          doctor_id: formData.doctorId || undefined,
+          doctor_name: formData.doctorName || undefined,
+          specialization: formData.doctorSpecialty || 'General OPD',
+          date: followUpDate,
+          start_time: followUpTime || '10:30 AM',
+          preferred_time_slot: followUpTime || '10:30 AM',
+          appointment_type: followUpType || 'Follow-up Review',
+          notes: followUpNotes || `Follow-up review booked during billing for Invoice ${formData.invoiceNumber}.`,
+        }).catch((err) => console.warn('Could not book follow-up appointment:', err));
+
+        try {
+          const existingF = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
+          existingF.unshift({
+            id: `FOL-${Date.now()}`,
+            patientName: formData.patientName,
+            patientId: formData.patientId || '',
+            patientPhone: formData.patientPhone || '',
+            doctorName: formData.doctorName,
+            specialization: formData.doctorSpecialty,
+            followUpType: followUpType || 'Follow-up Review',
+            followUpDate: followUpDate,
+            followUpTime: followUpTime || '10:30 AM',
+            status: 'Scheduled',
+            reason: followUpNotes || 'Scheduled during billing',
+          });
+          localStorage.setItem('clinic_follow_ups', JSON.stringify(existingF));
+        } catch (_) {}
+      }
+    }
+
     onClose();
   };
 
@@ -929,6 +988,156 @@ export default function CreateInvoiceDrawer({
                 placeholder="Optional billing remarks, special discounts, patient instructions or insurance notes..."
                 className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
               ></textarea>
+            </div>
+
+            {/* Optional Follow-up Scheduling Section */}
+            <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-2xs space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 text-[#087E80] flex items-center justify-center shrink-0">
+                    <CalendarClock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <h4 className="text-xs font-bold text-slate-900">
+                        Schedule Follow-up Visit
+                      </h4>
+                      <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded">
+                        Optional
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      {hasFollowUp
+                        ? 'Follow-up appointment will be automatically scheduled in calendar'
+                        : 'Enable if patient requires a scheduled review visit after this consultation'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Toggle Switch */}
+                <button
+                  type="button"
+                  onClick={() => setHasFollowUp(!hasFollowUp)}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    hasFollowUp ? 'bg-[#087E80]' : 'bg-slate-200'
+                  }`}
+                  title={hasFollowUp ? 'Disable follow-up booking' : 'Enable optional follow-up booking'}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                      hasFollowUp ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {hasFollowUp && (
+                <div className="pt-3 border-t border-slate-100 space-y-3 animate-in fade-in duration-150">
+                  {/* Quick days offset pills */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] text-slate-500 font-medium">Quick Date:</span>
+                    {[
+                      { label: '+3 Days', days: 3 },
+                      { label: '+7 Days', days: 7 },
+                      { label: '+14 Days', days: 14 },
+                      { label: '+1 Month', days: 30 },
+                    ].map((q) => (
+                      <button
+                        key={q.label}
+                        type="button"
+                        onClick={() => setFollowUpDaysOffset(q.days)}
+                        className="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-[#087E80] hover:bg-teal-100 border border-teal-200 transition-colors cursor-pointer"
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Follow-up Date */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Follow-up Date <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="date"
+                        min={getLocalTodayDate()}
+                        value={followUpDate}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const today = getLocalTodayDate();
+                          setFollowUpDate(val < today ? today : val);
+                        }}
+                        className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                      />
+                    </div>
+
+                    {/* Follow-up Time */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Follow-up Time Slot
+                      </label>
+                      <select
+                        value={followUpTime}
+                        onChange={(e) => setFollowUpTime(e.target.value)}
+                        className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                      >
+                        <option value="09:30 AM">09:30 AM (Morning OPD)</option>
+                        <option value="10:30 AM">10:30 AM (Morning OPD)</option>
+                        <option value="11:30 AM">11:30 AM (Morning OPD)</option>
+                        <option value="12:30 PM">12:30 PM (Midday)</option>
+                        <option value="04:30 PM">04:30 PM (Evening OPD)</option>
+                        <option value="05:30 PM">05:30 PM (Evening OPD)</option>
+                        <option value="06:30 PM">06:30 PM (Evening OPD)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {/* Consultation Type */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Review Consultation Type
+                      </label>
+                      <select
+                        value={followUpType}
+                        onChange={(e) => setFollowUpType(e.target.value)}
+                        className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                      >
+                        <option value="Follow-up Review">Follow-up Review</option>
+                        <option value="Routine Checkup">Routine Checkup</option>
+                        <option value="Post-Procedure Review">Post-Procedure Review</option>
+                        <option value="Chronic Condition Check">Chronic Condition Check</option>
+                        <option value="Report Evaluation">Report Evaluation</option>
+                      </select>
+                    </div>
+
+                    {/* Assigned Doctor Display */}
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Consulting Doctor
+                      </label>
+                      <div className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-medium truncate">
+                        {formData.doctorName || 'Assigned Doctor'} ({formData.doctorSpecialty || 'General OPD'})
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Reason / Notes */}
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Follow-up Reason / Clinical Notes
+                    </label>
+                    <input
+                      type="text"
+                      value={followUpNotes}
+                      onChange={(e) => setFollowUpNotes(e.target.value)}
+                      placeholder="e.g. Check wound healing, review response to topical medication"
+                      className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </form>
 

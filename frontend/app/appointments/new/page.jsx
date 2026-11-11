@@ -25,8 +25,13 @@ import {
   UserPlus,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { getDoctors, createAppointment } from '@/services/api';
-import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
+import { getDoctors, createAppointment, getLocalTodayDate } from '@/services/api';
+import {
+  getDoctorSlotsForDay,
+  getDayKeyFromDate,
+  isSlotExpiredForDate,
+  getAutoSelectedSlotId,
+} from '@/data/doctorSlots';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import DoctorSelector from '@/components/appointments/DoctorSelector';
 
@@ -48,7 +53,13 @@ function NewAppointmentForm() {
   // Required:
   const [patientName, setPatientName] = useState('');
   const [doctorId, setDoctorId] = useState('');
-  const [date, setDate] = useState(() => queryDate || new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => {
+    const today = getLocalTodayDate();
+    if (queryDate && queryDate >= today) {
+      return queryDate;
+    }
+    return today;
+  });
   const getActualCurrentTime = () => {
     return new Date().toLocaleTimeString('en-US', {
       hour: '2-digit',
@@ -94,7 +105,14 @@ function NewAppointmentForm() {
         if (!isMounted) return;
         setDoctors(docs || []);
         if (docs && docs.length > 0) {
-          const matched = queryDoctorId ? docs.find((d) => d.id === queryDoctorId) : null;
+          const matched = queryDoctorId
+            ? docs.find(
+                (d) =>
+                  d.id === queryDoctorId ||
+                  String(d.id).toLowerCase() === String(queryDoctorId).toLowerCase() ||
+                  (d.name && d.name.toLowerCase() === queryDoctorId.toLowerCase())
+              )
+            : null;
           setDoctorId(matched ? matched.id : docs[0].id);
         }
       })
@@ -125,20 +143,36 @@ function NewAppointmentForm() {
 
   const isDoctorAvailable = availableSlots.length > 0;
 
-  // Sync selected slot whenever date or doctor changes
+  // Sync selected slot whenever date or doctor availableSlots changes
   useEffect(() => {
     if (availableSlots.length > 0) {
-      const match = availableSlots.find((s) => s.id === selectedSlotId);
-      if (!match) {
-        setSelectedSlotId(availableSlots[0].id);
+      if (queryTime) {
+        const slotMatch = availableSlots.find(
+          (s) => s.startTime === queryTime || s.id === queryTime
+        );
+        if (slotMatch) {
+          setSelectedSlotId(slotMatch.id);
+          setStartTime(slotMatch.startTime);
+          return;
+        }
+      }
+      const autoId = getAutoSelectedSlotId(availableSlots, date, selectedSlotId);
+      setSelectedSlotId(autoId);
+      const matched = availableSlots.find((s) => s.id === autoId);
+      if (matched && !startTime) {
+        setStartTime(matched.startTime);
       }
     } else {
       setSelectedSlotId('');
     }
-  }, [availableSlots, selectedSlotId]);
+  }, [availableSlots, date, queryTime]);
 
   const handleSelectSlot = (slot) => {
+    if (isSlotExpiredForDate(slot, date)) return;
     setSelectedSlotId(slot.id);
+    if (slot.startTime) {
+      setStartTime(slot.startTime);
+    }
   };
 
   // Form Validation & Submission
@@ -146,6 +180,11 @@ function NewAppointmentForm() {
     e.preventDefault();
     setErrorMessage(null);
     const newErrors = {};
+
+    const today = getLocalTodayDate();
+    if (!date || date < today) {
+      newErrors.date = 'Appointments cannot be booked for past dates. Please select today or a future date.';
+    }
 
     if (!patientName.trim()) {
       newErrors.patientName = 'Patient full name is required';
@@ -155,6 +194,13 @@ function NewAppointmentForm() {
       newErrors.doctor = 'Please select a registered doctor';
     } else if (!isDoctorAvailable || availableSlots.length === 0) {
       newErrors.slot = `${currentDoctor.name} does not have OPD slots on ${dayKey}. Please choose another date or doctor.`;
+    } else {
+      const activeSlotForValidation = availableSlots.find((s) => s.id === selectedSlotId);
+      if (activeSlotForValidation && isSlotExpiredForDate(activeSlotForValidation, date)) {
+        newErrors.slot = `The ${activeSlotForValidation.name || 'selected slot'} ended at ${activeSlotForValidation.endTime}. Please select an upcoming active slot.`;
+      } else if (!selectedSlotId) {
+        newErrors.slot = 'All slots for today have concluded or no active slot was selected. Please choose a future date.';
+      }
     }
 
     if (Object.keys(newErrors).length > 0) {
@@ -490,11 +536,34 @@ function NewAppointmentForm() {
                   <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   <input
                     type="date"
+                    min={getLocalTodayDate()}
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    className="w-full text-xs pl-8 pr-3.5 py-2.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all cursor-pointer"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const today = getLocalTodayDate();
+                      if (val && val < today) {
+                        setDate(today);
+                        setErrors((prev) => ({
+                          ...prev,
+                          date: 'Past dates are not allowed. Date has been reset to today.',
+                        }));
+                      } else {
+                        setDate(val);
+                        setErrors((prev) => {
+                          const copy = { ...prev };
+                          delete copy.date;
+                          return copy;
+                        });
+                      }
+                    }}
+                    className={`w-full text-xs pl-8 pr-3.5 py-2.5 rounded-lg border ${
+                      errors.date ? 'border-rose-300 ring-1 ring-rose-200' : 'border-slate-200'
+                    } bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all cursor-pointer`}
                   />
                 </div>
+                {errors.date && (
+                  <p className="text-[11px] text-rose-500 font-medium mt-1">{errors.date}</p>
+                )}
               </div>
             </div>
 
@@ -518,47 +587,68 @@ function NewAppointmentForm() {
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {availableSlots.map((slot) => {
-                    const isSelected = selectedSlotId === slot.id;
-                    const isEvening = slot.name?.toLowerCase().includes('evening') || slot.startTime?.includes('PM');
+                <div className="space-y-2.5">
+                  {availableSlots.length > 0 && availableSlots.every((s) => isSlotExpiredForDate(s, date)) && (
+                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>All OPD consultation sessions for today have concluded. Please select tomorrow or an upcoming date.</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {availableSlots.map((slot) => {
+                      const isExpired = isSlotExpiredForDate(slot, date);
+                      const isSelected = selectedSlotId === slot.id && !isExpired;
+                      const isEvening = slot.name?.toLowerCase().includes('evening') || slot.startTime?.includes('PM');
 
-                    return (
-                      <div
-                        key={slot.id}
-                        onClick={() => handleSelectSlot(slot)}
-                        className={`p-3 rounded-xl border cursor-pointer transition-all ${
-                          isSelected
-                            ? 'bg-teal-50/70 border-[#087E80] ring-1 ring-[#087E80]'
-                            : 'bg-white border-slate-200 hover:border-teal-200 hover:bg-slate-50/60'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div
-                              className={`w-6 h-6 rounded-md flex items-center justify-center ${
-                                isEvening ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'
-                              }`}
-                            >
-                              {isEvening ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                      return (
+                        <div
+                          key={slot.id}
+                          onClick={() => !isExpired && handleSelectSlot(slot)}
+                          className={`p-3 rounded-xl border transition-all ${
+                            isExpired
+                              ? 'bg-slate-100/70 border-slate-200 text-slate-400 opacity-60 cursor-not-allowed select-none'
+                              : isSelected
+                              ? 'bg-teal-50/70 border-[#087E80] ring-1 ring-[#087E80] cursor-pointer'
+                              : 'bg-white border-slate-200 hover:border-teal-200 hover:bg-slate-50/60 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <div
+                                className={`w-6 h-6 rounded-md flex items-center justify-center ${
+                                  isExpired
+                                    ? 'bg-slate-200 text-slate-400'
+                                    : isEvening
+                                    ? 'bg-indigo-50 text-indigo-600'
+                                    : 'bg-amber-50 text-amber-600'
+                                }`}
+                              >
+                                {isEvening ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
+                              </div>
+                              <span className={`text-xs font-bold ${isExpired ? 'text-slate-500' : 'text-slate-800'}`}>
+                                {slot.name}
+                              </span>
                             </div>
-                            <span className="text-xs font-bold text-slate-800">{slot.name}</span>
+                            {isExpired ? (
+                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase">
+                                Slot Ended ({slot.endTime})
+                              </span>
+                            ) : isSelected ? (
+                              <span className="w-2 h-2 rounded-full bg-[#087E80]" />
+                            ) : null}
                           </div>
-                          {isSelected && (
-                            <span className="w-2 h-2 rounded-full bg-[#087E80]" />
-                          )}
+                          <div className="mt-2 flex items-center justify-between text-[11px] font-medium">
+                            <span className={`font-mono ${isExpired ? 'text-slate-400' : 'text-slate-700'}`}>
+                              {slot.startTime} – {slot.endTime}
+                            </span>
+                            <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${isExpired ? 'bg-slate-200/60 text-slate-400' : 'bg-slate-100 text-slate-600'}`}>
+                              Max {slot.maxCapacity || 10} tokens
+                            </span>
+                          </div>
                         </div>
-                        <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 font-medium">
-                          <span className="font-mono text-slate-700">
-                            {slot.startTime} – {slot.endTime}
-                          </span>
-                          <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-600 font-semibold">
-                            Max {slot.maxCapacity || 10} tokens
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               )}
               {errors.slot && <p className="text-[11px] text-rose-600 mt-1.5">{errors.slot}</p>}

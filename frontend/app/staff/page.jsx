@@ -21,8 +21,10 @@ import {
   Award,
   Filter,
   Loader2,
+  X,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useApp } from '@/context/AppContext';
 import DoctorFormModal from '@/components/doctors/DoctorFormModal';
 import DoctorDetailsDrawer from '@/components/doctors/DoctorDetailsDrawer';
 import DeleteDoctorDialog from '@/components/doctors/DeleteDoctorDialog';
@@ -31,15 +33,19 @@ import {
   createDoctor,
   updateDoctor,
   deleteDoctor,
+  getCachedData,
 } from '@/services/api';
 import { formatDoctorScheduleSummary, WEEK_DAYS } from '@/data/doctorSlots';
 
 export default function StaffPage() {
-  const [doctors, setDoctors] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [doctors, setDoctors] = useState(() => (typeof window !== 'undefined' ? getCachedData('doctors:list') : null) || []);
+  const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('doctors:list') : true));
+  const { searchQuery: globalSearchQuery } = useApp();
+  const [localSearch, setLocalSearch] = useState('');
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+
+  const searchQuery = localSearch || globalSearchQuery || '';
 
   // Modals & Drawers state
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -189,10 +195,20 @@ export default function StaffPage() {
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => setLocalSearch(e.target.value)}
                   placeholder="Search doctor by name, specialty, room, or phone..."
-                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setLocalSearch('')}
+                    className="absolute right-2 top-2 p-0.5 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {/* Specialty Filter */}
@@ -223,14 +239,14 @@ export default function StaffPage() {
 
             {/* Quick Actions & Count */}
             <div className="flex items-center gap-3">
-              <span className="text-xs text-slate-500">
-                Showing <strong className="text-slate-800">{filteredDoctors.length}</strong> doctors
+              <span className="text-xs font-bold text-slate-800">
+                Showing <strong className="text-black font-black">{filteredDoctors.length}</strong> doctors
               </span>
               <button
                 onClick={handleOpenAddDoctor}
-                className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-2xs transition-colors"
+                className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 stroke-[3]" />
                 <span>Add Doctor</span>
               </button>
             </div>
@@ -238,15 +254,15 @@ export default function StaffPage() {
 
           {/* Doctors Table */}
           <div className="overflow-x-auto min-h-[400px]">
-            {isLoading ? (
+            {isLoading && doctors.length === 0 ? (
               <div className="py-20 text-center flex flex-col items-center justify-center">
                 <Loader2 className="w-7 h-7 text-[#087E80] animate-spin mb-2" />
-                <p className="text-xs text-slate-500 font-semibold">Loading doctors registry...</p>
+                <p className="text-xs text-black font-bold">Loading doctors registry...</p>
               </div>
             ) : (
-              <table className="w-full min-w-[950px] text-left border-collapse text-xs">
+              <table className="w-full min-w-[950px] text-left border-collapse text-xs font-bold text-black">
                 <thead>
-                  <tr className="border-b border-slate-100 bg-white text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                  <tr className="border-b border-slate-300 bg-slate-100 text-xs uppercase font-black text-black tracking-wider">
                     <th className="py-3 px-4">Doctor / Clinician</th>
                     <th className="py-3 px-4">Specialty &amp; Room</th>
                     <th className="py-3 px-4">Custom Daily OPD Slots (By Day)</th>
@@ -256,11 +272,11 @@ export default function StaffPage() {
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-slate-200">
                   {filteredDoctors.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="py-14 text-center text-slate-400">
-                        <Stethoscope className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                      <td colSpan="7" className="py-14 text-center text-black font-bold text-sm">
+                        <Stethoscope className="w-8 h-8 mx-auto mb-2 text-slate-400 stroke-[2.5]" />
                         No doctors registered yet. Click &quot;+ Add Doctor&quot; to set up a doctor and custom daily slots.
                       </td>
                     </tr>
@@ -272,7 +288,7 @@ export default function StaffPage() {
                         <tr
                           key={doc.id}
                           onClick={() => setSelectedDoctorForDetails(doc)}
-                          className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                          className="hover:bg-slate-50 transition-colors cursor-pointer group"
                         >
                           {/* Doctor Name & Avatar */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
@@ -280,15 +296,19 @@ export default function StaffPage() {
                               <div
                                 className={`w-9 h-9 rounded-full ${
                                   doc.avatarBg || 'bg-teal-600'
-                                } text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs`}
+                                } text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs`}
                               >
                                 {doc.avatar}
                               </div>
                               <div>
-                                <div className="font-bold text-slate-900 group-hover:text-[#087E80] transition-colors">
+                                <Link
+                                  href={`/staff/${doc.id}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="font-black text-black hover:text-[#087E80] hover:underline transition-colors block text-xs sm:text-sm"
+                                >
                                   {doc.name}
-                                </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                </Link>
+                                <div className="text-xs text-slate-800 font-bold mt-0.5">
                                   {doc.qualifications || 'MBBS, MD'} • {doc.phone || '+91 98765 43210'}
                                 </div>
                               </div>
@@ -297,11 +317,11 @@ export default function StaffPage() {
 
                           {/* Specialty & Cabin */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="font-semibold text-slate-800">
+                            <div className="font-black text-black">
                               {doc.specialization}
                             </div>
-                            <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1 mt-0.5">
-                              <MapPin className="w-3 h-3 text-slate-400" />
+                            <div className="text-xs text-slate-800 font-mono font-bold flex items-center gap-1 mt-0.5">
+                              <MapPin className="w-3.5 h-3.5 text-black stroke-[2.5]" />
                               <span>{doc.room || 'OPD-101'}</span>
                             </div>
                           </td>
@@ -340,20 +360,20 @@ export default function StaffPage() {
 
                           {/* Working Days count */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            <span className="font-semibold text-slate-800">
+                            <span className="font-black text-black">
                               {(doc.workingDays || []).length} days per week
                             </span>
-                            <div className="text-[10px] text-slate-400 mt-0.5">
+                            <div className="text-xs text-slate-800 font-bold mt-0.5">
                               {(doc.workingDays || []).join(', ')}
                             </div>
                           </td>
 
                           {/* Fee */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            <div className="font-bold text-slate-900 font-mono">
+                            <div className="font-black text-black font-mono text-xs sm:text-sm">
                               {doc.consultationFee || '₹700'}
                             </div>
-                            <div className="text-[10px] text-slate-400 mt-0.5">
+                            <div className="text-xs text-slate-800 font-bold mt-0.5">
                               Standard consultation
                             </div>
                           </td>
@@ -361,10 +381,10 @@ export default function StaffPage() {
                           {/* Status */}
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black border ${
                                 doc.status === 'Active'
-                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                                  ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-950 border-amber-300'
                               }`}
                             >
                               <span
@@ -382,14 +402,14 @@ export default function StaffPage() {
                             className="flex items-center justify-end gap-1"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            {/* Read / View */}
-                            <button
-                              onClick={() => setSelectedDoctorForDetails(doc)}
+                            {/* Read / View Full Profile */}
+                            <Link
+                              href={`/staff/${doc.id}`}
                               className="p-1.5 text-slate-400 hover:text-[#087E80] hover:bg-slate-100 rounded-md transition-colors"
-                              title="View doctor details"
+                              title="View full doctor profile page"
                             >
                               <Eye className="w-3.5 h-3.5" />
-                            </button>
+                            </Link>
 
                             {/* Update / Edit */}
                             <button

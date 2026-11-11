@@ -1,64 +1,110 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
+import { AlertTriangle, ArrowRight, Package } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function LowStockAlerts() {
   const { stockAlerts } = useApp();
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card">
+    <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-3.5 shadow-sm flex flex-col justify-between h-full group/card hover:border-amber-500/60 transition-all">
       {/* Header */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-2">
-        <h2 className="text-xs font-semibold text-slate-800">
-          Low Stock Alerts
-        </h2>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-100">
-          {stockAlerts.length} ITEMS
-        </span>
+      <div>
+        <div className="flex items-center justify-between pb-2 border-b border-slate-200 mb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-6 h-6 rounded-lg bg-rose-100 border border-rose-300 flex items-center justify-center text-rose-800 shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-black text-black leading-tight truncate">
+                Low Stock Alerts
+              </h2>
+              <p className="text-xs font-bold text-slate-800 mt-0.5 leading-tight truncate">
+                Supplies below threshold
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/inventory"
+              className="text-xs font-black uppercase tracking-wider text-rose-950 bg-rose-100 hover:bg-rose-200/80 px-2 py-0.5 rounded border border-rose-300 transition-colors leading-none"
+              title="View in Inventory"
+            >
+              {stockAlerts.length} ITEMS
+            </Link>
+            <Link
+              href="/pharmacy"
+              className="text-xs font-bold text-[#087E80] hover:text-[#066567] flex items-center gap-1 hover:underline"
+              title="Manage Pharmacy Stock"
+            >
+              <span>Stock</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        {/* Rows with internal scroll */}
+        <div className="overflow-y-auto max-h-[220px] space-y-2 pt-0.5 scrollbar-thin">
+          {stockAlerts.length === 0 ? (
+            <div className="py-6 text-center text-xs font-bold text-slate-700">
+              0 low stock alerts · Optimal inventory levels
+            </div>
+          ) : (
+            stockAlerts.map((item) => {
+              const percentage = Math.min(Math.round((item.current / item.min) * 100), 100);
+              const isCritical = item.severity === 'critical' || item.current <= item.min * 0.2;
+
+              return (
+                <Link
+                  key={item.id}
+                  href="/pharmacy"
+                  className="block group/item hover:bg-slate-50 p-2 rounded-lg border border-slate-200 hover:border-amber-400 transition-all cursor-pointer"
+                  title={`Manage stock for ${item.name}`}
+                >
+                  <div className="flex items-center justify-between text-xs mb-1.5 leading-none">
+                    <span className="text-black font-bold text-xs sm:text-sm group-hover/item:text-[#087E80] transition-colors truncate max-w-[170px]">
+                      {item.name}
+                    </span>
+                    <span className="text-xs font-mono font-bold shrink-0 ml-1">
+                      <span className={`font-black ${isCritical ? 'text-rose-700' : 'text-black'}`}>
+                        {item.current}
+                      </span>
+                      <span className="text-slate-800"> / {item.min}</span>
+                    </span>
+                  </div>
+
+                  {/* High contrast stock bar */}
+                  <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        isCritical ? 'bg-rose-600' : 'bg-amber-600'
+                      }`}
+                      style={{ width: `${Math.max(percentage, 8)}%` }}
+                    />
+                  </div>
+                </Link>
+              );
+            })
+          )}
+        </div>
       </div>
 
-      {/* Rows */}
-      {stockAlerts.length === 0 ? (
-        <div className="py-6 text-center text-xs text-slate-400">
-          0 low stock alerts · All supplies optimal
-        </div>
-      ) : (
-        <div className="space-y-3 pt-1">
-          {stockAlerts.map((item) => {
-            const percentage = Math.min(Math.round((item.current / item.min) * 100), 100);
-            const isCritical = item.severity === 'critical' || item.current <= item.min * 0.2;
-
-            return (
-              <div key={item.id} className="group">
-                <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="text-slate-700 font-medium group-hover:text-slate-900 transition-colors">
-                    {item.name}
-                  </span>
-                  <span className="text-[11px] text-slate-400 font-mono">
-                    <span className={`font-semibold ${isCritical ? 'text-rose-600' : 'text-slate-700'}`}>
-                      {item.current}
-                    </span>
-                    {' '}/ {item.min}
-                  </span>
-                </div>
-
-                {/* Thin horizontal stock bar matching screenshot */}
-                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${
-                      isCritical
-                        ? 'bg-rose-500'
-                        : 'bg-amber-500'
-                    }`}
-                    style={{ width: `${Math.max(percentage, 6)}%` }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {/* Footer */}
+      <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs text-slate-800 font-bold leading-none mt-2">
+        <Link
+          href="/inventory"
+          className="text-[#087E80] hover:underline flex items-center gap-1 font-extrabold"
+        >
+          <Package className="w-3.5 h-3.5" />
+          <span>Manage Inventory</span>
+        </Link>
+        <span className="text-black font-extrabold">
+          Auto-reorder enabled
+        </span>
+      </div>
     </div>
   );
 }

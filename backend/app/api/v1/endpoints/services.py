@@ -4,6 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.service import ClinicalService
+from app.models.auth import User
+from app.api.deps import require_permission
 from app.schemas.service import (
     ClinicalServiceCreate,
     ClinicalServiceUpdate,
@@ -18,6 +20,7 @@ def get_services(
     category: Optional[str] = Query(None, description="Filter by category"),
     department: Optional[str] = Query(None, description="Filter by department"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("services:view")),
 ):
     """
     List all clinical services and procedural packages.
@@ -31,7 +34,11 @@ def get_services(
 
 
 @router.post("/", response_model=ClinicalServiceResponse, status_code=status.HTTP_201_CREATED)
-def create_service(payload: ClinicalServiceCreate, db: Session = Depends(get_db)):
+def create_service(
+    payload: ClinicalServiceCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("services:create")),
+):
     """
     Add a new clinical service.
     """

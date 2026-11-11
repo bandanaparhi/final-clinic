@@ -8,9 +8,27 @@ export default function MiniCalendar({
   onSelectDate,
   appointments = [],
 }) {
-  // Parse year and month from selectedDate or use current
-  const [viewYear, setViewYear] = useState(2026);
-  const [viewMonth, setViewMonth] = useState(9); // 0-indexed: 9 = October
+  // Parse year and month from selectedDate or use current date
+  const initialDate = React.useMemo(() => {
+    if (selectedDate) {
+      const [y, m, d] = selectedDate.split('-').map(Number);
+      return { y, m: m - 1, d };
+    }
+    const now = new Date();
+    return { y: now.getFullYear(), m: now.getMonth(), d: now.getDate() };
+  }, [selectedDate]);
+
+  const [viewYear, setViewYear] = useState(initialDate.y);
+  const [viewMonth, setViewMonth] = useState(initialDate.m);
+
+  // Sync view when selectedDate changes externally
+  React.useEffect(() => {
+    if (selectedDate) {
+      const [y, m] = selectedDate.split('-').map(Number);
+      setViewYear(y);
+      setViewMonth(m - 1);
+    }
+  }, [selectedDate]);
 
   const monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -26,7 +44,12 @@ export default function MiniCalendar({
   // Selected date components
   const [selY, selM, selD] = selectedDate
     ? selectedDate.split('-').map(Number)
-    : [2026, 10, 26];
+    : [initialDate.y, initialDate.m + 1, initialDate.d];
+
+  const now = new Date();
+  const todayY = now.getFullYear();
+  const todayM = now.getMonth();
+  const todayD = now.getDate();
 
   const handlePrevMonth = () => {
     if (viewMonth === 0) {
@@ -65,11 +88,19 @@ export default function MiniCalendar({
     <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card">
       {/* Month Header */}
       <div className="flex items-center justify-between mb-3">
-        <h3 className="font-bold text-xs text-slate-800 flex items-center gap-1 cursor-pointer hover:text-[#087E80]">
+        <h3 className="font-bold text-xs text-slate-800 flex items-center gap-1.5 cursor-pointer hover:text-[#087E80]">
           <span>
             {monthNames[viewMonth]} {viewYear}
           </span>
-          <span className="text-slate-400 font-normal">&gt;</span>
+          {selY === todayY && selM === todayM + 1 && selD === todayD ? (
+            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-[#087E80] border border-teal-200">
+              Today
+            </span>
+          ) : (
+            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+              Not Today
+            </span>
+          )}
         </h3>
         <div className="flex items-center gap-1">
           <button
@@ -108,6 +139,8 @@ export default function MiniCalendar({
           const day = i + 1;
           const isSelected =
             selY === viewYear && selM === viewMonth + 1 && selD === day;
+          const isDateToday =
+            todayY === viewYear && todayM === viewMonth && todayD === day;
           const hasAppt = hasAppointments(day);
 
           return (
@@ -115,11 +148,14 @@ export default function MiniCalendar({
               key={day}
               onClick={() => handleDateClick(day)}
               className="h-7 flex flex-col items-center justify-center cursor-pointer relative"
+              title={isDateToday ? "Today" : `${day} ${monthNames[viewMonth]} ${viewYear}`}
             >
               <span
                 className={`w-6 h-6 flex items-center justify-center rounded-full text-[11px] font-medium transition-all ${
                   isSelected
                     ? 'bg-[#087E80] text-white font-bold shadow-xs'
+                    : isDateToday
+                    ? 'text-[#087E80] font-bold border border-teal-500 bg-teal-50/60'
                     : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >

@@ -53,7 +53,7 @@ export default function AppointmentBlock({ appointment, onClick }) {
         onClick(appointment);
       }}
       className={`min-h-[46px] px-2 py-1.5 rounded-lg border text-left cursor-pointer transition-all shadow-xs flex flex-col justify-between overflow-hidden hover:shadow-md ${style.bg} ${style.border}`}
-      title={`${appointment.patientName} (${appointment.startTime} – ${appointment.endTime}) - ${appointment.status}`}
+      title={`${appointment.patientName} (${appointment.date || ''} · ${appointment.startTime} – ${appointment.endTime}) - ${appointment.status}`}
     >
       <div className={`font-bold text-[11px] truncate leading-tight flex items-center justify-between gap-1 ${style.nameColor}`}>
         <span className="truncate">{appointment.patientName}</span>

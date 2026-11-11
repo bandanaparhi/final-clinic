@@ -58,6 +58,18 @@ export default function BillingPage() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   // Fetch billing data directly from PostgreSQL database
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const tab = params.get('tab');
+      if (tab === 'payments' || tab === 'paid') {
+        setActiveTab('paid');
+      } else if (tab === 'pending') {
+        setActiveTab('pending');
+      }
+    }
+  }, []);
+
   const loadBillingData = useCallback(async () => {
     try {
       setIsLoading(true);

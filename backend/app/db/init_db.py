@@ -6,12 +6,233 @@ from app.models.service import ClinicalService
 from app.models.pharmacy import Medicine
 from app.models.appointment import Appointment
 from app.models.billing import Invoice, Payment
+from app.models.auth import Role, Permission, RolePermission, User, UserRole
+from app.core.security import hash_password
+from app.core.config import settings
+
+
+def seed_rbac(db: Session) -> None:
+    """Seed initial roles, granular permissions, role-permission mappings, and super admin."""
+    # Fast path: check if RBAC tables are already seeded
+    has_super_admin = db.query(User).filter(User.is_super_admin == True).first()
+    if has_super_admin and db.query(Role).count() >= 6 and db.query(Permission).count() >= 60:
+        return
+
+    # 1. Define 6 Roles
+    roles_def = [
+        {
+            "id": "role_super_admin",
+            "name": "Super Admin",
+            "slug": "super_admin",
+            "description": "Complete system ownership and security privileges across all branches and modules.",
+            "is_system": True,
+        },
+        {
+            "id": "role_clinic_admin",
+            "name": "Clinic Admin",
+            "slug": "clinic_admin",
+            "description": "Full operational management of clinic, staff, and medical services.",
+            "is_system": True,
+        },
+        {
+            "id": "role_receptionist",
+            "name": "Receptionist",
+            "slug": "receptionist",
+            "description": "Front desk patient registration, daily queue tokens, and appointment scheduling.",
+            "is_system": True,
+        },
+        {
+            "id": "role_doctor",
+            "name": "Doctor",
+            "slug": "doctor",
+            "description": "Clinician outpatient consultations, prescriptions, and EMR medical records.",
+            "is_system": True,
+        },
+        {
+            "id": "role_pharmacist",
+            "name": "Pharmacist",
+            "slug": "pharmacist",
+            "description": "Pharmacy inventory, FEFO batch tracking, and POS dispensing.",
+            "is_system": True,
+        },
+        {
+            "id": "role_billing_staff",
+            "name": "Billing Staff",
+            "slug": "billing_staff",
+            "description": "Invoicing, payments settlement, refunds, and financial ledgers.",
+            "is_system": True,
+        },
+    ]
+
+    for r in roles_def:
+        existing_role = db.query(Role).filter(Role.slug == r["slug"]).first()
+        if not existing_role:
+            db.add(Role(**r))
+    db.commit()
+
+    # 2. Define Granular Permissions
+    modules_actions = [
+        ("dashboard", ["view", "manage"]),
+        ("appointments", ["view", "create", "edit", "delete", "manage"]),
+        ("patients", ["view", "create", "edit", "delete", "manage"]),
+        ("staff", ["view", "create", "edit", "delete", "manage"]),
+        ("pharmacy", ["view", "create", "edit", "delete", "manage"]),
+        ("inventory", ["view", "create", "edit", "delete", "manage"]),
+        ("billing", ["view", "create", "edit", "delete", "approve", "manage"]),
+        ("consultations", ["view", "create", "edit", "delete", "manage"]),
+        ("follow_ups", ["view", "create", "edit", "delete", "manage"]),
+        ("services", ["view", "create", "edit", "delete", "manage"]),
+        ("equipment", ["view", "create", "edit", "delete", "manage"]),
+        ("checklists", ["view", "create", "edit", "delete", "manage"]),
+        ("inspections", ["view", "create", "edit", "delete", "manage"]),
+        ("reports", ["view", "manage"]),
+        ("settings", ["view", "edit", "manage"]),
+        ("users", ["view", "create", "edit", "delete", "manage"]),
+    ]
+
+    existing_perm_codes = set(row[0] for row in db.query(Permission.code).all())
+    all_permissions = []
+    for module, actions in modules_actions:
+        for action in actions:
+            code = f"{module}:{action}"
+            perm_id = f"perm_{module}_{action}"
+            if code not in existing_perm_codes:
+                perm = Permission(
+                    id=perm_id,
+                    module=module,
+                    action=action,
+                    code=code,
+                    description=f"Can {action} in {module} module",
+                )
+                db.add(perm)
+                all_permissions.append(perm)
+    db.commit()
+
+    # 3. Map Permissions to Roles
+    # Helper to map codes to role
+    def assign_perms_to_role(role_slug: str, codes: list):
+        role = db.query(Role).filter(Role.slug == role_slug).first()
+        if not role:
+            return
+        perms = db.query(Permission).filter(Permission.code.in_(codes)).all()
+        existing_perm_ids = set(
+            row[0]
+            for row in db.query(RolePermission.permission_id)
+            .filter(RolePermission.role_id == role.id)
+            .all()
+        )
+        for p in perms:
+            if p.id not in existing_perm_ids:
+                db.add(RolePermission(
+                    id=f"rp_{role.id}_{p.id}",
+                    role_id=role.id,
+                    permission_id=p.id,
+                ))
+        db.commit()
+
+    # Clinic Admin: All clinical & operational permissions + User Management (staff only)
+    clinic_admin_perms = [
+        p.code for p in db.query(Permission).all()
+        if p.code not in ["users:delete"]  # Super admin keeps delete authority
+    ]
+    assign_perms_to_role("clinic_admin", clinic_admin_perms)
+
+    # Doctor
+    assign_perms_to_role("doctor", [
+        "dashboard:view",
+        "appointments:view", "appointments:edit",
+        "consultations:view", "consultations:create", "consultations:edit", "consultations:manage",
+        "patients:view", "patients:edit",
+        "staff:view",
+        "pharmacy:view",
+        "follow_ups:view", "follow_ups:create", "follow_ups:edit",
+        "services:view",
+        "checklists:view", "checklists:edit",
+        "reports:view",
+    ])
+
+    # Receptionist
+    assign_perms_to_role("receptionist", [
+        "dashboard:view",
+        "appointments:view", "appointments:create", "appointments:edit",
+        "patients:view", "patients:create", "patients:edit",
+        "staff:view",
+        "follow_ups:view", "follow_ups:create", "follow_ups:edit",
+        "services:view",
+        "billing:view", "billing:create",
+        "reports:view",
+    ])
+
+    # Pharmacist (Pharmacy + Complete Patient Billing)
+    assign_perms_to_role("pharmacist", [
+        "dashboard:view",
+        "pharmacy:view", "pharmacy:create", "pharmacy:edit", "pharmacy:manage", "pharmacy:delete",
+        "inventory:view", "inventory:create", "inventory:edit", "inventory:manage",
+        "billing:view", "billing:create", "billing:edit", "billing:approve", "billing:manage", "billing:delete",
+        "services:view",
+        "reports:view",
+        "patients:view",
+        "checklists:view", "checklists:edit",
+    ])
+
+    # Billing Staff
+    assign_perms_to_role("billing_staff", [
+        "dashboard:view",
+        "billing:view", "billing:create", "billing:edit", "billing:approve", "billing:manage",
+        "patients:view", "patients:create",
+        "pharmacy:view",
+        "services:view",
+        "reports:view",
+    ])
+
+    # 4. Seed / Maintain Initial Super Admin (Exactly One)
+    super_role = db.query(Role).filter(Role.slug == "super_admin").first()
+    super_admin = db.query(User).filter(User.is_super_admin == True).first()
+    if not super_admin:
+        super_admin = User(
+            id="usr_super_admin",
+            username=settings.INITIAL_SUPER_ADMIN_USERNAME,
+            email=settings.INITIAL_SUPER_ADMIN_EMAIL,
+            hashed_password=hash_password(settings.INITIAL_SUPER_ADMIN_PASSWORD),
+            full_name=settings.INITIAL_SUPER_ADMIN_NAME,
+            phone="+91 99000 00001",
+            role="super_admin",
+            is_active=True,
+            is_super_admin=True,
+            must_change_password=False,
+            created_at=datetime.utcnow(),
+        )
+        db.add(super_admin)
+        db.flush()
+
+        if super_role:
+            db.add(UserRole(
+                id=f"ur_{super_admin.id}_{super_role.id}",
+                user_id=super_admin.id,
+                role_id=super_role.id,
+            ))
+        db.commit()
+    else:
+        # Keep super admin credentials in sync with system configuration
+        super_admin.username = settings.INITIAL_SUPER_ADMIN_USERNAME
+        super_admin.email = settings.INITIAL_SUPER_ADMIN_EMAIL
+        super_admin.hashed_password = hash_password(settings.INITIAL_SUPER_ADMIN_PASSWORD)
+        super_admin.full_name = settings.INITIAL_SUPER_ADMIN_NAME
+        super_admin.is_active = True
+        super_admin.is_super_admin = True
+        super_admin.role = "super_admin"
+        if super_role:
+            existing_ur = db.query(UserRole).filter(UserRole.user_id == super_admin.id, UserRole.role_id == super_role.id).first()
+            if not existing_ur:
+                db.add(UserRole(
+                    id=f"ur_{super_admin.id}_{super_role.id}",
+                    user_id=super_admin.id,
+                    role_id=super_role.id,
+                ))
+        db.commit()
 
 
 def init_db(db: Session) -> None:
-    today_str = date.today().isoformat()
-    yesterday_str = (date.today() - timedelta(days=1)).isoformat()
-
     # 1. Seed Doctors if not present (Exactly 3 unique specialist doctors)
     if db.query(Doctor).count() == 0:
         doctors_data = [
@@ -102,7 +323,7 @@ def init_db(db: Session) -> None:
             db.add(Medicine(**m))
         db.commit()
 
-    # 4. Seed Patients (Exactly 5 unique patients)
+    # 4. Seed Patients (5 unique patients)
     if db.query(Patient).count() == 0:
         patients_data = [
             {
@@ -210,4 +431,5 @@ def init_db(db: Session) -> None:
             db.add(Patient(**p))
         db.commit()
 
-
+    # 5. Seed RBAC (Roles, Permissions, Super Admin & Demo Staff)
+    seed_rbac(db)

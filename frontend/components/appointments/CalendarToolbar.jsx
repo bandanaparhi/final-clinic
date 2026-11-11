@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -32,6 +32,14 @@ const modeDescriptions = {
   Month: 'Monthly calendar bird-eye view',
 };
 
+export function getLocalTodayIso() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 export default function CalendarToolbar({
   currentView,
   setCurrentView,
@@ -51,6 +59,10 @@ export default function CalendarToolbar({
   const [hoveredView, setHoveredView] = useState(null);
   const [hoveredMode, setHoveredMode] = useState(null);
   const filtersRef = useRef(null);
+
+  const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const isToday = selectedDate === todayIso;
+  const isPast = selectedDate < todayIso;
 
   // Close filters popover on outside click
   useEffect(() => {
@@ -131,19 +143,41 @@ export default function CalendarToolbar({
 
           {/* Date Selector with Reset Icon, Date Box, and Chevrons */}
           <div className="flex items-center gap-1.5">
-            {/* Date Picker Button with reset icon */}
+            {/* Date Picker Button with reset icon & Today Indicator */}
             <div className="relative flex items-center bg-white border border-slate-200 rounded-lg px-2.5 py-1 gap-2 text-xs font-semibold text-slate-800 shadow-xs hover:border-slate-300 transition-colors">
               <button
+                type="button"
                 onClick={onResetDate}
                 title="Reset to today"
-                className="text-slate-400 hover:text-slate-600 transition-colors"
+                className="text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
               </button>
               <span className="font-mono text-slate-900 font-bold">
                 {formatDisplayDate(selectedDate)}
               </span>
-              <label className="cursor-pointer text-slate-400 hover:text-[#087E80] transition-colors">
+
+              {/* Explicit check: Today vs Past vs Future */}
+              {isToday ? (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#087E80] border border-teal-200 inline-flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#087E80] animate-pulse" />
+                  Today
+                </span>
+              ) : (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                    isPast
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-blue-50 text-blue-700 border-blue-200'
+                  }`}
+                  title={isPast ? "You are viewing a past date" : "You are viewing a future date"}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${isPast ? 'bg-amber-500' : 'bg-blue-500'}`} />
+                  {isPast ? 'Past Date' : 'Future Date'}
+                </span>
+              )}
+
+              <label className="cursor-pointer text-slate-400 hover:text-[#087E80] transition-colors" title="Select date from calendar">
                 <CalendarIcon className="w-3.5 h-3.5" />
                 <input
                   type="date"
@@ -157,15 +191,17 @@ export default function CalendarToolbar({
             {/* Prev / Next Arrows */}
             <div className="flex items-center gap-1">
               <button
+                type="button"
                 onClick={handlePrevDay}
-                className="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs"
+                className="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs cursor-pointer"
                 title="Previous date"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               <button
+                type="button"
                 onClick={handleNextDay}
-                className="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs"
+                className="w-7 h-7 flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition-colors shadow-xs cursor-pointer"
                 title="Next date"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -174,11 +210,16 @@ export default function CalendarToolbar({
 
             {/* Today Button */}
             <button
+              type="button"
               onClick={onTodayClick}
-              className="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-xs transition-colors"
-              title="Jump to today's date"
+              className={`px-3 py-1 rounded-lg border text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
+                isToday
+                  ? 'bg-teal-50 border-teal-300 text-[#087E80] font-bold'
+                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#087E80]'
+              }`}
+              title={isToday ? "Currently viewing today's date" : "Jump back to today's date"}
             >
-              Today
+              {isToday ? '● Today' : 'Today'}
             </button>
           </div>
         </div>

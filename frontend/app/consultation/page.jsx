@@ -1,0 +1,1912 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import DashboardLayout from '@/components/DashboardLayout';
+import {
+  Stethoscope,
+  User,
+  Calendar,
+  Clock,
+  Phone,
+  AlertTriangle,
+  History,
+  UserCheck,
+  Plus,
+  Trash2,
+  Printer,
+  Save,
+  CheckCircle2,
+  ArrowLeft,
+  Search,
+  Pill,
+  HeartPulse,
+  Activity,
+  FileText,
+  CalendarPlus,
+  AlertCircle,
+  HelpCircle,
+  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  RefreshCw,
+  Users,
+  ChevronRight,
+  ChevronLeft,
+  Check,
+} from 'lucide-react';
+
+import { useApp } from '@/context/AppContext';
+import {
+  getAppointments,
+  getPatients,
+  getDoctors,
+  getMedicines,
+  createConsultation,
+  getConsultations,
+  getPatientConsultationHistory,
+  changeConsultationPatient,
+  updateAppointment,
+} from '@/services/api';
+
+import PrescriptionPrintModal from '@/components/consultation/PrescriptionPrintModal';
+import ConsultationHistoryDrawer from '@/components/consultation/ConsultationHistoryDrawer';
+import ChangePatientModal from '@/components/consultation/ChangePatientModal';
+
+// Common quick complaint suggestions for OPD speed
+const COMMON_COMPLAINTS = [
+  'Fever with chills (3 days)',
+  'Dry cough & throat irritation',
+  'Headache & generalized body ache',
+  'Acute cold, rhinitis & sneezing',
+  'Abdominal pain & indigestion',
+  'Skin rash & localized itching',
+  'Nausea & vomiting',
+  'Loose stools & dehydration',
+  'Fatigue, generalized weakness',
+  'Joint stiffness & muscle pain',
+];
+
+// Common quick advice templates
+const COMMON_ADVICE = [
+  'Drink 2.5–3 liters of warm water daily and take adequate bed rest.',
+  'Soft, light, non-spicy diet. Avoid deep-fried, oily, and cold foods.',
+  'Steam inhalation twice daily for 5–10 minutes.',
+  'Warm saline gargles 3 times daily after meals.',
+  'Monitor oral temperature twice daily. Review if fever exceeds 101°F.',
+  'Avoid heavy physical exertion and maintain personal hand hygiene.',
+];
+
+// Frequencies
+const FREQUENCIES = [
+  'Twice daily (1-0-1)',
+  'Once daily (1-0-0)',
+  'Thrice daily (1-1-1)',
+  'Once at bedtime (0-0-1)',
+  'SOS (Only when needed)',
+  'Four times daily (1-1-1-1)',
+];
+
+// Durations
+const DURATIONS = ['3 days', '5 days', '7 days', '10 days', '14 days', '1 month', 'Continue as advised'];
+
+// Administration Timings
+const INSTRUCTIONS_OPTIONS = [
+  'After food (PC)',
+  'Before food (AC)',
+  'With milk / water',
+  'On empty stomach',
+  'At bedtime (HS)',
+];
+
+export default function ConsultationPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const appointmentIdParam = searchParams?.get('appointment_id') || searchParams?.get('apt');
+  const patientIdParam = searchParams?.get('patient_id') || searchParams?.get('patient');
+  const consultationIdParam = searchParams?.get('id');
+
+  const { user: currentUser } = useApp();
+
+  // Primary State
+  const [appointment, setAppointment] = useState(null);
+  const [patient, setPatient] = useState(null);
+  const [consultingDoctor, setConsultingDoctor] = useState(null);
+  const [allDoctors, setAllDoctors] = useState([]);
+  const [patientsDb, setPatientsDb] = useState([]);
+  const [medicinesDb, setMedicinesDb] = useState([]);
+  const [historyList, setHistoryList] = useState([]);
+
+  // Queue & Doctor State
+  const [todayQueue, setTodayQueue] = useState([]);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [selectedDoctorId, setSelectedDoctorId] = useState('');
+
+  // Loading & Toast State
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  // Modals State
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
+  const [isChangePatientModalOpen, setIsChangePatientModalOpen] = useState(false);
+  const [isChangingPatient, setIsChangingPatient] = useState(false);
+
+  // Consultation Form Fields
+  const [consultationId, setConsultationId] = useState(null);
+  const [consultationStatus, setConsultationStatus] = useState('draft'); // 'draft' | 'completed'
+
+  // B. Chief Complaints
+  const [complaints, setComplaints] = useState('');
+
+  // C. Vitals & Examination
+  const [vitals, setVitals] = useState({
+    bp: '120/80',
+    pulse: '76',
+    temp: '98.6',
+    resp_rate: '16',
+    spo2: '99',
+    weight: '68',
+    height: '172',
+    bmi: '23.0',
+  });
+  const [examination, setExamination] = useState({
+    general: '',
+    systemic: '',
+    clinical_findings: '',
+  });
+
+  // D. Investigation (Optional & Collapsible)
+  const [investigations, setInvestigations] = useState('');
+  const [showInvestigations, setShowInvestigations] = useState(false);
+
+  // E. Diagnosis
+  const [diagnosisPrimary, setDiagnosisPrimary] = useState('');
+  const [diagnosisSecondary, setDiagnosisSecondary] = useState('');
+  const [diagnosisNotes, setDiagnosisNotes] = useState('');
+
+  // F. Treatment & E-Prescription
+  const [prescriptions, setPrescriptions] = useState([
+    {
+      medicine_id: '',
+      medicine_name: 'Paracetamol 650mg Tab',
+      dosage: '1 tablet',
+      frequency: 'Twice daily (1-0-1)',
+      duration: '3 days',
+      quantity: 6,
+      instructions: 'After food (PC)',
+      special_instructions: 'Take when fever or body ache exceeds threshold',
+    },
+  ]);
+
+  // Medicine Autocomplete / Search
+  const [medSearchQuery, setMedSearchQuery] = useState('');
+  const [isMedDropdownOpen, setIsMedDropdownOpen] = useState(false);
+
+  // G. Doctor's Advice
+  const [advice, setAdvice] = useState('');
+
+  // H. Follow-up
+  const [followUpEnabled, setFollowUpEnabled] = useState(false);
+  const [followUpDays, setFollowUpDays] = useState(7);
+  const [followUpDate, setFollowUpDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [followUpNotes, setFollowUpNotes] = useState('Review with fresh blood count if symptoms persist.');
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  // Auto-calculate BMI when weight or height changes
+  const calculateBMI = useCallback((w, h) => {
+    const weightNum = parseFloat(w);
+    const heightNum = parseFloat(h);
+    if (!weightNum || !heightNum || heightNum <= 0) return '';
+    const heightM = heightNum / 100;
+    const bmiVal = (weightNum / (heightM * heightM)).toFixed(1);
+    return bmiVal;
+  }, []);
+
+  const handleVitalChange = (field, value) => {
+    setVitals((prev) => {
+      const updated = { ...prev, [field]: value };
+      if (field === 'weight' || field === 'height') {
+        const bmi = calculateBMI(
+          field === 'weight' ? value : updated.weight,
+          field === 'height' ? value : updated.height
+        );
+        updated.bmi = bmi;
+      }
+      return updated;
+    });
+  };
+
+  // Recalculate follow-up date when days change
+  const handleFollowUpDaysChange = (days) => {
+    setFollowUpDays(days);
+    const d = new Date();
+    d.setDate(d.getDate() + Number(days));
+    setFollowUpDate(d.toISOString().slice(0, 10));
+  };
+
+  const getTodayDateStr = useCallback(() => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }, []);
+
+  const loadTodayQueueForDoctor = useCallback(async (docId) => {
+    if (!docId) return [];
+    setQueueLoading(true);
+    try {
+      const today = getTodayDateStr();
+      const data = await getAppointments({ date: today, doctor_id: docId });
+      const sorted = (data || []).sort((a, b) => {
+        const tA = parseInt(String(a.serial_no || a.token || '').replace(/\D/g, '')) || 0;
+        const tB = parseInt(String(b.serial_no || b.token || '').replace(/\D/g, '')) || 0;
+        if (tA !== tB) return tA - tB;
+        return (a.start_minutes || 0) - (b.start_minutes || 0);
+      });
+      setTodayQueue(sorted);
+      return sorted;
+    } catch (err) {
+      console.warn('Failed to load today appointments queue:', err);
+      return [];
+    } finally {
+      setQueueLoading(false);
+    }
+  }, [getTodayDateStr]);
+
+  const selectAppointmentFromQueue = useCallback(async (targetApt, ptsList = null) => {
+    if (!targetApt) return;
+    setAppointment(targetApt);
+
+    const sourcePatients = ptsList || patientsDb;
+    let targetPt = (sourcePatients || []).find(
+      (p) =>
+        p.id === targetApt.patient_id ||
+        (targetApt.patient_id && p.id?.toLowerCase() === targetApt.patient_id.toLowerCase()) ||
+        p.name?.toLowerCase() === String(targetApt.patient_name || '').toLowerCase()
+    );
+
+    if (!targetPt) {
+      targetPt = {
+        id: targetApt.patient_id || 'UHID-2026-XXXX',
+        name: targetApt.patient_name || 'Patient',
+        mobile: targetApt.patient_phone || '',
+        age: targetApt.patient_age || '',
+        gender: targetApt.patient_gender || '',
+        blood_group: targetApt.patient_blood_group || '',
+        allergies: targetApt.patient_allergies || 'No known allergies',
+      };
+    }
+
+    setPatient(targetPt);
+
+    if (targetPt.vitals && typeof targetPt.vitals === 'object') {
+      setVitals((prev) => ({ ...prev, ...targetPt.vitals }));
+    } else {
+      setVitals({
+        bp: '120/80',
+        pulse: '76',
+        temp: '98.6',
+        resp_rate: '16',
+        spo2: '99',
+        weight: '68',
+        height: '172',
+        bmi: '23.0',
+      });
+    }
+
+    setConsultationId(null);
+    setConsultationStatus(targetApt.status === 'Completed' ? 'completed' : 'draft');
+    setComplaints('');
+    setDiagnosisPrimary(targetPt.diagnosis || '');
+    setDiagnosisSecondary('');
+    setDiagnosisNotes('');
+    setAdvice('');
+    setShowInvestigations(false);
+    setInvestigations('');
+
+    if (targetApt.id) {
+      try {
+        const existingList = await getConsultations({ appointment_id: targetApt.id });
+        if (existingList && existingList.length > 0) {
+          const existing = existingList[0];
+          setConsultationId(existing.id);
+          setConsultationStatus(existing.status);
+          if (existing.chief_complaints) setComplaints(existing.chief_complaints);
+          if (existing.vitals && Object.keys(existing.vitals).length > 0) setVitals(existing.vitals);
+          if (existing.examination) setExamination(existing.examination);
+          if (existing.investigations) {
+            setInvestigations(existing.investigations);
+            setShowInvestigations(true);
+          }
+          if (existing.diagnosis) {
+            setDiagnosisPrimary(existing.diagnosis.primary || '');
+            if (existing.diagnosis.secondary) {
+              setDiagnosisSecondary(existing.diagnosis.secondary.join(', '));
+            }
+            setDiagnosisNotes(existing.diagnosis.notes || '');
+          }
+          if (existing.prescriptions && existing.prescriptions.length > 0) {
+            setPrescriptions(existing.prescriptions);
+          }
+          if (existing.advice) setAdvice(existing.advice);
+          if (existing.follow_up && existing.follow_up.enabled) {
+            setFollowUpEnabled(true);
+            setFollowUpDays(existing.follow_up.period_days || 7);
+            setFollowUpDate(existing.follow_up.date || '');
+            setFollowUpNotes(existing.follow_up.instructions || '');
+          }
+        }
+      } catch (cnsErr) {
+        console.warn('No existing consultation draft found:', cnsErr);
+      }
+    }
+
+    if (targetPt.id) {
+      try {
+        const history = await getPatientConsultationHistory(targetPt.id);
+        setHistoryList(history || []);
+      } catch (histErr) {
+        console.warn('Failed to load consultation history:', histErr);
+      }
+    }
+  }, [patientsDb]);
+
+  const currentQueueIndex = useMemo(() => {
+    if (!appointment || !todayQueue.length) return -1;
+    return todayQueue.findIndex((a) => a.id === appointment.id);
+  }, [appointment, todayQueue]);
+
+  const hasPrevToken = currentQueueIndex > 0;
+  const hasNextToken = currentQueueIndex >= 0 && currentQueueIndex < todayQueue.length - 1;
+
+  const goToPrevToken = () => {
+    if (hasPrevToken) {
+      selectAppointmentFromQueue(todayQueue[currentQueueIndex - 1]);
+    }
+  };
+
+  const goToNextToken = () => {
+    if (hasNextToken) {
+      selectAppointmentFromQueue(todayQueue[currentQueueIndex + 1]);
+    }
+  };
+
+  const handleStartConsultation = async (targetApt = null) => {
+    const aptToStart = targetApt || appointment;
+    if (!aptToStart?.id) return;
+    try {
+      await updateAppointment(aptToStart.id, { status: 'In Consultation' });
+      setAppointment((prev) => (prev && prev.id === aptToStart.id ? { ...prev, status: 'In Consultation' } : prev));
+      if (consultingDoctor?.id) {
+        await loadTodayQueueForDoctor(consultingDoctor.id);
+      }
+      showToast(`Token ${aptToStart.token || ('#' + aptToStart.serial_no)} called in. Status set to 'In Consultation'.`, 'success');
+    } catch (err) {
+      console.error('Failed to start consultation:', err);
+      showToast('Failed to update appointment status.', 'error');
+    }
+  };
+
+  const handleDoctorChange = async (newDocId) => {
+    setSelectedDoctorId(newDocId);
+    const docObj = (allDoctors || []).find((d) => d.id === newDocId);
+    if (docObj) {
+      setConsultingDoctor(docObj);
+    }
+    const apts = await loadTodayQueueForDoctor(newDocId);
+    if (apts && apts.length > 0) {
+      const firstApt =
+        apts.find((a) => a.status === 'In Consultation') ||
+        apts.find((a) => a.status === 'Scheduled') ||
+        apts[0];
+      selectAppointmentFromQueue(firstApt);
+    }
+  };
+
+  // Load Initial Data (Appointment, Patient, Doctor, Medicines)
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadData() {
+      setIsLoading(true);
+      try {
+        const [aptsData, ptsData, docsData, medsData] = await Promise.all([
+          getAppointments(),
+          getPatients(),
+          getDoctors(),
+          getMedicines(),
+        ]);
+
+        if (!isMounted) return;
+
+        setMedicinesDb(medsData || []);
+        setPatientsDb(ptsData || []);
+        setAllDoctors(docsData || []);
+
+        // 1. Resolve Doctor
+        const isDocRole =
+          (currentUser?.role || '').toLowerCase() === 'doctor' ||
+          (currentUser?.role_name || '').toLowerCase() === 'doctor' ||
+          Boolean(currentUser?.doctor_id);
+
+        let targetDoctor = null;
+        if (isDocRole) {
+          targetDoctor =
+            (docsData || []).find(
+              (d) =>
+                d.id === currentUser?.doctor_id ||
+                d.name?.toLowerCase() === (currentUser?.full_name || '').toLowerCase() ||
+                d.email?.toLowerCase() === (currentUser?.email || '').toLowerCase()
+            ) || docsData?.[0];
+        } else {
+          // If appointmentIdParam was supplied, check doctor in that appointment
+          const paramApt = (aptsData || []).find((a) => a.id === appointmentIdParam);
+          if (paramApt?.doctor_id) {
+            targetDoctor = (docsData || []).find((d) => d.id === paramApt.doctor_id);
+          }
+          if (!targetDoctor) {
+            targetDoctor = docsData?.[0];
+          }
+        }
+
+        if (targetDoctor) {
+          setConsultingDoctor(targetDoctor);
+          setSelectedDoctorId(targetDoctor.id);
+        }
+
+        // 2. Fetch Today's Queue for this Doctor (sorted by registered token number)
+        const today = getTodayDateStr();
+        let doctorTodayApts = [];
+        if (targetDoctor?.id) {
+          try {
+            const rawQueue = await getAppointments({ date: today, doctor_id: targetDoctor.id });
+            doctorTodayApts = (rawQueue || []).sort((a, b) => {
+              const tA = parseInt(String(a.serial_no || a.token || '').replace(/\D/g, '')) || 0;
+              const tB = parseInt(String(b.serial_no || b.token || '').replace(/\D/g, '')) || 0;
+              if (tA !== tB) return tA - tB;
+              return (a.start_minutes || 0) - (b.start_minutes || 0);
+            });
+            setTodayQueue(doctorTodayApts);
+          } catch (qErr) {
+            console.warn('Failed to load today queue:', qErr);
+          }
+        }
+
+        // 3. Resolve Target Appointment
+        let targetApt = null;
+        if (appointmentIdParam) {
+          targetApt =
+            doctorTodayApts.find((a) => a.id === appointmentIdParam) ||
+            (aptsData || []).find((a) => a.id === appointmentIdParam);
+        } else if (doctorTodayApts.length > 0) {
+          // Prioritize today's appointments in registered token order:
+          // In Consultation > First Scheduled > First Token
+          targetApt =
+            doctorTodayApts.find((a) => a.status === 'In Consultation') ||
+            doctorTodayApts.find((a) => a.status === 'Scheduled') ||
+            doctorTodayApts[0];
+        } else if (aptsData && aptsData.length > 0) {
+          targetApt =
+            aptsData.find((a) => a.status === 'In Consultation') ||
+            aptsData.find((a) => a.status === 'Scheduled') ||
+            aptsData[0];
+        }
+
+        if (targetApt) {
+          await selectAppointmentFromQueue(targetApt, ptsData);
+        } else if (ptsData && ptsData.length > 0) {
+          const firstPt = ptsData[0];
+          setPatient(firstPt);
+          if (firstPt.vitals && typeof firstPt.vitals === 'object') {
+            setVitals((prev) => ({ ...prev, ...firstPt.vitals }));
+          }
+          if (firstPt.diagnosis) {
+            setDiagnosisPrimary(firstPt.diagnosis);
+          }
+          try {
+            const history = await getPatientConsultationHistory(firstPt.id);
+            setHistoryList(history || []);
+          } catch (e) {}
+        }
+      } catch (err) {
+        console.error('Failed to load consultation data:', err);
+        showToast('Error loading consultation details. Please refresh.', 'error');
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+
+    loadData();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [appointmentIdParam, patientIdParam, currentUser, getTodayDateStr, selectAppointmentFromQueue]);
+
+  // Filtered Medicines for Autocomplete Search
+  const filteredMedicines = useMemo(() => {
+    if (!medSearchQuery.trim()) return (medicinesDb || []).slice(0, 10);
+    const q = medSearchQuery.toLowerCase();
+    return (medicinesDb || [])
+      .filter(
+        (m) =>
+          (m.name && m.name.toLowerCase().includes(q)) ||
+          (m.genericName && m.genericName.toLowerCase().includes(q)) ||
+          (m.category && m.category.toLowerCase().includes(q))
+      )
+      .slice(0, 15);
+  }, [medicinesDb, medSearchQuery]);
+
+  // Add Medicine Line Item
+  const handleAddMedicineFromDb = (med) => {
+    const medName = `${med.name} ${med.strength || ''} ${med.dosageForm || 'Tab'}`.trim();
+    setPrescriptions((prev) => [
+      ...prev,
+      {
+        medicine_id: med.id,
+        medicine_name: medName,
+        dosage: med.dosageForm === 'Syrup' ? '5 ml' : '1 tablet',
+        frequency: 'Twice daily (1-0-1)',
+        duration: '5 days',
+        quantity: 10,
+        instructions: 'After food (PC)',
+        special_instructions: '',
+      },
+    ]);
+    setMedSearchQuery('');
+    setIsMedDropdownOpen(false);
+  };
+
+  const handleAddNewCustomMedicine = () => {
+    setPrescriptions((prev) => [
+      ...prev,
+      {
+        medicine_id: '',
+        medicine_name: medSearchQuery || 'New Medicine',
+        dosage: '1 tablet',
+        frequency: 'Twice daily (1-0-1)',
+        duration: '5 days',
+        quantity: 10,
+        instructions: 'After food (PC)',
+        special_instructions: '',
+      },
+    ]);
+    setMedSearchQuery('');
+    setIsMedDropdownOpen(false);
+  };
+
+  const handleUpdateMedicine = (index, field, value) => {
+    setPrescriptions((prev) => {
+      const copy = [...prev];
+      copy[index] = { ...copy[index], [field]: value };
+      return copy;
+    });
+  };
+
+  const handleRemoveMedicine = (index) => {
+    setPrescriptions((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  // Add quick complaint chip
+  const handleAddComplaintChip = (chip) => {
+    setComplaints((prev) => {
+      if (!prev.trim()) return chip;
+      if (prev.includes(chip)) return prev;
+      return `${prev}\n• ${chip}`;
+    });
+  };
+
+  // Add quick advice template
+  const handleAddAdviceTemplate = (text) => {
+    setAdvice((prev) => {
+      if (!prev.trim()) return text;
+      if (prev.includes(text)) return prev;
+      return `${prev}\n• ${text}`;
+    });
+  };
+
+  // Save Consultation (Draft or Complete)
+  const handleSaveConsultation = async (statusToSet = 'draft') => {
+    if (!patient) {
+      showToast('Cannot save consultation: No patient is selected.', 'error');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const secondaryList = diagnosisSecondary
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const payload = {
+        appointment_id: appointment?.id || null,
+        patient_id: patient.id,
+        patient_name: patient.name,
+        patient_uhid: patient.id,
+        patient_age: patient.age || null,
+        patient_gender: patient.gender || null,
+        patient_phone: patient.mobile || null,
+        doctor_id: consultingDoctor?.id || currentUser?.doctor_id || currentUser?.id || 'DOC-101',
+        doctor_name: consultingDoctor?.name || currentUser?.full_name || 'Dr. Rajesh Sharma',
+        status: statusToSet,
+        chief_complaints: complaints,
+        vitals: vitals,
+        examination: examination,
+        investigations: investigations,
+        diagnosis: {
+          primary: diagnosisPrimary || 'Clinical Diagnosis',
+          secondary: secondaryList,
+          notes: diagnosisNotes,
+        },
+        prescriptions: prescriptions,
+        advice: advice,
+        follow_up: {
+          enabled: followUpEnabled,
+          period_days: Number(followUpDays),
+          date: followUpEnabled ? followUpDate : null,
+          instructions: followUpNotes,
+        },
+      };
+
+      const saved = await createConsultation(payload);
+      setConsultationId(saved.id);
+      setConsultationStatus(saved.status);
+
+      if (statusToSet === 'completed') {
+        if (appointment?.id) {
+          try {
+            await updateAppointment(appointment.id, { status: 'Completed' });
+            setAppointment((prev) => (prev ? { ...prev, status: 'Completed' } : prev));
+            if (consultingDoctor?.id) {
+              loadTodayQueueForDoctor(consultingDoctor.id);
+            }
+          } catch (appErr) {
+            console.warn('Failed to update appointment status to completed:', appErr);
+          }
+        }
+        showToast(`Consultation #${saved.id} completed and finalized successfully!`, 'success');
+        // Refresh patient history list
+        getPatientConsultationHistory(patient.id)
+          .then((hist) => setHistoryList(hist || []))
+          .catch(() => {});
+      } else {
+        showToast(`Consultation draft #${saved.id} saved safely.`, 'success');
+      }
+
+      return saved;
+    } catch (err) {
+      console.error('Error saving consultation:', err);
+      showToast(err.message || 'Failed to save consultation.', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Complete & Print flow
+  const handleCompleteAndPrint = async () => {
+    const saved = await handleSaveConsultation('completed');
+    if (saved) {
+      setIsPrintModalOpen(true);
+    }
+  };
+
+  // Change Patient Handler
+  const handleConfirmChangePatient = async (newPatient, reasonNote) => {
+    setIsChangingPatient(true);
+    try {
+      if (consultationId) {
+        await changeConsultationPatient(consultationId, newPatient.id, reasonNote);
+      }
+      if (appointment?.id) {
+        try {
+          await updateAppointment(appointment.id, {
+            patient_id: newPatient.id,
+            patient_name: newPatient.name,
+            patient_phone: newPatient.mobile || newPatient.formatted_mobile,
+            patient_gender: newPatient.gender,
+            patient_age: newPatient.age,
+          });
+          setAppointment((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  patient_id: newPatient.id,
+                  patient_name: newPatient.name,
+                  patient_phone: newPatient.mobile || newPatient.formatted_mobile,
+                  patient_gender: newPatient.gender,
+                  patient_age: newPatient.age,
+                }
+              : prev
+          );
+        } catch (aptErr) {
+          console.warn('Failed to re-link appointment patient:', aptErr);
+        }
+      }
+      setPatient(newPatient);
+
+      // Sync vitals from new patient
+      if (newPatient.vitals && typeof newPatient.vitals === 'object') {
+        setVitals((prev) => ({ ...prev, ...newPatient.vitals }));
+      }
+      // Reload history for new patient
+      const hist = await getPatientConsultationHistory(newPatient.id);
+      setHistoryList(hist || []);
+
+      setIsChangePatientModalOpen(false);
+      showToast(`Switched consultation to patient ${newPatient.name} (${newPatient.id}).`, 'success');
+
+      if (consultingDoctor?.id) {
+        loadTodayQueueForDoctor(consultingDoctor.id);
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to switch patient.', 'error');
+    } finally {
+      setIsChangingPatient(false);
+    }
+  };
+
+  const consultationObjectForPrint = useMemo(() => {
+    return {
+      id: consultationId || 'CNS-DRAFT',
+      created_at: new Date().toISOString(),
+      patient_name: patient?.name,
+      patient_uhid: patient?.id,
+      patient_age: patient?.age,
+      patient_gender: patient?.gender,
+      patient_phone: patient?.mobile,
+      doctor_name: consultingDoctor?.name || currentUser?.full_name,
+      chief_complaints: complaints,
+      vitals,
+      diagnosis: {
+        primary: diagnosisPrimary,
+        secondary: diagnosisSecondary.split(',').map((s) => s.trim()).filter(Boolean),
+      },
+      prescriptions,
+      advice,
+      follow_up: {
+        enabled: followUpEnabled,
+        period_days: followUpDays,
+        date: followUpDate,
+        instructions: followUpNotes,
+      },
+    };
+  }, [
+    consultationId,
+    patient,
+    consultingDoctor,
+    currentUser,
+    complaints,
+    vitals,
+    diagnosisPrimary,
+    diagnosisSecondary,
+    prescriptions,
+    advice,
+    followUpEnabled,
+    followUpDays,
+    followUpDate,
+    followUpNotes,
+  ]);
+
+  return (
+    <DashboardLayout
+      title="Digital OPD Consultation"
+      subtitle="Complete clinical triage, electronic prescription and follow-up from a single screen."
+      backUrl="/dashboard"
+    >
+      {/* Toast Alert */}
+      {toast && (
+        <div
+          className={`fixed bottom-6 right-6 z-50 p-4 rounded-xl shadow-xl border text-xs font-bold flex items-center gap-3 animate-in fade-in slide-in-from-bottom-3 duration-200 ${
+            toast.type === 'error'
+              ? 'bg-rose-50 text-rose-900 border-rose-300'
+              : 'bg-emerald-50 text-emerald-900 border-emerald-300'
+          }`}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-5 h-5 text-rose-700 shrink-0 stroke-[2.5]" />
+          ) : (
+            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0 stroke-[2.5]" />
+          )}
+          <span>{toast.message}</span>
+        </div>
+      )}
+
+      {isLoading && !patient && !appointment ? (
+        <div className="py-24 text-center flex flex-col items-center justify-center gap-3">
+          <div className="w-8 h-8 border-3 border-[#087E80] border-t-transparent rounded-full animate-spin" />
+          <p className="text-sm font-bold text-black">Loading patient consultation console...</p>
+        </div>
+      ) : (
+        <div className="space-y-4 pb-20">
+          {/* ========================================================================= */}
+          {/* SECTION 0 – TODAY'S PATIENT QUEUE (ORDERED BY REGISTERED TOKEN NUMBER)   */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-2xl border border-slate-300 p-4 sm:p-5 shadow-sm space-y-3.5">
+            {/* Top Bar: Doctor Title, Live Roster, Date & Queue Stats */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 pb-3.5">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-teal-100 border border-teal-300 flex items-center justify-center text-[#087E80] shrink-0 shadow-2xs">
+                  <Activity className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base sm:text-lg font-black text-black">
+                      Today&apos;s OPD Consultation Queue
+                    </h2>
+                    <span className="text-xs font-black bg-teal-50 text-teal-900 border border-teal-200 px-2.5 py-0.5 rounded-full">
+                      {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-800 mt-0.5 flex-wrap">
+                    <span>
+                      Consulting: <strong className="text-black font-black">{consultingDoctor?.name || 'Dr. Clinician'}</strong>
+                    </span>
+                    <span>·</span>
+                    <span className="bg-slate-100 text-slate-900 px-2 py-0.5 rounded font-mono text-[11px] font-extrabold border border-slate-200">
+                      {consultingDoctor?.room || 'OPD Cabin'}
+                    </span>
+                    <span>·</span>
+                    <span className="text-slate-700">
+                      {consultingDoctor?.specialization || 'General Medicine'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Doctor switcher (for admin) & Quick Actions */}
+              <div className="flex items-center gap-2 flex-wrap self-start md:self-auto shrink-0">
+                {/* Doctor Switcher for Admins */}
+                {allDoctors.length > 1 && (currentUser?.is_super_admin || (currentUser?.role || '').toLowerCase() === 'super_admin' || (currentUser?.role || '').toLowerCase() === 'clinic_admin') && (
+                  <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5">
+                    <span className="text-[11px] font-black text-slate-700">Doctor:</span>
+                    <select
+                      value={selectedDoctorId || ''}
+                      onChange={(e) => handleDoctorChange(e.target.value)}
+                      className="text-xs font-bold bg-transparent text-black border-none focus:outline-none cursor-pointer"
+                    >
+                      {allDoctors.map((doc) => (
+                        <option key={doc.id} value={doc.id}>
+                          {doc.name} ({doc.room || doc.specialization})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Queue Summary Badges */}
+                <div className="hidden lg:flex items-center gap-2 text-xs font-bold">
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-900 border border-slate-200">
+                    Total: <strong className="text-black font-black">{todayQueue.length}</strong>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-950 border border-amber-300">
+                    Waiting: <strong className="text-amber-900 font-black">{todayQueue.filter((a) => a.status === 'Scheduled').length}</strong>
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-950 border border-emerald-300">
+                    Done: <strong className="text-emerald-900 font-black">{todayQueue.filter((a) => a.status === 'Completed').length}</strong>
+                  </span>
+                </div>
+
+                {/* Refresh Queue Button */}
+                <button
+                  type="button"
+                  onClick={() => consultingDoctor?.id && loadTodayQueueForDoctor(consultingDoctor.id)}
+                  disabled={queueLoading}
+                  className="p-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black transition-colors cursor-pointer disabled:opacity-50"
+                  title="Refresh Today's Queue"
+                >
+                  <RefreshCw className={`w-4 h-4 stroke-[2.5] ${queueLoading ? 'animate-spin text-[#087E80]' : ''}`} />
+                </button>
+
+                {/* Change Patient Action */}
+                <button
+                  type="button"
+                  onClick={() => setIsChangePatientModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  title="Search & select a different patient from database"
+                >
+                  <UserCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Change Patient</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Tokens Queue Grid / Row */}
+            {queueLoading ? (
+              <div className="py-8 flex items-center justify-center gap-2 text-xs font-bold text-slate-800">
+                <div className="w-5 h-5 border-2 border-[#087E80] border-t-transparent rounded-full animate-spin" />
+                <span>Refreshing today&apos;s token queue...</span>
+              </div>
+            ) : todayQueue.length === 0 ? (
+              <div className="py-6 px-4 bg-slate-50 border border-dashed border-slate-300 rounded-xl text-center space-y-2">
+                <p className="text-xs font-bold text-slate-800">
+                  No appointments registered for today for {consultingDoctor?.name || 'this doctor'}.
+                </p>
+                <p className="text-[11px] text-slate-600">
+                  You can consult walk-in patients or search the full patient directory using the button below.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsChangePatientModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs font-black transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                  <span>Select Walk-In Patient</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                  <span className="flex items-center gap-1.5 font-black text-black">
+                    <span>Registered Tokens for Today ({todayQueue.length})</span>
+                    <span className="text-[11px] text-slate-600 font-normal">
+                      · Click any token card to switch consultation to that patient
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!hasPrevToken}
+                      onClick={goToPrevToken}
+                      className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-black hover:bg-slate-100 text-xs font-extrabold disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                      title="Previous Token in Queue"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Prev</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasNextToken}
+                      onClick={goToNextToken}
+                      className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-black hover:bg-slate-100 text-xs font-extrabold disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                      title="Next Token in Queue"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Horizontal Token Cards Scrollable List */}
+                <div className="flex items-stretch gap-3 overflow-x-auto pb-2 pt-1 scrollbar-thin">
+                  {todayQueue.map((aptItem, idx) => {
+                    const isSelected = appointment?.id === aptItem.id;
+                    const tokenLabel = aptItem.token?.startsWith('#')
+                      ? aptItem.token
+                      : `#${aptItem.serial_no || idx + 1}`;
+                    const isCompleted = aptItem.status === 'Completed';
+                    const isInConsultation = aptItem.status === 'In Consultation';
+
+                    return (
+                      <div
+                        key={aptItem.id}
+                        onClick={() => selectAppointmentFromQueue(aptItem)}
+                        className={`min-w-[210px] sm:min-w-[230px] rounded-xl border p-3 transition-all cursor-pointer flex flex-col justify-between shrink-0 ${
+                          isSelected
+                            ? 'bg-teal-50/90 border-[#087E80] ring-2 ring-[#087E80] shadow-sm'
+                            : isCompleted
+                            ? 'bg-slate-50 border-slate-200 hover:border-slate-300 opacity-80'
+                            : isInConsultation
+                            ? 'bg-emerald-50/80 border-emerald-400 hover:border-emerald-500'
+                            : 'bg-white border-slate-300 hover:border-slate-400 hover:shadow-xs'
+                        }`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-1.5 mb-1.5">
+                            <span
+                              className={`text-xs font-black px-2 py-0.5 rounded-md font-mono ${
+                                isSelected
+                                  ? 'bg-[#087E80] text-white shadow-2xs'
+                                  : isInConsultation
+                                  ? 'bg-emerald-600 text-white animate-pulse'
+                                  : isCompleted
+                                  ? 'bg-slate-300 text-slate-800'
+                                  : 'bg-slate-900 text-white'
+                              }`}
+                            >
+                              Token {tokenLabel}
+                            </span>
+
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
+                                isCompleted
+                                  ? 'bg-slate-200 text-slate-800 border-slate-300'
+                                  : isInConsultation
+                                  ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-950 border-amber-300'
+                              }`}
+                            >
+                              {isCompleted ? '✓ Done' : isInConsultation ? 'Active' : 'Waiting'}
+                            </span>
+                          </div>
+
+                          <div className="font-black text-black text-sm truncate leading-tight mt-1" title={aptItem.patient_name}>
+                            {aptItem.patient_name}
+                          </div>
+
+                          <div className="flex items-center gap-2 text-[11px] text-slate-700 font-bold mt-1">
+                            <span className="font-mono text-slate-900">{aptItem.patient_id || 'UHID'}</span>
+                            <span>·</span>
+                            <span className="flex items-center gap-0.5">
+                              <Clock className="w-3 h-3 text-slate-500" />
+                              <span>{aptItem.start_time || aptItem.time || 'OPD'}</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
+                          {isSelected ? (
+                            <span className="text-[#087E80] font-black flex items-center gap-1">
+                              <span className="w-2 h-2 rounded-full bg-[#087E80] animate-ping" />
+                              <span>Active</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-500 font-bold hover:text-black">
+                              Click to switch
+                            </span>
+                          )}
+
+                          {aptItem.status === 'Scheduled' && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                selectAppointmentFromQueue(aptItem);
+                                handleStartConsultation(aptItem);
+                              }}
+                              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black transition cursor-pointer"
+                              title="Call in patient and start consultation"
+                            >
+                              Call In
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION A – STICKY PATIENT INFORMATION HEADER                             */}
+          {/* ========================================================================= */}
+          <div className="sticky top-16 z-20 bg-white rounded-xl border border-slate-300 p-4 shadow-sm">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Patient Basic Identity */}
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-300 text-[#087E80] font-black text-base flex items-center justify-center shrink-0 shadow-2xs">
+                  {(patient?.name || 'PT').slice(0, 2).toUpperCase()}
+                </div>
+
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base sm:text-lg font-black text-black leading-tight truncate">
+                      {patient?.name || 'Patient Name'}
+                    </h2>
+                    <span className="font-mono text-xs font-black bg-slate-200 text-black px-2 py-0.5 rounded border border-slate-300">
+                      {patient?.id || 'UHID-2026-XXXX'}
+                    </span>
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded border ${
+                        consultationStatus === 'completed'
+                          ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                          : 'bg-amber-100 text-amber-950 border-amber-300'
+                      }`}
+                    >
+                      {consultationStatus === 'completed' ? 'Finalized Consultation' : 'In Progress Draft'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-xs font-bold text-slate-800 mt-1 flex-wrap">
+                    <span>
+                      {patient?.age ? `${patient.age} Yrs` : '—'} · {patient?.gender || '—'}
+                    </span>
+                    <span>·</span>
+                    <span className="flex items-center gap-1">
+                      <Phone className="w-3.5 h-3.5 text-slate-600 inline" />
+                      <span>{patient?.mobile || patient?.formatted_mobile || '—'}</span>
+                    </span>
+                    <span>·</span>
+                    <span className="text-[#087E80] font-extrabold">
+                      Token {appointment?.token || (appointment?.serial_no ? '#' + appointment.serial_no : '#1')}
+                    </span>
+                    <span>·</span>
+                    <span>Dr. {consultingDoctor?.name?.replace('Dr. ', '') || 'Clinician'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Patient Medical Alerts & Quick Actions */}
+              <div className="flex items-center gap-2.5 self-start lg:self-auto shrink-0 flex-wrap">
+                {/* Known Allergies Pill */}
+                <div
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 ${
+                    patient?.allergies && patient.allergies.toLowerCase() !== 'none'
+                      ? 'bg-rose-100 text-rose-950 border-rose-300 animate-pulse'
+                      : 'bg-emerald-50 text-emerald-950 border-emerald-300'
+                  }`}
+                  title={patient?.allergies || 'No known drug allergies reported'}
+                >
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                  <span>
+                    Allergies: {patient?.allergies && patient.allergies.toLowerCase() !== 'none' ? patient.allergies : 'No Known Allergies'}
+                  </span>
+                </div>
+
+                {/* Call In / Start Consultation Button for Scheduled Patient */}
+                {appointment?.status === 'Scheduled' && (
+                  <button
+                    type="button"
+                    onClick={() => handleStartConsultation(appointment)}
+                    className="px-3 py-1.5 rounded-xl border border-emerald-400 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    title="Call in patient and set status to In Consultation"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>Call Patient In</span>
+                  </button>
+                )}
+
+                {/* Change Patient Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsChangePatientModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  title="Switch patient association for this consultation"
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-black stroke-[2.5]" />
+                  <span>Change Patient</span>
+                </button>
+
+                {/* Previous History Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryDrawerOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  title="View past consultation notes and previous prescriptions"
+                >
+                  <History className="w-3.5 h-3.5 text-indigo-700 stroke-[2.5]" />
+                  <span>History ({historyList.length})</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION B – PATIENT COMPLAINTS                                            */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
+                  <Activity className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <h3 className="text-sm font-black text-black">
+                  1. Chief Complaints &amp; Patient Symptoms
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold text-slate-600">
+                Symptoms, duration, &amp; patient concerns
+              </span>
+            </div>
+
+            {/* Quick Symptom Chips */}
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span className="text-[11px] font-black text-slate-700 mr-1">Quick Select:</span>
+              {COMMON_COMPLAINTS.map((chip, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleAddComplaintChip(chip)}
+                  className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-teal-50 hover:border-teal-300 hover:text-[#087E80] transition-colors cursor-pointer text-slate-800"
+                >
+                  + {chip}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              rows={3}
+              value={complaints}
+              onChange={(e) => setComplaints(e.target.value)}
+              placeholder="Enter patient chief complaints, onset, duration, severity, and any associated clinical symptoms..."
+              className="w-full px-3.5 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none placeholder-slate-400"
+            />
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION C – EXAMINATION & CLINICAL FINDINGS (VITALS + SYSTEMIC)           */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700">
+                  <HeartPulse className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <h3 className="text-sm font-black text-black">
+                  2. Examination, Vitals &amp; Clinical Findings
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold text-slate-600">
+                Key physiological telemetry &amp; physical signs
+              </span>
+            </div>
+
+            {/* Vitals Matrix Inputs */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  BP (mmHg)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.bp || ''}
+                  onChange={(e) => handleVitalChange('bp', e.target.value)}
+                  placeholder="120/80"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  Pulse (bpm)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.pulse || ''}
+                  onChange={(e) => handleVitalChange('pulse', e.target.value)}
+                  placeholder="76"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  Temp (°F)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.temp || ''}
+                  onChange={(e) => handleVitalChange('temp', e.target.value)}
+                  placeholder="98.6"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  SpO2 (%)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.spo2 || ''}
+                  onChange={(e) => handleVitalChange('spo2', e.target.value)}
+                  placeholder="99"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  Resp (/min)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.resp_rate || ''}
+                  onChange={(e) => handleVitalChange('resp_rate', e.target.value)}
+                  placeholder="16"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  Weight (kg)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.weight || ''}
+                  onChange={(e) => handleVitalChange('weight', e.target.value)}
+                  placeholder="68"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  Height (cm)
+                </label>
+                <input
+                  type="text"
+                  value={vitals.height || ''}
+                  onChange={(e) => handleVitalChange('height', e.target.value)}
+                  placeholder="172"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-black text-slate-700 mb-1">
+                  BMI (kg/m²)
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={vitals.bmi || '—'}
+                  placeholder="23.0"
+                  className="w-full px-2.5 py-1.5 text-xs font-black text-[#087E80] bg-teal-50 border border-teal-200 rounded-lg text-center cursor-default"
+                />
+              </div>
+            </div>
+
+            {/* General & Systemic Examination */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label className="block text-xs font-black text-black mb-1">
+                  General Physical Examination:
+                </label>
+                <input
+                  type="text"
+                  value={examination.general || ''}
+                  onChange={(e) => setExamination({ ...examination, general: e.target.value })}
+                  placeholder="e.g. Conscious, oriented, no pallor, icterus, cyanosis, or pedal edema"
+                  className="w-full px-3 py-2 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black text-black mb-1">
+                  Systemic Examination (CVS, RS, P/A, CNS):
+                </label>
+                <input
+                  type="text"
+                  value={examination.systemic || ''}
+                  onChange={(e) => setExamination({ ...examination, systemic: e.target.value })}
+                  placeholder="e.g. RS: Clear vesicular breath sounds. CVS: S1 S2 heard, no murmurs"
+                  className="w-full px-3 py-2 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION D – INVESTIGATION & REPORTS (OPTIONAL & COLLAPSIBLE)               */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-2">
+            <div
+              className="flex items-center justify-between cursor-pointer"
+              onClick={() => setShowInvestigations(!showInvestigations)}
+            >
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
+                  <FileText className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-black">
+                    3. Investigation &amp; Laboratory Reports
+                  </h3>
+                  <span className="text-[11px] font-bold text-slate-600 block">
+                    Optional · Record blood tests, radiology, or ECG findings
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="text-xs font-bold text-[#087E80] hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <span>{showInvestigations ? 'Hide' : 'Add Investigation'}</span>
+                {showInvestigations ? (
+                  <ChevronUp className="w-4 h-4 stroke-[2.5]" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 stroke-[2.5]" />
+                )}
+              </button>
+            </div>
+
+            {showInvestigations && (
+              <div className="pt-2 animate-in fade-in duration-150">
+                <textarea
+                  rows={2}
+                  value={investigations}
+                  onChange={(e) => setInvestigations(e.target.value)}
+                  placeholder="Enter laboratory investigations (CBC, LFT, KFT), imaging notes (X-Ray chest, USG abdomen), or pending diagnostic tests..."
+                  className="w-full px-3.5 py-2 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none placeholder-slate-400"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION E – DIAGNOSIS                                                      */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
+                  <Stethoscope className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <h3 className="text-sm font-black text-black">
+                  4. Clinical Diagnosis
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold text-slate-600">
+                Primary condition &amp; differential diagnoses
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-black text-black mb-1">
+                  Primary Clinical Diagnosis <span className="text-rose-600">*</span>:
+                </label>
+                <input
+                  type="text"
+                  value={diagnosisPrimary}
+                  onChange={(e) => setDiagnosisPrimary(e.target.value)}
+                  placeholder="e.g. Acute Viral Upper Respiratory Infection, Allergic Bronchitis"
+                  className="w-full px-3.5 py-2 text-xs font-black text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-black text-black mb-1">
+                  Secondary / Additional Diagnoses:
+                </label>
+                <input
+                  type="text"
+                  value={diagnosisSecondary}
+                  onChange={(e) => setDiagnosisSecondary(e.target.value)}
+                  placeholder="e.g. Mild dehydration, Essential hypertension (comma-separated)"
+                  className="w-full px-3.5 py-2 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-1 focus:ring-[#087E80] focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION F – TREATMENT & E-PRESCRIPTION (MEDICINES TABLE)                   */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
+                  <Pill className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-black flex items-center gap-2">
+                    <span>5. Treatment &amp; E-Prescription</span>
+                    <span className="text-xs font-serif font-black text-[#087E80] px-1.5 py-0.2 bg-teal-50 rounded border border-teal-200">
+                      ℞
+                    </span>
+                  </h3>
+                  <span className="text-[11px] font-bold text-slate-600">
+                    Select drugs from pharmacy catalog with dosage, frequency, and duration
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 px-2.5 py-1 rounded-lg">
+                ℹ Prescriptions queue to Pharmacy POS. Stock is deducted only when dispensed.
+              </div>
+            </div>
+
+            {/* Medicine Quick Search & Autocomplete Bar */}
+            <div className="relative">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute left-3.5 top-2.5 text-slate-500 stroke-[2.5]" />
+                  <input
+                    type="text"
+                    value={medSearchQuery}
+                    onChange={(e) => {
+                      setMedSearchQuery(e.target.value);
+                      setIsMedDropdownOpen(true);
+                    }}
+                    onFocus={() => setIsMedDropdownOpen(true)}
+                    placeholder="Search medicine database by brand name (e.g. Paracetamol, Amoxicillin, Cetirizine)..."
+                    className="w-full pl-10 pr-4 py-2 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAddNewCustomMedicine}
+                  className="px-3.5 py-2 bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black rounded-xl shadow-2xs flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>+ Add Custom Drug</span>
+                </button>
+              </div>
+
+              {/* Autocomplete Dropdown */}
+              {isMedDropdownOpen && medSearchQuery.trim() && (
+                <div className="absolute top-full left-0 right-0 mt-1 bg-white border border-slate-300 rounded-xl shadow-xl z-30 max-h-56 overflow-y-auto divide-y divide-slate-100 scrollbar-thin">
+                  {filteredMedicines.length === 0 ? (
+                    <div className="p-3 text-center text-xs text-slate-600 font-bold flex items-center justify-between">
+                      <span>No matching medicines found in catalog.</span>
+                      <button
+                        type="button"
+                        onClick={handleAddNewCustomMedicine}
+                        className="text-[#087E80] font-black underline hover:text-[#06696B] cursor-pointer"
+                      >
+                        Add &quot;{medSearchQuery}&quot; as custom prescription
+                      </button>
+                    </div>
+                  ) : (
+                    filteredMedicines.map((med) => (
+                      <div
+                        key={med.id}
+                        onClick={() => handleAddMedicineFromDb(med)}
+                        className="p-2.5 hover:bg-teal-50 transition-colors cursor-pointer flex items-center justify-between"
+                      >
+                        <div>
+                          <div className="text-xs font-black text-black">
+                            {med.name} <span className="text-slate-600 font-bold">{med.strength}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-medium">
+                            {med.genericName || med.generic_name || med.category} · Form: {med.dosageForm || 'Tablet'}
+                          </div>
+                        </div>
+
+                        <span className="text-xs font-black text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded">
+                          + Prescribe
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Prescribed Medicines Table */}
+            <div className="overflow-x-auto border border-slate-300 rounded-xl">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 border-b border-slate-300 text-black font-black uppercase text-[10px] tracking-wider">
+                    <th className="py-2.5 px-3">#</th>
+                    <th className="py-2.5 px-3 min-w-[200px]">Medicine Name &amp; Strength</th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Dosage</th>
+                    <th className="py-2.5 px-3 min-w-[170px]">Frequency</th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Duration</th>
+                    <th className="py-2.5 px-3 min-w-[80px]">Qty</th>
+                    <th className="py-2.5 px-3 min-w-[160px]">Instructions</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {prescriptions.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-500 font-bold">
+                        No medicines added yet. Use the search bar above to prescribe drugs.
+                      </td>
+                    </tr>
+                  ) : (
+                    prescriptions.map((med, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-2.5 px-3 font-mono font-bold text-slate-600">
+                          {idx + 1}
+                        </td>
+
+                        {/* Medicine Name */}
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={med.medicine_name}
+                            onChange={(e) => handleUpdateMedicine(idx, 'medicine_name', e.target.value)}
+                            className="w-full px-2 py-1 text-xs font-black text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                          />
+                        </td>
+
+                        {/* Dosage */}
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="text"
+                            value={med.dosage}
+                            onChange={(e) => handleUpdateMedicine(idx, 'dosage', e.target.value)}
+                            className="w-full px-2 py-1 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                          />
+                        </td>
+
+                        {/* Frequency */}
+                        <td className="py-2.5 px-3">
+                          <select
+                            value={med.frequency}
+                            onChange={(e) => handleUpdateMedicine(idx, 'frequency', e.target.value)}
+                            className="w-full px-2 py-1 text-xs font-bold text-black border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                          >
+                            {FREQUENCIES.map((f, fIdx) => (
+                              <option key={fIdx} value={f}>
+                                {f}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+
+                        {/* Duration */}
+                        <td className="py-2.5 px-3">
+                          <select
+                            value={med.duration}
+                            onChange={(e) => handleUpdateMedicine(idx, 'duration', e.target.value)}
+                            className="w-full px-2 py-1 text-xs font-bold text-black border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                          >
+                            {DURATIONS.map((d, dIdx) => (
+                              <option key={dIdx} value={d}>
+                                {d}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+
+                        {/* Quantity */}
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="number"
+                            min={1}
+                            value={med.quantity || 10}
+                            onChange={(e) => handleUpdateMedicine(idx, 'quantity', Number(e.target.value))}
+                            className="w-16 px-2 py-1 text-xs font-bold text-black border border-slate-300 rounded-lg text-center focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                          />
+                        </td>
+
+                        {/* Instructions */}
+                        <td className="py-2.5 px-3">
+                          <select
+                            value={med.instructions}
+                            onChange={(e) => handleUpdateMedicine(idx, 'instructions', e.target.value)}
+                            className="w-full px-2 py-1 text-xs font-bold text-black border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                          >
+                            {INSTRUCTIONS_OPTIONS.map((inst, iIdx) => (
+                              <option key={iIdx} value={inst}>
+                                {inst}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+
+                        {/* Action */}
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveMedicine(idx)}
+                            className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            title="Remove drug"
+                          >
+                            <Trash2 className="w-4 h-4 stroke-[2.5]" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION G – DOCTOR'S ADVICE                                               */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+                  <ShieldCheck className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <h3 className="text-sm font-black text-black">
+                  6. Advice &amp; Lifestyle Instructions to Patient
+                </h3>
+              </div>
+              <span className="text-[11px] font-bold text-slate-600">
+                Dietary, rest, precautions, &amp; home care recommendations
+              </span>
+            </div>
+
+            {/* Quick Advice Templates */}
+            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+              <span className="text-[11px] font-black text-slate-700 mr-1">Quick Advice:</span>
+              {COMMON_ADVICE.map((item, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => handleAddAdviceTemplate(item)}
+                  className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-900 transition-colors cursor-pointer text-slate-800"
+                >
+                  + {item.slice(0, 32)}...
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              rows={3}
+              value={advice}
+              onChange={(e) => setAdvice(e.target.value)}
+              placeholder="Enter patient instructions, dietary advice, hydration recommendations, rest warnings, or signs requiring emergency review..."
+              className="w-full px-3.5 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none placeholder-slate-400"
+            />
+          </div>
+
+          {/* ========================================================================= */}
+          {/* SECTION H – FOLLOW-UP APPOINTMENT                                         */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-7 h-7 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700">
+                  <CalendarPlus className="w-4 h-4 stroke-[2.5]" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-black">
+                    7. Follow-Up Consultation
+                  </h3>
+                  <span className="text-[11px] font-bold text-slate-600 block">
+                    Automatically queues into the clinic Follow-Ups and Appointments modules
+                  </span>
+                </div>
+              </div>
+
+              {/* Enable Toggle */}
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={followUpEnabled}
+                  onChange={(e) => setFollowUpEnabled(e.target.checked)}
+                  className="w-4 h-4 text-[#087E80] rounded border-slate-300 focus:ring-[#087E80]"
+                />
+                <span className="text-xs font-black text-black">
+                  Schedule Follow-up Visit
+                </span>
+              </label>
+            </div>
+
+            {followUpEnabled && (
+              <div className="pt-2 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-3 gap-3 animate-in fade-in duration-150">
+                {/* Period Selector */}
+                <div>
+                  <label className="block text-xs font-black text-black mb-1">
+                    Review In (Days):
+                  </label>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {[3, 5, 7, 10, 14, 30].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleFollowUpDaysChange(d)}
+                        className={`px-2.5 py-1 text-xs font-black rounded-lg border transition-all cursor-pointer ${
+                          followUpDays === d
+                            ? 'bg-[#087E80] text-white border-[#087E80]'
+                            : 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
+                        }`}
+                      >
+                        {d} days
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Date Picker */}
+                <div>
+                  <label className="block text-xs font-black text-black mb-1">
+                    Exact Follow-up Date:
+                  </label>
+                  <input
+                    type="date"
+                    value={followUpDate}
+                    onChange={(e) => setFollowUpDate(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
+
+                {/* Follow-up Notes */}
+                <div>
+                  <label className="block text-xs font-black text-black mb-1">
+                    Follow-up Instructions / Goal:
+                  </label>
+                  <input
+                    type="text"
+                    value={followUpNotes}
+                    onChange={(e) => setFollowUpNotes(e.target.value)}
+                    placeholder="e.g. Suture removal or response to antibiotics"
+                    className="w-full px-3 py-1.5 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ========================================================================= */}
+          {/* BOTTOM ACTIONS BAR (STICKY FOOTER)                                        */}
+          {/* ========================================================================= */}
+          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-xs border-t border-slate-300 py-3.5 px-4 sm:px-6 shadow-xl">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/dashboard"
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold flex items-center gap-1.5 transition-colors"
+                >
+                  <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
+                  <span>Exit</span>
+                </Link>
+
+                <span className="text-xs font-bold text-slate-700 hidden sm:inline">
+                  Status: <strong className="text-black capitalize">{consultationStatus}</strong>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {/* Save Draft */}
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => handleSaveConsultation('draft')}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Save className="w-4 h-4 stroke-[2.5]" />
+                  <span>{isSaving ? 'Saving...' : 'Save Draft'}</span>
+                </button>
+
+                {/* Print E-Prescription */}
+                <button
+                  type="button"
+                  onClick={() => setIsPrintModalOpen(true)}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black transition-colors cursor-pointer shadow-2xs"
+                >
+                  <Printer className="w-4 h-4 stroke-[2.5]" />
+                  <span>View / Print Prescription</span>
+                </button>
+
+                {/* Complete Consultation */}
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={handleCompleteAndPrint}
+                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                  <span>{isSaving ? 'Finalizing...' : 'Complete & Generate Rx'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modals & Drawers */}
+      <PrescriptionPrintModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        consultation={consultationObjectForPrint}
+        patient={patient}
+        doctor={consultingDoctor}
+      />
+
+      <ConsultationHistoryDrawer
+        isOpen={isHistoryDrawerOpen}
+        onClose={() => setIsHistoryDrawerOpen(false)}
+        history={historyList}
+        patient={patient}
+      />
+
+      <ChangePatientModal
+        isOpen={isChangePatientModalOpen}
+        onClose={() => setIsChangePatientModalOpen(false)}
+        currentPatient={patient}
+        onConfirmChange={handleConfirmChangePatient}
+        isChanging={isChangingPatient}
+      />
+    </DashboardLayout>
+  );
+}
+

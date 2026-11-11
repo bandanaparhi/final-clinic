@@ -33,9 +33,46 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# Local env files
-.env*.local
+# Local env and credential files (Kept strictly on local machine - NEVER push to GitHub)
 .env
+.env*.local
+.env.development
+.env.production
+.env.test
+**/.env
+**/.env*.local
+**/.env.development
+**/.env.production
+**/.env.test
+*.env
+*.env.*
+
+# Explicitly allow safe configuration templates
+!.env.example
+!**/.env.example
+
+# Local scratch files, spreadsheets, and test scripts
+*.xlsx
+*.xls
+*.csv
+PROJECT_ANALYSIS.md
+TEST_REPORT.md
+test_flows_and_edge_cases.py
+backend/test_rbac_e2e.py
+*.db
+*.sqlite3
+clinic.db
+**/*.db
+**/*.sqlite3
+
+# Credentials, keys & MCP configs
+.mcp.json
+**/.mcp.json
+credentials*.json
+service-account*.json
+*.key
+*.pem
+*.token
 
 # Vercel
 .vercel

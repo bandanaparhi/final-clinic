@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import Link from 'next/link';
 import {
   Search,
   Eye,
@@ -15,7 +16,10 @@ import {
   CalendarPlus,
   Sparkles,
   ArrowRight,
+  X,
+  Stethoscope,
 } from 'lucide-react';
+import { useApp } from '@/context/AppContext';
 
 export default function AppointmentListView({
   appointments = [],
@@ -26,8 +30,23 @@ export default function AppointmentListView({
   onOpenNewAppointment,
   onMarkCompleted,
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
+  const { searchQuery: globalSearchQuery } = useApp();
+  const [localSearch, setLocalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [dateScope, setDateScope] = useState('selected'); // 'selected' | 'all'
+
+  const todayIso = useMemo(() => {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }, []);
+
+  const isToday = selectedDate === todayIso;
+  const isPast = selectedDate < todayIso;
+
+  const searchQuery = localSearch || globalSearchQuery || '';
 
   const isMorningAppointment = (startTime) => {
     if (!startTime) return true;
@@ -51,19 +70,31 @@ export default function AppointmentListView({
 
   const filteredAppointments = useMemo(() => {
     return appointments.filter((apt) => {
-      // 1. Date filter: match appointment date to selectedDate
-      if (selectedDate && apt.date && apt.date !== selectedDate && !searchQuery.trim()) {
+      // 1. Date filter: match appointment date to selectedDate unless dateScope is 'all' or search query active
+      if (dateScope === 'selected' && selectedDate && apt.date && apt.date !== selectedDate && !searchQuery.trim()) {
         return false;
       }
 
-      // 2. Search filter
+      // 2. Search filter: search by patient, doctor, phone, specialty, or token
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchPatient = apt.patientName?.toLowerCase().includes(q);
-        const matchDoctor = apt.doctorName?.toLowerCase().includes(q);
-        const matchPhone = apt.patientPhone?.includes(q);
-        const matchId = apt.id?.toLowerCase().includes(q);
-        if (!matchPatient && !matchDoctor && !matchPhone && !matchId) return false;
+        const q = searchQuery.trim().toLowerCase();
+        const docName = (apt.doctorName || apt.doctor_name || apt.doctor || '').toLowerCase();
+        const docSpec = (apt.specialization || apt.specialty || '').toLowerCase();
+        const patName = (apt.patientName || apt.patient_name || '').toLowerCase();
+        const patPhone = (apt.patientPhone || apt.patient_phone || apt.phone || '').toLowerCase();
+        const token = (apt.token || apt.id || '').toLowerCase();
+        const type = (apt.appointmentType || apt.appointment_type || '').toLowerCase();
+
+        if (
+          !docName.includes(q) &&
+          !docSpec.includes(q) &&
+          !patName.includes(q) &&
+          !patPhone.includes(q) &&
+          !token.includes(q) &&
+          !type.includes(q)
+        ) {
+          return false;
+        }
       }
 
       // 3. Status filter
@@ -73,7 +104,7 @@ export default function AppointmentListView({
 
       return true;
     });
-  }, [appointments, selectedDate, searchQuery, statusFilter]);
+  }, [appointments, selectedDate, searchQuery, statusFilter, dateScope]);
 
   const getStatusBadge = (status) => {
     switch (status) {
@@ -127,18 +158,28 @@ export default function AppointmentListView({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name, phone, or ID..."
-              title="Type patient name, mobile number, or appointment ID to search"
-              className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+              onChange={(e) => setLocalSearch(e.target.value)}
+              placeholder="Search by patient, doctor, phone, or token..."
+              title="Search by patient name, doctor, mobile, or appointment token"
+              className="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setLocalSearch('')}
+                className="absolute right-2 top-2 p-0.5 rounded text-slate-400 hover:text-slate-600 cursor-pointer"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             title="Filter by appointment status"
-            className="text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+            className="text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80] cursor-pointer"
           >
             <option value="ALL">All statuses</option>
             <option value="Scheduled">Booked</option>
@@ -146,13 +187,30 @@ export default function AppointmentListView({
             <option value="Completed">Done</option>
             <option value="Cancelled">Cancelled</option>
           </select>
+
+          {/* Date Scope Filter: Selected Date vs All Dates */}
+          <select
+            value={dateScope}
+            onChange={(e) => setDateScope(e.target.value)}
+            title="Filter by appointment date"
+            className="text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80] cursor-pointer"
+          >
+            <option value="selected">
+              {formatDisplayDate(selectedDate)} {isToday ? '(Today)' : ''}
+            </option>
+            <option value="all">All Dates ({appointments.length})</option>
+          </select>
         </div>
 
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5 text-xs text-slate-500">
             <Calendar className="w-3.5 h-3.5 text-[#087E80]" />
             <span>
-              Date: <strong className="text-slate-800">{formatDisplayDate(selectedDate)}</strong>
+              {dateScope === 'all' ? (
+                <strong className="text-slate-800">All Scheduled Dates</strong>
+              ) : (
+                <>Date: <strong className="text-slate-800">{formatDisplayDate(selectedDate)}</strong></>
+              )}
             </span>
             <span>•</span>
             <span className="text-slate-600">
@@ -161,7 +219,7 @@ export default function AppointmentListView({
           </div>
           <button
             onClick={onOpenNewAppointment}
-            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#087E80] hover:bg-[#06696B] rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs"
+            className="px-3 py-1.5 text-xs font-semibold text-white bg-[#087E80] hover:bg-[#06696B] rounded-lg transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
             title="Book a new patient appointment"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -169,6 +227,19 @@ export default function AppointmentListView({
           </button>
         </div>
       </div>
+
+      {/* Notice Banner when viewing a non-today date in list view */}
+      {selectedDate && !isToday && (
+        <div className="px-4 py-2 bg-amber-50/70 border-b border-amber-200/60 flex items-center justify-between text-xs text-amber-900">
+          <span className="flex items-center gap-1.5 font-medium">
+            <span className="w-2 h-2 rounded-full bg-amber-500" />
+            Showing schedule for <strong>{formatDisplayDate(selectedDate)}</strong> ({isPast ? 'Past Date' : 'Future Date'} — Not Today)
+          </span>
+          <span className="text-[11px] text-amber-700 font-mono">
+            {filteredAppointments.length} appointments listed
+          </span>
+        </div>
+      )}
 
       {/* Appointments Table */}
       <div className="overflow-x-auto min-h-[360px]">
@@ -178,26 +249,47 @@ export default function AppointmentListView({
             <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-teal-50 to-emerald-50 border border-teal-200/60 flex items-center justify-center mb-4">
               <CalendarPlus className="w-7 h-7 text-[#087E80]" />
             </div>
-            <h3 className="text-sm font-bold text-slate-800 mb-1.5">
-              No appointments for {formatDisplayDate(selectedDate)}
+            <h3 className="text-sm font-bold text-slate-800 mb-1.5 flex items-center justify-center gap-1.5 flex-wrap">
+              <span>No appointments for {formatDisplayDate(selectedDate)}</span>
+              {isToday ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 text-[#087E80] border border-teal-200">
+                  Today
+                </span>
+              ) : (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                  Not Today
+                </span>
+              )}
             </h3>
             <p className="text-xs text-slate-500 max-w-sm leading-relaxed mb-5">
               {searchQuery.trim()
                 ? `No results found for "${searchQuery}". Try a different search term or clear the search.`
+                : appointments.length > 0 && dateScope === 'selected'
+                ? `There are no appointments booked for this specific date. You have ${appointments.length} appointment${appointments.length === 1 ? '' : 's'} scheduled on other dates.`
                 : 'There are no appointments booked for this date yet. Click below to book your first patient appointment.'}
             </p>
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap justify-center">
               <button
                 onClick={onOpenNewAppointment}
-                className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-teal-200/30 transition-all hover:shadow-lg"
+                className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-4 py-2 rounded-xl text-xs font-bold shadow-md shadow-teal-200/30 transition-all hover:shadow-lg cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Book Appointment</span>
               </button>
+              {appointments.length > 0 && dateScope === 'selected' && (
+                <button
+                  type="button"
+                  onClick={() => setDateScope('all')}
+                  className="flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200/90 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>View All Dates ({appointments.length})</span>
+                </button>
+              )}
               {searchQuery.trim() && (
                 <button
-                  onClick={() => setSearchQuery('')}
-                  className="text-xs font-semibold text-slate-500 hover:text-slate-700"
+                  onClick={() => setLocalSearch('')}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-700 cursor-pointer"
                 >
                   Clear search
                 </button>
@@ -219,7 +311,8 @@ export default function AppointmentListView({
                 <th className="py-3 px-4 w-14" title="Auto-assigned serial number">Token</th>
                 <th className="py-3 px-4">Patient</th>
                 <th className="py-3 px-4">Doctor</th>
-                <th className="py-3 px-4" title="Consultation time window">Slot Time (Start – End)</th>
+                <th className="py-3 px-4">Appointment Date</th>
+                <th className="py-3 px-4" title="Consultation time window">Slot Time</th>
                 <th className="py-3 px-4">Source / Payment</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -228,6 +321,9 @@ export default function AppointmentListView({
             <tbody className="divide-y divide-slate-100">
               {filteredAppointments.map((apt, index) => {
                 const tokenNumber = apt.token || (apt.serialNo ? `#${apt.serialNo}` : `#${index + 1}`);
+                const aptDate = apt.date || apt.appointmentDate || selectedDate;
+                const isAptToday = aptDate === todayIso;
+
                 return (
                   <tr
                     key={apt.id}
@@ -265,6 +361,26 @@ export default function AppointmentListView({
                       <div className="text-[11px] text-slate-400">{apt.specialization || 'Dermatology'}</div>
                     </td>
 
+                    {/* Fetched Appointment Date */}
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                        <Calendar className="w-3.5 h-3.5 text-[#087E80] shrink-0" />
+                        <span>{formatDisplayDate(aptDate)}</span>
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1">
+                        {isAptToday ? (
+                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.2 rounded-full inline-flex items-center gap-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            Today
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            {aptDate}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
                     {/* Slot Time: Start Time to End Time */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 font-mono font-bold text-slate-900">
@@ -272,8 +388,6 @@ export default function AppointmentListView({
                         <span>{apt.startTime} – {apt.endTime}</span>
                       </div>
                       <div className="text-[10px] text-slate-500 font-sans mt-0.5 flex items-center gap-1">
-                        <span>{formatDisplayDate(apt.date || selectedDate)}</span>
-                        <span>•</span>
                         <span className="font-semibold text-[#087E80]">
                           {apt.slotName || (isMorningAppointment(apt.startTime) ? 'Slot 1: Morning' : 'Slot 2: Evening')}
                         </span>
@@ -305,9 +419,17 @@ export default function AppointmentListView({
                     {/* Actions */}
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       <div
-                        className="flex items-center justify-end gap-1"
+                        className="flex items-center justify-end gap-1.5"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        <Link
+                          href={`/consultation?appointment_id=${encodeURIComponent(apt.id)}&patient_id=${encodeURIComponent(apt.patientId || apt.patient_id || '')}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-black bg-[#087E80] hover:bg-[#06696B] text-white shadow-2xs transition-colors"
+                          title="Start digital consultation & e-prescription"
+                        >
+                          <Stethoscope className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <span>Consult</span>
+                        </Link>
                         <button
                           onClick={() => onSelectAppointment(apt)}
                           className="p-1.5 text-slate-400 hover:text-[#087E80] hover:bg-slate-100 rounded-md transition-colors"

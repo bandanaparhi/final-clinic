@@ -78,11 +78,11 @@ DEBUG=True
 BACKEND_CORS_ORIGINS=["http://localhost:3000", "http://127.0.0.1:3000"]
 
 # PostgreSQL / Supabase Connection URI (Transaction Pooler):
-DATABASE_URL="postgresql://postgres.nurqkumqvlcrtxisddrz:jovixclinicm@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"
+DATABASE_URL="postgresql://postgres.<PROJECT_REF>:<DB_PASSWORD>@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres"
 
 # Supabase Project Metadata
-SUPABASE_URL="https://nurqkumqvlcrtxisddrz.supabase.co"
-SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im51cnFrdW1xdmxjcnR4aXNkZHJ6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMyMDc4NzUsImV4cCI6MjEwODc4Mzg3NX0.DxuTjAwphKpKDXLnWZBejiEmMp2HZeBAPI6DetvIbQE"
+SUPABASE_URL="https://<PROJECT_REF>.supabase.co"
+SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 ```
 
 ### Step 2.5: Initialize Database Tables

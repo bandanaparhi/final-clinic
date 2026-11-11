@@ -8,6 +8,9 @@ from sqlalchemy import or_, func, desc
 from app.db.session import get_db
 from app.models.billing import Invoice, Payment
 from app.models.service import ClinicalService
+from app.models.auth import User
+from app.api.deps import require_permission
+from app.core.cache import fast_cache
 from app.schemas.billing import (
     InvoiceCreate,
     InvoiceUpdate,
@@ -144,6 +147,7 @@ def format_payment(pay: Payment) -> Dict[str, Any]:
     }
 
 
+@router.get("", response_model=List[InvoiceResponse])
 @router.get("/", response_model=List[InvoiceResponse])
 def get_invoices(
     date: Optional[str] = Query(None, description="Filter by exact date"),
@@ -154,10 +158,16 @@ def get_invoices(
     invoice_type: Optional[str] = Query(None, description="Filter by invoice type"),
     search: Optional[str] = Query(None, description="General search keyword"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:view")),
 ):
     """
     List billing invoices with rich date, patient, status, and text search filters.
     """
+    cache_key = f"billing:invoices:{date}:{from_date}:{to_date}:{patient_name}:{payment_status}:{invoice_type}:{search}"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     query = db.query(Invoice)
 
     if date:
@@ -190,14 +200,24 @@ def get_invoices(
         )
 
     invoices = query.order_by(Invoice.created_at.desc()).all()
-    return [format_invoice(inv) for inv in invoices]
+    results = [format_invoice(inv) for inv in invoices]
+    fast_cache.set(cache_key, results, ttl=60.0)
+    return results
 
 
 @router.get("/analytics", response_model=BillingAnalyticsResponse)
-def get_billing_analytics(db: Session = Depends(get_db)):
+def get_billing_analytics(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:view")),
+):
     """
     Compute live billing metrics and payment method distributions directly from PostgreSQL.
     """
+    cache_key = "billing:analytics"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     invoices = db.query(Invoice).all()
     payments = db.query(Payment).all()
 
@@ -364,10 +384,15 @@ def get_billing_analytics(db: Session = Depends(get_db)):
         "refunded_amount": refunded_amount,
         "payment_methods": payment_methods_list,
     }
+    fast_cache.set(cache_key, result, ttl=60.0)
+    return result
 
 
 @router.get("/payments", response_model=List[PaymentResponse])
-def get_payments(db: Session = Depends(get_db)):
+def get_payments(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:view")),
+):
     """
     Retrieve real-time transaction ledger of all payments.
     """
@@ -376,7 +401,10 @@ def get_payments(db: Session = Depends(get_db)):
 
 
 @router.get("/services")
-def get_clinical_services(db: Session = Depends(get_db)):
+def get_clinical_services(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:view")),
+):
     """
     Retrieve clinic service catalogue (Consultations, Procedures, Diagnostics).
     """
@@ -400,7 +428,11 @@ def get_clinical_services(db: Session = Depends(get_db)):
 
 
 @router.get("/{invoice_id}", response_model=InvoiceResponse)
-def get_invoice_by_id(invoice_id: str, db: Session = Depends(get_db)):
+def get_invoice_by_id(
+    invoice_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:view")),
+):
     """
     Retrieve single invoice details by ID or Invoice Number.
     """
@@ -415,8 +447,13 @@ def get_invoice_by_id(invoice_id: str, db: Session = Depends(get_db)):
     return format_invoice(inv)
 
 
+@router.post("", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
-def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
+def create_invoice(
+    payload: InvoiceCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:create")),
+):
     """
     Generate an invoice in PostgreSQL.
     - Computes sequential invoice number
@@ -600,11 +637,18 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(invoice)
+    fast_cache.invalidate_prefix("billing")
+    fast_cache.invalidate_prefix("dashboard")
     return format_invoice(invoice)
 
 
 @router.put("/{invoice_id}", response_model=InvoiceResponse)
-def update_invoice(invoice_id: str, payload: InvoiceUpdate, db: Session = Depends(get_db)):
+def update_invoice(
+    invoice_id: str,
+    payload: InvoiceUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:edit")),
+):
     """
     Update existing invoice line items, pricing, or details.
     """
@@ -670,11 +714,18 @@ def update_invoice(invoice_id: str, payload: InvoiceUpdate, db: Session = Depend
 
     db.commit()
     db.refresh(inv)
+    fast_cache.invalidate_prefix("billing")
+    fast_cache.invalidate_prefix("dashboard")
     return format_invoice(inv)
 
 
 @router.post("/{invoice_id}/payment", response_model=InvoiceResponse)
-def record_payment(invoice_id: str, payload: PaymentCreate, db: Session = Depends(get_db)):
+def record_payment(
+    invoice_id: str,
+    payload: PaymentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:create")),
+):
     """
     Record payment against an invoice:
     - Increments amount_paid
@@ -732,11 +783,18 @@ def record_payment(invoice_id: str, payload: PaymentCreate, db: Session = Depend
 
     db.commit()
     db.refresh(inv)
+    fast_cache.invalidate_prefix("billing")
+    fast_cache.invalidate_prefix("dashboard")
     return format_invoice(inv)
 
 
 @router.post("/{invoice_id}/cancel", response_model=InvoiceResponse)
-def cancel_invoice(invoice_id: str, payload: CancelInvoiceRequest, db: Session = Depends(get_db)):
+def cancel_invoice(
+    invoice_id: str,
+    payload: CancelInvoiceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:delete")),
+):
     """
     Cancel invoice with cancellation reason.
     """
@@ -753,11 +811,18 @@ def cancel_invoice(invoice_id: str, payload: CancelInvoiceRequest, db: Session =
     inv.notes = f"{inv.notes or ''} [Cancelled: {payload.reason}]".strip()
     db.commit()
     db.refresh(inv)
+    fast_cache.invalidate_prefix("billing")
+    fast_cache.invalidate_prefix("dashboard")
     return format_invoice(inv)
 
 
 @router.post("/{invoice_id}/refund", response_model=InvoiceResponse)
-def refund_invoice(invoice_id: str, payload: RefundInvoiceRequest, db: Session = Depends(get_db)):
+def refund_invoice(
+    invoice_id: str,
+    payload: RefundInvoiceRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:approve")),
+):
     """
     Process refund on an invoice with refund reason, method, and amount.
     """
@@ -793,4 +858,6 @@ def refund_invoice(invoice_id: str, payload: RefundInvoiceRequest, db: Session =
 
     db.commit()
     db.refresh(inv)
+    fast_cache.invalidate_prefix("billing")
+    fast_cache.invalidate_prefix("dashboard")
     return format_invoice(inv)

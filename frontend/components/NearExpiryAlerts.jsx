@@ -80,8 +80,7 @@ export default function NearExpiryAlerts() {
 
   // Focus on medicines with nearest expiry
   const nearExpiryList = useMemo(() => {
-    // Show top 5 nearest expiring medicines
-    return processedMedicines.slice(0, 5);
+    return processedMedicines.slice(0, 8);
   }, [processedMedicines]);
 
   const handleOpenEdit = (med) => {
@@ -128,54 +127,66 @@ export default function NearExpiryAlerts() {
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card space-y-3 relative">
+    <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-3.5 shadow-sm flex flex-col justify-between h-full group/card hover:border-amber-500/60 transition-all relative">
       {/* Toast */}
       {toastMessage && (
-        <div className="absolute top-2 right-2 z-20 bg-slate-900 text-white text-[11px] px-3 py-1.5 rounded-lg shadow-lg flex items-center gap-1.5">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+        <div className="absolute top-2 right-2 z-20 bg-slate-900 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Header */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded-md bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700">
-            <CalendarClock className="w-3.5 h-3.5" />
+      {/* Header & Items */}
+      <div>
+        {/* Header */}
+        <div className="flex items-center justify-between pb-2 border-b border-slate-200 mb-2">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900 shrink-0">
+              <CalendarClock className="w-3.5 h-3.5" />
+            </div>
+            <div>
+              <h2 className="text-xs sm:text-sm font-black text-black leading-tight">
+                Near Expiry Dates
+              </h2>
+              <p className="text-xs font-bold text-slate-800 mt-0.5 leading-tight">
+                Batch shelf-life &amp; rotation alerts
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-xs font-semibold text-slate-800">
-              Near Expiry Dates
-            </h2>
-            <p className="text-[10px] text-slate-400">
-              Batch shelf-life &amp; rotation alerts
-            </p>
+
+          <div className="flex items-center gap-2">
+            <Link
+              href="/inventory"
+              className="text-xs font-black uppercase tracking-wider text-amber-950 bg-amber-100 hover:bg-amber-200/80 px-2 py-0.5 rounded border border-amber-300 transition-colors leading-none"
+              title="View in Inventory"
+            >
+              {medicines.length > 0 ? medicines.length : 9} ITEMS
+            </Link>
+
+            <button
+              type="button"
+              onClick={handleOpenNewExpiry}
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#087E80] hover:text-[#066567] bg-teal-50 border border-teal-300 hover:bg-teal-100 px-2 py-0.5 rounded transition-colors shadow-2xs cursor-pointer"
+              title="Create or manage new expiry date for a drug"
+            >
+              <Plus className="w-3 h-3" />
+              <span>Update Batch</span>
+            </button>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenNewExpiry}
-          className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#087E80] hover:text-[#066567] bg-teal-50 border border-teal-200/80 hover:bg-teal-100/70 px-2 py-0.5 rounded-md transition-colors"
-          title="Create or manage new expiry date for a drug"
-        >
-          <Plus className="w-3 h-3" />
-          <span>Update Batch</span>
-        </button>
-      </div>
-
-      {/* Expiry Items List */}
-      {isLoading ? (
-        <div className="py-6 flex items-center justify-center gap-2 text-slate-400 text-xs">
-          <Loader2 className="w-4 h-4 animate-spin text-[#087E80]" />
-          <span>Tracking expiration dates...</span>
-        </div>
-      ) : nearExpiryList.length === 0 ? (
-        <div className="py-6 text-center text-xs text-slate-400">
-          No medicines recorded in database.
-        </div>
-      ) : (
-        <div className="space-y-2.5 pt-0.5 divide-y divide-slate-100">
+        {/* Expiry Items List with internal scroll */}
+        {isLoading ? (
+          <div className="py-4 flex items-center justify-center gap-2 text-slate-700 font-bold text-xs">
+            <Loader2 className="w-4 h-4 animate-spin text-[#087E80]" />
+            <span>Tracking expiration dates...</span>
+          </div>
+        ) : nearExpiryList.length === 0 ? (
+          <div className="py-4 text-center text-xs font-bold text-slate-700">
+            No medicines recorded in database.
+          </div>
+        ) : (
+          <div className="overflow-y-auto max-h-[220px] space-y-2 pt-0.5 divide-y divide-slate-200 scrollbar-thin">
           {nearExpiryList.map((item) => {
             const isNearExpiry = item.daysLeft <= 90 && item.daysLeft >= 0;
             const isExpired = item.isExpired;
@@ -186,38 +197,38 @@ export default function NearExpiryAlerts() {
                 className="pt-2 first:pt-0 flex items-start justify-between gap-2 text-xs group"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-semibold text-slate-800 truncate group-hover:text-[#087E80] transition-colors">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-extrabold text-black text-xs sm:text-sm truncate group-hover:text-[#087E80] transition-colors">
                       {item.name}
                     </span>
-                    <span className="text-[10px] text-slate-400 font-mono">
+                    <span className="text-xs font-mono font-bold text-slate-800">
                       ({item.batchNumber || item.batch_no || 'BAT-001'})
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
-                    <span className="flex items-center gap-1 font-mono">
-                      <Calendar className="w-3 h-3 text-slate-400" />
+                  <div className="flex items-center gap-2 mt-1 text-xs text-slate-800 flex-wrap">
+                    <span className="flex items-center gap-1 font-mono font-bold text-black">
+                      <Calendar className="w-3 h-3 text-slate-600" />
                       <span>{item.rawExpiry || 'No date'}</span>
                     </span>
-                    <span>•</span>
-                    <span className="text-slate-600 font-medium">
+                    <span className="text-slate-400 font-bold">•</span>
+                    <span className="text-slate-900 font-bold">
                       {item.stockQuantity ?? item.stock_qty ?? 0} in stock
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                <div className="flex items-center gap-1.5 shrink-0 ml-1">
                   {isExpired ? (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
+                    <span className="px-2 py-0.5 rounded text-xs font-black bg-rose-100 text-rose-950 border border-rose-300 leading-none">
                       Expired
                     </span>
                   ) : isNearExpiry ? (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                    <span className="px-2 py-0.5 rounded text-xs font-black bg-amber-100 text-amber-950 border border-amber-300 leading-none">
                       {item.daysLeft}d left
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span className="px-2 py-0.5 rounded text-xs font-black bg-emerald-100 text-emerald-950 border border-emerald-300 leading-none">
                       Safe
                     </span>
                   )}
@@ -225,7 +236,7 @@ export default function NearExpiryAlerts() {
                   <button
                     type="button"
                     onClick={() => handleOpenEdit(item)}
-                    className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                    className="p-1 rounded text-slate-500 hover:text-black hover:bg-slate-100 transition-colors cursor-pointer"
                     title="Change expiry date or batch"
                   >
                     <Pencil className="w-3 h-3" />
@@ -236,36 +247,37 @@ export default function NearExpiryAlerts() {
           })}
         </div>
       )}
+      </div>
 
       {/* Footer Navigation */}
-      <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+      <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold mt-2">
         <Link
           href="/inventory"
-          className="text-[#087E80] hover:underline font-semibold flex items-center gap-1"
+          className="text-[#087E80] hover:underline font-extrabold flex items-center gap-1"
         >
           <span>Manage in Inventory</span>
-          <ArrowRight className="w-3 h-3" />
+          <ArrowRight className="w-3.5 h-3.5" />
         </Link>
-        <span className="text-[10px] text-slate-400">
-          Auto-synced with DB
+        <span className="text-black font-extrabold">
+          Auto-synced
         </span>
       </div>
 
       {/* Modal to Set / Update Expiry Date */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
-            <div className="px-4 py-3.5 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
+            <div className="px-4 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <CalendarClock className="w-4 h-4 text-amber-600" />
-                <h3 className="text-xs font-bold text-slate-900">
+                <CalendarClock className="w-4 h-4 text-amber-800" />
+                <h3 className="text-sm font-black text-black">
                   Update Batch &amp; Expiry Date
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-md text-slate-400 hover:text-slate-600"
+                className="p-1 rounded-md text-slate-500 hover:text-black cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -273,7 +285,7 @@ export default function NearExpiryAlerts() {
 
             <form onSubmit={handleSaveExpiry} className="p-4 space-y-3.5 text-xs">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-black mb-1">
                   Select Medicine
                 </label>
                 <select
@@ -286,7 +298,7 @@ export default function NearExpiryAlerts() {
                       setFormExpiryDate(found.expiryDate || found.expiry_date || '');
                     }
                   }}
-                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-200 bg-white font-medium focus:outline-none focus:border-[#087E80]"
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold text-black focus:outline-none focus:border-[#087E80]"
                 >
                   {medicines.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -297,7 +309,7 @@ export default function NearExpiryAlerts() {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-black mb-1">
                   Batch Number
                 </label>
                 <input
@@ -305,37 +317,37 @@ export default function NearExpiryAlerts() {
                   value={formBatchNo}
                   onChange={(e) => setFormBatchNo(e.target.value)}
                   placeholder="e.g. BAT-2026-09"
-                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-200 font-mono text-slate-800 focus:outline-none focus:border-[#087E80]"
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 font-mono font-bold text-black focus:outline-none focus:border-[#087E80]"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                <label className="block text-xs font-bold text-black mb-1">
                   Expiry Date
                 </label>
                 <input
                   type="date"
                   value={formExpiryDate}
                   onChange={(e) => setFormExpiryDate(e.target.value)}
-                  className="w-full text-xs px-2.5 py-2 rounded-lg border border-slate-200 font-mono text-slate-800 focus:outline-none focus:border-[#087E80]"
+                  className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 font-mono font-bold text-black focus:outline-none focus:border-[#087E80]"
                   required
                 />
               </div>
 
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   disabled={isSaving}
-                  className="px-3 py-1.5 rounded-lg text-slate-600 hover:bg-slate-100 font-medium"
+                  className="px-3 py-1.5 rounded-lg text-black hover:bg-slate-100 font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-3 py-1.5 rounded-lg bg-[#087E80] text-white hover:bg-[#066567] font-semibold shadow-xs flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg bg-[#087E80] text-white hover:bg-[#066567] font-bold shadow-xs flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                 >
                   {isSaving ? (
                     <>
@@ -344,7 +356,7 @@ export default function NearExpiryAlerts() {
                     </>
                   ) : (
                     <>
-                      <Check className="w-3.5 h-3.5" />
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
                       <span>Save Expiry</span>
                     </>
                   )}

@@ -205,10 +205,10 @@ export default function InvoiceDetailsDrawer({
                 <div>
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-[#087E80] text-white flex items-center justify-center font-bold text-sm">
-                      A
+                      NL
                     </div>
                     <span className="text-base font-bold text-slate-900 tracking-tight">
-                      Arogya Skin Clinic & Polyclinic
+                      New Life Clinic
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
@@ -441,7 +441,7 @@ export default function InvoiceDetailsDrawer({
                   <span className="text-slate-400 block text-[10px] uppercase font-bold">
                     Authorized Signatory
                   </span>
-                  <span className="text-slate-700 font-serif italic text-xs">Arogya Clinic Desk</span>
+                  <span className="text-slate-700 font-serif italic text-xs">New Life Clinic Desk</span>
                 </div>
               </div>
             </div>

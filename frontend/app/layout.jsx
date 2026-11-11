@@ -1,5 +1,6 @@
 import './globals.css';
 import { AppProvider } from '@/context/AppContext';
+import AuthGuard from '@/components/AuthGuard';
 
 export const metadata = {
   title: 'Goclinicbox — Doctor & Clinic Management System',
@@ -18,7 +19,9 @@ export default function RootLayout({ children }) {
         />
       </head>
       <body className="bg-[#F1F5F9] font-sans text-slate-800 antialiased min-h-screen">
-        <AppProvider>{children}</AppProvider>
+        <AppProvider>
+          <AuthGuard>{children}</AuthGuard>
+        </AppProvider>
       </body>
     </html>
   );

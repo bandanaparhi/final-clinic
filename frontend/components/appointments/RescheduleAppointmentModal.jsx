@@ -2,7 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, CalendarClock, Clock, Calendar, Sun, Moon, AlertCircle } from 'lucide-react';
-import { getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
+import {
+  getDoctorSlotsForDay,
+  getDayKeyFromDate,
+  isSlotExpiredForDate,
+  getAutoSelectedSlotId,
+} from '@/data/doctorSlots';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function RescheduleAppointmentModal({
   appointment,
@@ -11,9 +17,10 @@ export default function RescheduleAppointmentModal({
   onSaveReschedule,
   doctors = [],
 }) {
-  const [newDate, setNewDate] = useState('2026-10-26');
+  const [newDate, setNewDate] = useState(() => getLocalTodayDate());
   const [selectedSlotId, setSelectedSlotId] = useState('');
   const [newTime, setNewTime] = useState('09:00 AM');
+  const [dateError, setDateError] = useState('');
 
   // Doctor resolution strictly from database doctors or appointment metadata
   const doc =
@@ -27,29 +34,36 @@ export default function RescheduleAppointmentModal({
 
   useEffect(() => {
     if (appointment) {
-      setNewDate(appointment.date || '2026-10-26');
+      const today = getLocalTodayDate();
+      const initialDate = appointment.date && appointment.date >= today ? appointment.date : today;
+      setNewDate(initialDate);
       setNewTime(appointment.startTime || '09:00 AM');
       if (appointment.slotId) {
         setSelectedSlotId(appointment.slotId);
       }
+      setDateError('');
     }
   }, [appointment]);
 
   useEffect(() => {
     if (availableSlots.length > 0) {
-      const match = availableSlots.find((s) => s.id === selectedSlotId);
-      if (!match) {
-        setSelectedSlotId(availableSlots[0].id);
-        setNewTime(availableSlots[0].startTime);
+      const autoId = getAutoSelectedSlotId(availableSlots, newDate, selectedSlotId);
+      setSelectedSlotId(autoId);
+      const matched = availableSlots.find((s) => s.id === autoId);
+      if (matched) {
+        setNewTime(matched.startTime);
       }
     } else {
       setSelectedSlotId('');
     }
-  }, [availableSlots, selectedSlotId, newDate]);
+  }, [availableSlots, newDate]);
 
   const handleSlotSelect = (slot) => {
+    if (isSlotExpiredForDate(slot, newDate)) return;
     setSelectedSlotId(slot.id);
-    setNewTime(slot.startTime);
+    if (slot.startTime) {
+      setNewTime(slot.startTime);
+    }
   };
 
   useEffect(() => {
@@ -67,22 +81,36 @@ export default function RescheduleAppointmentModal({
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    const activeSlotConfig =
-      availableSlots.find((s) => s.id === selectedSlotId) ||
-      availableSlots[0] || {
-        id: selectedSlotId || 'SLOT_1',
-        name: 'OPD Slot',
-        startTime: newTime || '09:00 AM',
-        endTime: '01:00 PM',
-      };
+    const today = getLocalTodayDate();
+    if (!newDate || newDate < today) {
+      setDateError('Cannot reschedule to a past date. Please select today or a future date.');
+      return;
+    }
+
+    const activeSlotConfig = availableSlots.find((s) => s.id === selectedSlotId);
+    if (activeSlotConfig && isSlotExpiredForDate(activeSlotConfig, newDate)) {
+      setDateError(`The ${activeSlotConfig.name || 'selected slot'} ended at ${activeSlotConfig.endTime}. Please select an active slot.`);
+      return;
+    }
+    if (!selectedSlotId && availableSlots.length > 0) {
+      setDateError('All slots for today have ended. Please choose another date.');
+      return;
+    }
+
+    const finalSlotConfig = activeSlotConfig || availableSlots[0] || {
+      id: selectedSlotId || 'SLOT_1',
+      name: 'OPD Slot',
+      startTime: newTime || '09:00 AM',
+      endTime: '01:00 PM',
+    };
 
     onSaveReschedule(appointment.id, {
       date: newDate,
-      slotId: activeSlotConfig.id,
-      slotName: activeSlotConfig.name || 'OPD Slot',
-      slotRange: `${activeSlotConfig.startTime} – ${activeSlotConfig.endTime}`,
-      startTime: newTime || activeSlotConfig.startTime,
-      endTime: activeSlotConfig.endTime,
+      slotId: finalSlotConfig.id,
+      slotName: finalSlotConfig.name || 'OPD Slot',
+      slotRange: `${finalSlotConfig.startTime} – ${finalSlotConfig.endTime}`,
+      startTime: newTime || finalSlotConfig.startTime,
+      endTime: finalSlotConfig.endTime,
       status: 'Scheduled',
     });
     onClose();
@@ -128,11 +156,27 @@ export default function RescheduleAppointmentModal({
             </label>
             <input
               type="date"
+              min={getLocalTodayDate()}
               value={newDate}
-              onChange={(e) => setNewDate(e.target.value)}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+              onChange={(e) => {
+                const val = e.target.value;
+                const today = getLocalTodayDate();
+                if (val && val < today) {
+                  setNewDate(today);
+                  setDateError('Cannot select a past date. Date reset to today.');
+                } else {
+                  setNewDate(val);
+                  setDateError('');
+                }
+              }}
+              className={`w-full px-2.5 py-1.5 rounded-lg border ${
+                dateError ? 'border-rose-300 ring-1 ring-rose-200' : 'border-slate-200'
+              } text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]`}
               required
             />
+            {dateError && (
+              <p className="text-[11px] text-rose-500 font-medium mt-1">{dateError}</p>
+            )}
           </div>
 
           {/* Slot Selector */}
@@ -152,34 +196,56 @@ export default function RescheduleAppointmentModal({
                 <span>Doctor has no available slots on {dayKey}. Please select another date.</span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {availableSlots.map((slot) => {
-                  const isSelected = selectedSlotId === slot.id;
-                  const isEvening = slot.name.toLowerCase().includes('evening') || slot.name.toLowerCase().includes('night');
-                  return (
-                    <div
-                      key={slot.id}
-                      onClick={() => handleSlotSelect(slot)}
-                      className={`p-2.5 rounded-lg border cursor-pointer select-none transition-all ${
-                        isSelected
-                          ? 'border-[#087E80] bg-teal-50/50 ring-1 ring-[#087E80]'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-slate-900 font-bold text-[11px] mb-1">
-                        {isEvening ? (
-                          <Moon className="w-3.5 h-3.5 text-indigo-500" />
-                        ) : (
-                          <Sun className="w-3.5 h-3.5 text-amber-500" />
-                        )}
-                        <span>{slot.name}</span>
+              <div className="space-y-2">
+                {availableSlots.length > 0 && availableSlots.every((s) => isSlotExpiredForDate(s, newDate)) && (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800 flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>All OPD consultation sessions for today have concluded. Please select another date.</span>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {availableSlots.map((slot) => {
+                    const isExpired = isSlotExpiredForDate(slot, newDate);
+                    const isSelected = selectedSlotId === slot.id && !isExpired;
+                    const isEvening = slot.name.toLowerCase().includes('evening') || slot.name.toLowerCase().includes('night');
+                    return (
+                      <div
+                        key={slot.id}
+                        onClick={() => !isExpired && handleSlotSelect(slot)}
+                        className={`p-2.5 rounded-lg border transition-all ${
+                          isExpired
+                            ? 'bg-slate-100/70 border-slate-200 text-slate-400 opacity-60 cursor-not-allowed select-none'
+                            : isSelected
+                            ? 'border-[#087E80] bg-teal-50/50 ring-1 ring-[#087E80] cursor-pointer select-none'
+                            : 'border-slate-200 bg-white hover:border-slate-300 cursor-pointer select-none'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="flex items-center gap-1.5 font-bold text-[11px]">
+                            {isExpired ? (
+                              <Clock className="w-3.5 h-3.5 text-slate-400" />
+                            ) : isEvening ? (
+                              <Moon className="w-3.5 h-3.5 text-indigo-500" />
+                            ) : (
+                              <Sun className="w-3.5 h-3.5 text-amber-500" />
+                            )}
+                            <span className={isExpired ? 'text-slate-500' : 'text-slate-900'}>{slot.name}</span>
+                          </span>
+                          {isExpired ? (
+                            <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 uppercase">
+                              Ended ({slot.endTime})
+                            </span>
+                          ) : isSelected ? (
+                            <span className="w-2 h-2 rounded-full bg-[#087E80]" />
+                          ) : null}
+                        </div>
+                        <div className={`font-mono font-bold text-xs ${isExpired ? 'text-slate-400' : 'text-[#087E80]'}`}>
+                          {slot.startTime} – {slot.endTime}
+                        </div>
                       </div>
-                      <div className="font-mono font-bold text-xs text-[#087E80]">
-                        {slot.startTime} – {slot.endTime}
-                      </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

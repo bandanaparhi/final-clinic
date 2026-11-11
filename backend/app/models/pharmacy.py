@@ -1,5 +1,6 @@
-from sqlalchemy import Column, String, Integer, Float, DateTime, JSON
-from datetime import datetime
+from sqlalchemy import Column, String, Integer, Float, Numeric, Date, DateTime, JSON, ForeignKey
+from sqlalchemy.orm import relationship
+from datetime import datetime, date
 from app.db.base import Base
 
 
@@ -9,21 +10,152 @@ class Medicine(Base):
     id = Column(String, primary_key=True, index=True)  # 'MED-101'
     name = Column(String, nullable=False, index=True)
     generic_name = Column(String, nullable=True)  # Salt name e.g. 'Amoxicillin Trihydrate'
-    category = Column(String, nullable=False, index=True)  # 'Antibiotics', 'Analgesics', 'Dermatology', etc.
+    category = Column(String, nullable=False, index=True)  # 'Antibiotics', 'Analgesics', 'Cardiovascular', etc.
+    item_code = Column(String, nullable=True, index=True)  # Short code from invoice e.g. 'OQ', 'TCAL'
+    hsn_code = Column(String, nullable=True)  # HSN Code e.g. '30049099'
     dosage_form = Column(String, default="Tablet")  # 'Tablet', 'Capsule', 'Syrup', 'Ointment', 'Injection'
     strength = Column(String, default="")  # '500mg', '10mg'
-    stock_qty = Column(Integer, default=0)
-    reorder_level = Column(Integer, default=20)
-    unit_price = Column(Float, nullable=False, default=0.0)  # Selling Price / MRP
-    cost_price = Column(Float, default=0.0)  # Purchase price
-    gst_percent = Column(Float, default=12.0)
-    batch_no = Column(String, default="BAT-001")
-    expiry_date = Column(String, default="2027-12-31")
-    manufacturer = Column(String, default="Sun Pharma")
+    pack_size = Column(Integer, default=10)  # Standard pack size (e.g. 10 tablets/strip)
+    
+    # Aggregated / Denormalized stock & pricing for ultra-fast queries & backward compatibility
+    stock_qty = Column(Integer, default=0)  # Total available units (batch_qty + free_qty - consumed)
+    free_qty = Column(Integer, default=0)  # Total free units across batches
+    min_stock_level = Column(Integer, default=20)  # Minimum stock threshold
+    reorder_level = Column(Integer, default=20)  # Synonym for min_stock_level
+    
+    unit_price = Column(Float, nullable=False, default=0.0)  # Selling price / MRP
+    selling_price = Column(Numeric(12, 2), default=0.00)  # Selling price
+    cost_price = Column(Float, default=0.0)  # Purchase price per pack / unit
+    purchase_price = Column(Numeric(12, 2), default=0.00)  # Purchase price
+    mrp = Column(Numeric(12, 2), default=0.00)  # Maximum Retail Price
+    
+    # Taxes
+    cgst_percent = Column(Numeric(5, 2), default=0.00)
+    sgst_percent = Column(Numeric(5, 2), default=0.00)
+    igst_percent = Column(Numeric(5, 2), default=0.00)
+    gst_percent = Column(Float, default=12.0)  # Total GST percentage
+    
+    # Latest / default batch reference
+    batch_no = Column(String, default="")
+    expiry_date = Column(String, default="")  # Stored as YYYY-MM-DD
+    manufacturing_date = Column(Date, nullable=True)
+    
+    manufacturer = Column(String, default="Standard Pharma")
     rack_location = Column(String, default="Shelf A-1")
     sku = Column(String, nullable=True)
-    status = Column(String, default="In Stock")
+    status = Column(String, default="In Stock")  # 'In Stock', 'Low Stock', 'Out of Stock', 'Expired'
+    
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # 1:N Relationship with MedicineBatch
+    batches = relationship(
+        "MedicineBatch",
+        back_populates="medicine",
+        cascade="all, delete-orphan",
+        order_by="MedicineBatch.expiry_date.asc()",
+    )
+
+    def recalculate_stock_and_status(self):
+        """
+        Recalculates aggregate stock, purchase value, selling price, and status from active batches.
+        """
+        if not self.batches:
+            return
+
+        total_batch_qty = 0
+        total_free_qty = 0
+        latest_batch = None
+        has_valid_stock = False
+
+        today_date = date.today()
+
+        for b in self.batches:
+            total_batch_qty += (b.batch_quantity or 0)
+            total_free_qty += (b.free_quantity or 0)
+            # Pick the active batch with remaining stock first, or fallback to the newest
+            if not latest_batch or (b.batch_quantity + b.free_quantity > 0):
+                latest_batch = b
+
+        total_units = total_batch_qty + total_free_qty
+        self.stock_qty = total_units
+        self.free_qty = total_free_qty
+
+        if latest_batch:
+            self.batch_no = latest_batch.batch_number
+            if latest_batch.expiry_date:
+                self.expiry_date = latest_batch.expiry_date.strftime("%Y-%m-%d")
+            self.cost_price = float(latest_batch.purchase_price or 0.0)
+            self.purchase_price = latest_batch.purchase_price or 0.0
+            self.unit_price = float(latest_batch.selling_price or latest_batch.mrp or 0.0)
+            self.selling_price = latest_batch.selling_price or latest_batch.mrp or 0.0
+            self.mrp = latest_batch.mrp or 0.0
+            self.hsn_code = latest_batch.hsn_code or self.hsn_code
+            self.cgst_percent = latest_batch.cgst_percent or 0.0
+            self.sgst_percent = latest_batch.sgst_percent or 0.0
+            self.igst_percent = latest_batch.igst_percent or 0.0
+            self.gst_percent = float((latest_batch.cgst_percent or 0) + (latest_batch.sgst_percent or 0) + (latest_batch.igst_percent or 0))
+
+        # Calculate status
+        min_lvl = self.min_stock_level or self.reorder_level or 20
+        if latest_batch and latest_batch.expiry_date and latest_batch.expiry_date < today_date:
+            self.status = "Expired"
+        elif total_units <= 0:
+            self.status = "Out of Stock"
+        elif total_units <= min_lvl:
+            self.status = "Low Stock"
+        else:
+            self.status = "In Stock"
+
+
+class MedicineBatch(Base):
+    __tablename__ = "medicine_batches"
+
+    id = Column(String, primary_key=True, index=True)  # 'BAT-101-01' or 'MB-001'
+    medicine_id = Column(String, ForeignKey("medicines.id", ondelete="CASCADE"), nullable=False, index=True)
+    batch_number = Column(String, nullable=False, index=True)
+    hsn_code = Column(String, nullable=True)
+    batch_quantity = Column(Integer, nullable=False, default=0)
+    free_quantity = Column(Integer, nullable=False, default=0)
+    pack_size = Column(Integer, nullable=False, default=10)
+    
+    purchase_price = Column(Numeric(12, 2), nullable=False, default=0.00)
+    mrp = Column(Numeric(12, 2), nullable=False, default=0.00)
+    selling_price = Column(Numeric(12, 2), nullable=False, default=0.00)
+    
+    cgst_percent = Column(Numeric(5, 2), nullable=False, default=0.00)
+    sgst_percent = Column(Numeric(5, 2), nullable=False, default=0.00)
+    igst_percent = Column(Numeric(5, 2), nullable=False, default=0.00)
+    
+    manufacturing_date = Column(Date, nullable=True)
+    expiry_date = Column(Date, nullable=True)
+    
+    minimum_stock_level = Column(Integer, default=20)
+    stock_status = Column(String, default="Active")  # 'Active', 'Low Stock', 'Out of Stock', 'Expired'
+    
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    # Relationship back to Medicine
+    medicine = relationship("Medicine", back_populates="batches")
+
+    @property
+    def total_quantity(self) -> int:
+        return (self.batch_quantity or 0) + (self.free_quantity or 0)
+
+    @total_quantity.setter
+    def total_quantity(self, val: int):
+        pass
+
+    @property
+    def is_expired(self) -> bool:
+        if not self.expiry_date:
+            return False
+        return self.expiry_date < date.today()
+
+    @is_expired.setter
+    def is_expired(self, val: bool):
+        pass
 
 
 class StockMovement(Base):

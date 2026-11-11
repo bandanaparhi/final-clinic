@@ -2,6 +2,7 @@
 
 import React from 'react';
 import AppointmentBlock from './AppointmentBlock';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function WeekScheduleView({
   selectedDate,
@@ -11,7 +12,7 @@ export default function WeekScheduleView({
   onSelectDate,
 }) {
   // Get 7 days starting from Monday of the selected date's week
-  const curr = new Date(selectedDate || '2026-10-26');
+  const curr = new Date(selectedDate || getLocalTodayDate());
   const day = curr.getDay();
   // Adjust so Monday is first day of week
   const diff = curr.getDate() - day + (day === 0 ? -6 : 1);
@@ -20,7 +21,10 @@ export default function WeekScheduleView({
   const weekDays = Array.from({ length: 7 }).map((_, i) => {
     const d = new Date(monday);
     d.setDate(monday.getDate() + i);
-    const iso = d.toISOString().split('T')[0];
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dayNum = String(d.getDate()).padStart(2, '0');
+    const iso = `${y}-${m}-${dayNum}`;
     const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     return {
       date: iso,

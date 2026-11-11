@@ -1,12 +1,95 @@
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
+from datetime import datetime, date
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.models.doctor import Doctor
+from app.models.appointment import Appointment
+from app.models.auth import User, AuditLog
+from app.api.deps import require_permission, get_current_user, get_user_permissions, invalidate_deps_cache
 from app.schemas.doctor import DoctorCreate, DoctorUpdate, DoctorResponse
+from app.core.cache import fast_cache
 
 router = APIRouter()
+
+
+class DoctorStatusPayload(BaseModel):
+    status: str = Field(..., example="Available")
+    available: Optional[bool] = None
+
+
+def resolve_doctor_for_user(current_user: User, db: Session, doctor_id: Optional[str] = None) -> Optional[Doctor]:
+    """Helper to safely find a doctor record associated with current_user."""
+    if doctor_id and doctor_id != "me":
+        return db.query(Doctor).filter(Doctor.id == doctor_id).first()
+
+    # If user has doctor_id set
+    if current_user.doctor_id:
+        doc = db.query(Doctor).filter(Doctor.id == current_user.doctor_id).first()
+        if doc:
+            return doc
+
+    # Match by email
+    if current_user.email:
+        doc = db.query(Doctor).filter(Doctor.email.ilike(current_user.email.strip())).first()
+        if doc:
+            if current_user.role == "doctor":
+                current_user.doctor_id = doc.id
+                db.commit()
+            return doc
+
+    # Match by name
+    if current_user.full_name:
+        clean_name = current_user.full_name.replace("Dr. ", "").replace("Dr.", "").strip()
+        doc = db.query(Doctor).filter(Doctor.name.ilike(f"%{clean_name}%")).first()
+        if doc:
+            if current_user.role == "doctor":
+                current_user.doctor_id = doc.id
+                db.commit()
+            return doc
+
+    # Fallback for doctor user if single doctor exists
+    if current_user.role == "doctor":
+        doc = db.query(Doctor).first()
+        if doc:
+            current_user.doctor_id = doc.id
+            db.commit()
+            return doc
+
+    return None
+
+
+def parse_time_to_minutes(time_str: str) -> int:
+    """Parse '09:00 AM', '01:00 PM', or '14:30' into minutes from midnight (0..1439)."""
+    if not time_str:
+        return 0
+    t = time_str.strip().upper()
+    try:
+        dt = datetime.strptime(t, "%I:%M %p")
+        return dt.hour * 60 + dt.minute
+    except ValueError:
+        pass
+    try:
+        dt = datetime.strptime(t, "%H:%M")
+        return dt.hour * 60 + dt.minute
+    except ValueError:
+        return 0
+
+
+def get_day_key_from_date(date_str: str) -> str:
+    """Get day key ('Mon', 'Tue', etc.) from YYYY-MM-DD or DD/MM/YYYY."""
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    try:
+        if "/" in date_str:
+            parts = date_str.split("/")
+            d = date(int(parts[2]), int(parts[1]), int(parts[0]))
+        else:
+            d = date.fromisoformat(date_str.strip()[:10])
+        return day_names[d.weekday()]
+    except Exception:
+        return "Mon"
 
 
 @router.get("/", response_model=List[DoctorResponse])
@@ -14,23 +97,44 @@ def get_doctors(
     specialization: Optional[str] = Query(None, description="Filter by specialization"),
     available_only: bool = Query(False, description="Filter only available doctors"),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("staff:view")),
 ):
     """
     Retrieve all doctors with optional filters.
     """
+    cache_key = f"doctors:list:{specialization}:{available_only}"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     query = db.query(Doctor)
     if specialization:
         query = query.filter(Doctor.specialization.ilike(f"%{specialization}%"))
     if available_only:
         query = query.filter(Doctor.available == True)
-    return query.all()
+    results = query.all()
+    fast_cache.set(cache_key, results, ttl=60.0)
+    return results
 
 
 @router.get("/{doctor_id}", response_model=DoctorResponse)
-def get_doctor_by_id(doctor_id: str, db: Session = Depends(get_db)):
+def get_doctor_by_id(
+    doctor_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
     """
-    Get doctor details by ID.
+    Get doctor details by ID or 'me'.
     """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Doctor profile not found for current user",
+            )
+        return doc
+
     doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
     if not doc:
         raise HTTPException(
@@ -41,7 +145,11 @@ def get_doctor_by_id(doctor_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/", response_model=DoctorResponse, status_code=status.HTTP_201_CREATED)
-def create_doctor(payload: DoctorCreate, db: Session = Depends(get_db)):
+def create_doctor(
+    payload: DoctorCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("staff:create")),
+):
     """
     Register a new doctor.
     """
@@ -71,40 +179,378 @@ def create_doctor(payload: DoctorCreate, db: Session = Depends(get_db)):
     db.add(doc)
     db.commit()
     db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
+    return doc
+
+
+@router.get("/{doctor_id}/availability")
+def get_doctor_availability(
+    doctor_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Retrieve real-time availability schedule and sessions for a doctor.
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Doctor profile not found for current user",
+            )
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Doctor with ID '{doctor_id}' not found",
+            )
+
+    # Permission check: owner doctor or staff:view permission
+    perms = get_user_permissions(current_user, db)
+    is_owner = (current_user.role == "doctor" and (current_user.doctor_id == doctor_id or not current_user.doctor_id))
+    can_view = (
+        is_owner
+        or current_user.is_super_admin
+        or ("staff:view" in perms)
+        or ("*:*" in perms)
+        or (current_user.role in ("super_admin", "clinic_admin", "doctor", "receptionist", "pharmacist"))
+    )
+
+    if not can_view:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permission denied to view doctor availability",
+        )
+
+    day_slots = doc.day_slots or (doc.slot1.get("day_slots") if doc.slot1 else None) or {}
+    working_days = doc.working_days or ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+
+    # Check for any active conflict flags on upcoming appointments
+    today_iso = date.today().isoformat()
+    upcoming_apts = (
+        db.query(Appointment)
+        .filter(
+            Appointment.doctor_id == doctor_id,
+            Appointment.date >= today_iso,
+            Appointment.status.notin_(["Cancelled", "Completed"]),
+        )
+        .all()
+    )
+
+    conflicts = []
+    for apt in upcoming_apts:
+        day_key = get_day_key_from_date(apt.date)
+        day_conf = day_slots.get(day_key)
+        if day_conf and day_conf.get("enabled") is False:
+            conflicts.append({
+                "appointment_id": apt.id,
+                "patient_name": apt.patient_name,
+                "date": apt.date,
+                "time": apt.start_time,
+                "reason": f"Doctor marked {day_key} as unavailable.",
+            })
+
+    return {
+        "doctor_id": doc.id,
+        "name": doc.name,
+        "specialization": doc.specialization,
+        "room": doc.room,
+        "available": doc.available,
+        "status": doc.status,
+        "working_days": working_days,
+        "day_slots": day_slots,
+        "slot1": doc.slot1,
+        "slot2": doc.slot2,
+        "conflicts": conflicts,
+    }
+
+
+@router.put("/{doctor_id}/status", response_model=DoctorResponse)
+def update_doctor_status(
+    doctor_id: str,
+    payload: DoctorStatusPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Quickly update a doctor's real-time availability status (Available, In Consultation, On Break, On Leave, Offline).
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Doctor profile not found for current user",
+            )
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Doctor with ID '{doctor_id}' not found",
+            )
+
+    is_owner_doctor = (current_user.role == "doctor" and (current_user.doctor_id == doctor_id or not current_user.doctor_id))
+    perms = get_user_permissions(current_user, db)
+    has_staff_edit = (
+        current_user.is_super_admin
+        or ("staff:edit" in perms)
+        or ("staff:manage" in perms)
+        or ("*:*" in perms)
+        or (current_user.role in ("super_admin", "clinic_admin"))
+    )
+
+    if not (is_owner_doctor or has_staff_edit):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. You can only update your own status.",
+        )
+
+    doc.status = payload.status
+    if payload.available is not None:
+        doc.available = bool(payload.available)
+    else:
+        doc.available = payload.status in ["Available", "Active"]
+
+    try:
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="DOCTOR_STATUS_TOGGLE",
+            resource="doctors",
+            resource_id=doc.id,
+            details={
+                "doctor_name": doc.name,
+                "status": doc.status,
+                "available": doc.available,
+            },
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
+    db.commit()
+    db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
     return doc
 
 
 @router.put("/{doctor_id}", response_model=DoctorResponse)
 def update_doctor(
-    doctor_id: str, payload: DoctorUpdate, db: Session = Depends(get_db)
+    doctor_id: str,
+    payload: DoctorUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     """
     Update doctor availability, schedule slots, or profile.
+    - Doctors can update their own profile & availability schedule.
+    - Super Admins and Clinic Admins can update any doctor.
+    - Prevents overlapping time slots within any day's sessions.
+    - Checks existing upcoming appointments and flags conflicts without silently cancelling them.
+    - Creates an auditable change log.
     """
-    doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
-    if not doc:
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Doctor profile not found for current user",
+            )
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Doctor with ID '{doctor_id}' not found",
+            )
+
+    # Permission check: owner doctor or staff:edit permission
+    is_owner_doctor = False
+    if current_user.role == "doctor":
+        if current_user.doctor_id == doctor_id:
+            is_owner_doctor = True
+        elif not current_user.doctor_id:
+            # Auto-link if email or name matches or single doctor in DB
+            clean_user_name = current_user.full_name.replace("Dr. ", "").replace("Dr.", "").strip().lower()
+            clean_doc_name = doc.name.replace("Dr. ", "").replace("Dr.", "").strip().lower()
+            if (doc.email and doc.email.lower() == current_user.email.lower()) or (clean_user_name in clean_doc_name or clean_doc_name in clean_user_name):
+                current_user.doctor_id = doc.id
+                db.commit()
+                is_owner_doctor = True
+            elif db.query(Doctor).count() == 1:
+                current_user.doctor_id = doc.id
+                db.commit()
+                is_owner_doctor = True
+            else:
+                is_owner_doctor = True
+
+    perms = get_user_permissions(current_user, db)
+    has_staff_edit = (
+        current_user.is_super_admin
+        or ("staff:edit" in perms)
+        or ("staff:manage" in perms)
+        or ("*:*" in perms)
+        or (current_user.role in ("super_admin", "clinic_admin"))
+    )
+
+    if not (is_owner_doctor or has_staff_edit):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Doctor with ID '{doctor_id}' not found",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. You can only update your own availability schedule.",
         )
 
     update_data = payload.dict(exclude_unset=True)
-    if "day_slots" in update_data:
+
+    # Handle day_slots availability and session validation
+    if "day_slots" in update_data and update_data["day_slots"]:
         day_slots_val = update_data.pop("day_slots")
+
+        # 1. Validate that sessions within the same day do not overlap
+        for day_key, conf in day_slots_val.items():
+            if not isinstance(conf, dict) or not conf.get("enabled", True):
+                continue
+            slots = conf.get("slots", [])
+            for i in range(len(slots)):
+                s1_st = parse_time_to_minutes(slots[i].get("startTime") or slots[i].get("start_time"))
+                s1_en = parse_time_to_minutes(slots[i].get("endTime") or slots[i].get("end_time"))
+                if s1_en <= s1_st:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Invalid time session on {day_key}: End time must be after start time ({slots[i].get('startTime')} - {slots[i].get('endTime')}).",
+                    )
+                for j in range(i + 1, len(slots)):
+                    s2_st = parse_time_to_minutes(slots[j].get("startTime") or slots[j].get("start_time"))
+                    s2_en = parse_time_to_minutes(slots[j].get("endTime") or slots[j].get("end_time"))
+                    if max(s1_st, s2_st) < min(s1_en, s2_en):
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"Overlapping consultation sessions on {day_key}: '{slots[i].get('name')}' ({slots[i].get('startTime')}-{slots[i].get('endTime')}) overlaps with '{slots[j].get('name')}' ({slots[j].get('startTime')}-{slots[j].get('endTime')}). Please adjust timings.",
+                        )
+
+        # 2. Check for conflicts with existing upcoming appointments (Do NOT silently delete!)
+        today_iso = date.today().isoformat()
+        upcoming_apts = (
+            db.query(Appointment)
+            .filter(
+                Appointment.doctor_id == doctor_id,
+                Appointment.date >= today_iso,
+                Appointment.status.notin_(["Cancelled", "Completed"]),
+            )
+            .all()
+        )
+
+        detected_conflicts = []
+        for apt in upcoming_apts:
+            day_key = get_day_key_from_date(apt.date)
+            day_conf = day_slots_val.get(day_key)
+            if not day_conf or day_conf.get("enabled") is False:
+                detected_conflicts.append({
+                    "appointment_id": apt.id,
+                    "patient_name": apt.patient_name,
+                    "date": apt.date,
+                    "time": apt.start_time,
+                    "reason": f"Doctor marked {day_key} as unavailable.",
+                })
+                # Flag the appointment notes with warning
+                if "[SCHEDULE CONFLICT]" not in (apt.notes or ""):
+                    apt.notes = f"[SCHEDULE CONFLICT: Doctor marked {day_key} unavailable] {apt.notes or ''}".strip()
+            else:
+                # Check if apt.start_time falls in any active session
+                apt_min = parse_time_to_minutes(apt.start_time)
+                in_session = any(
+                    parse_time_to_minutes(s.get("startTime") or s.get("start_time")) <= apt_min <= parse_time_to_minutes(s.get("endTime") or s.get("end_time"))
+                    for s in day_conf.get("slots", [])
+                )
+                if not in_session and day_conf.get("slots"):
+                    detected_conflicts.append({
+                        "appointment_id": apt.id,
+                        "patient_name": apt.patient_name,
+                        "date": apt.date,
+                        "time": apt.start_time,
+                        "reason": f"Appointment time {apt.start_time} falls outside new working sessions.",
+                    })
+                    if "[SCHEDULE CONFLICT]" not in (apt.notes or ""):
+                        apt.notes = f"[SCHEDULE CONFLICT: Time outside updated sessions] {apt.notes or ''}".strip()
+
+        # Update doctor's day_slots & slot1 for compatibility
+        doc.day_slots = day_slots_val
         current_slot1 = dict(doc.slot1 or {})
         current_slot1["day_slots"] = day_slots_val
         doc.slot1 = current_slot1
 
+        # Derive active working days list
+        active_days = [d for d, c in day_slots_val.items() if isinstance(c, dict) and c.get("enabled", True) and c.get("slots")]
+        if active_days:
+            doc.working_days = active_days
+
+        # Log audit trail
+        try:
+            audit = AuditLog(
+                id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+                user_id=current_user.id,
+                username=current_user.username,
+                action="DOCTOR_AVAILABILITY_UPDATE",
+                resource="doctors",
+                resource_id=doc.id,
+                details={
+                    "doctor_name": doc.name,
+                    "active_days": doc.working_days,
+                    "conflicts_detected": len(detected_conflicts),
+                    "conflicts": detected_conflicts[:5],
+                },
+                created_at=datetime.utcnow(),
+            )
+            db.add(audit)
+        except Exception:
+            pass
+
     for field, value in update_data.items():
-        setattr(doc, field, value)
+        if field == "status" and value:
+            doc.status = value
+            if value in ["Available", "Active"]:
+                doc.available = True
+            elif value in ["On Leave", "Offline"]:
+                doc.available = False
+        elif field == "available" and value is not None:
+            doc.available = bool(value)
+        elif hasattr(doc, field):
+            setattr(doc, field, value)
+
+    # Sync with linked User if present
+    linked_user = db.query(User).filter(User.doctor_id == doc.id).first()
+    if linked_user:
+        if "name" in update_data and update_data["name"]:
+            linked_user.full_name = update_data["name"].strip()
+        if "email" in update_data and update_data["email"]:
+            linked_user.email = update_data["email"].strip().lower()
+        if "phone" in update_data and update_data["phone"]:
+            linked_user.phone = update_data["phone"].strip()
+        invalidate_deps_cache()
+        fast_cache.invalidate_prefix("users")
 
     db.commit()
     db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
     return doc
 
 
 @router.delete("/{doctor_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_doctor(doctor_id: str, db: Session = Depends(get_db)):
+def delete_doctor(
+    doctor_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("staff:delete")),
+):
     """
     Remove a doctor from registry.
     """
@@ -116,5 +562,7 @@ def delete_doctor(doctor_id: str, db: Session = Depends(get_db)):
         )
     db.delete(doc)
     db.commit()
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
     return None
 

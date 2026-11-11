@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import FollowUpStats from '@/components/follow-ups/FollowUpStats';
@@ -13,9 +13,59 @@ import EditFollowUpModal from '@/components/follow-ups/EditFollowUpModal';
 import RescheduleModal from '@/components/follow-ups/RescheduleModal';
 import CancelFollowUpDialog from '@/components/follow-ups/CancelFollowUpDialog';
 import { initialFollowUps } from '@/data/mockFollowUps';
+import { getLocalTodayDate, getAppointments } from '@/services/api';
 
 export default function FollowUpsPage() {
+  const todayIso = useMemo(() => getLocalTodayDate(), []);
   const [followUps, setFollowUps] = useState(initialFollowUps);
+
+  // Sync with live database appointments and localStorage billing follow-ups
+  useEffect(() => {
+    let isMounted = true;
+    getAppointments()
+      .then((apts) => {
+        if (!isMounted) return;
+        const aptFollowUps = (apts || [])
+          .filter(
+            (a) =>
+              (a.appointmentType || a.appointment_type || '').includes('Follow-up') ||
+              (a.appointmentType || a.appointment_type || '').includes('Review')
+          )
+          .map((a) => ({
+            id: a.id,
+            patientName: a.patientName || a.patient_name || 'Patient',
+            patientId: a.patientId || a.patient_id || '',
+            patientPhone: a.patientPhone || a.patient_phone || '',
+            doctorName: a.doctorName || a.doctor_name || '',
+            specialization: a.specialization || 'General OPD',
+            followUpType: a.appointmentType || a.appointment_type || 'Follow-up Review',
+            followUpDate: (a.date || '').slice(0, 10),
+            followUpTime: a.startTime || a.preferredTimeSlot || '10:30 AM',
+            status: a.status || 'Scheduled',
+            reason: a.notes || 'Follow-up consultation',
+            duration: '20 mins',
+          }));
+
+        let localBillingFollowUps = [];
+        try {
+          localBillingFollowUps = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
+        } catch (_) {}
+
+        // Combine unique records by ID
+        const combinedMap = new Map();
+        [...localBillingFollowUps, ...aptFollowUps, ...initialFollowUps].forEach((item) => {
+          if (item && item.id && !combinedMap.has(item.id)) {
+            combinedMap.set(item.id, item);
+          }
+        });
+        setFollowUps(Array.from(combinedMap.values()));
+      })
+      .catch((err) => console.warn('Could not load appointment follow-ups:', err));
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'today' | 'upcoming' | 'overdue' | 'completed'
@@ -37,36 +87,36 @@ export default function FollowUpsPage() {
     return {
       all: followUps.length,
       today: followUps.filter(
-        (f) => f.followUpDate === '2026-10-26' && f.status !== 'Cancelled'
+        (f) => f.followUpDate === todayIso && f.status !== 'Cancelled'
       ).length,
       upcoming: followUps.filter(
-        (f) => f.followUpDate > '2026-10-26' && f.status !== 'Cancelled'
+        (f) => f.followUpDate > todayIso && f.status !== 'Cancelled'
       ).length,
       overdue: followUps.filter(
         (f) =>
-          f.followUpDate < '2026-10-26' &&
+          f.followUpDate < todayIso &&
           f.status !== 'Completed' &&
           f.status !== 'Cancelled'
       ).length,
       completed: followUps.filter((f) => f.status === 'Completed').length,
     };
-  }, [followUps]);
+  }, [followUps, todayIso]);
 
   // Combined Filter logic
   const filteredFollowUps = useMemo(() => {
     return followUps.filter((item) => {
       // 1. Tab filter
       if (activeTab === 'today') {
-        if (item.followUpDate !== '2026-10-26' || item.status === 'Cancelled') {
+        if (item.followUpDate !== todayIso || item.status === 'Cancelled') {
           return false;
         }
       } else if (activeTab === 'upcoming') {
-        if (item.followUpDate <= '2026-10-26' || item.status === 'Cancelled') {
+        if (item.followUpDate <= todayIso || item.status === 'Cancelled') {
           return false;
         }
       } else if (activeTab === 'overdue') {
         if (
-          item.followUpDate >= '2026-10-26' ||
+          item.followUpDate >= todayIso ||
           item.status === 'Completed' ||
           item.status === 'Cancelled'
         ) {
@@ -81,10 +131,10 @@ export default function FollowUpsPage() {
       // 2. Search query filter
       if (searchQuery.trim() !== '') {
         const q = searchQuery.toLowerCase();
-        const matchesPatient = item.patientName.toLowerCase().includes(q);
-        const matchesPhone = item.patientPhone.includes(q);
-        const matchesId = item.patientId.toLowerCase().includes(q);
-        const matchesDoc = item.doctorName.toLowerCase().includes(q);
+        const matchesPatient = (item.patientName || '').toLowerCase().includes(q);
+        const matchesPhone = (item.patientPhone || '').includes(q);
+        const matchesId = (item.patientId || '').toLowerCase().includes(q);
+        const matchesDoc = (item.doctorName || '').toLowerCase().includes(q);
         const matchesReason = (item.reason || '').toLowerCase().includes(q);
         if (!matchesPatient && !matchesPhone && !matchesId && !matchesDoc && !matchesReason) {
           return false;
@@ -103,22 +153,18 @@ export default function FollowUpsPage() {
 
       // 5. Date filter
       if (dateFilter !== 'All Dates') {
-        if (dateFilter === 'Today' && item.followUpDate !== '2026-10-26') {
+        if (dateFilter === 'Today' && item.followUpDate !== todayIso) {
           return false;
         }
-        if (dateFilter === 'Tomorrow' && item.followUpDate !== '2026-10-27') {
-          return false;
+        if (dateFilter === 'Tomorrow') {
+          const d = new Date();
+          d.setDate(d.getDate() + 1);
+          const tomorrowIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+          if (item.followUpDate !== tomorrowIso) {
+            return false;
+          }
         }
-        if (
-          dateFilter === 'This Week' &&
-          (item.followUpDate < '2026-10-26' || item.followUpDate > '2026-11-01')
-        ) {
-          return false;
-        }
-        if (dateFilter === 'Overdue' && item.followUpDate >= '2026-10-26') {
-          return false;
-        }
-        if (dateFilter === 'This Month' && !item.followUpDate.startsWith('2026-10')) {
+        if (dateFilter === 'Overdue' && item.followUpDate >= todayIso) {
           return false;
         }
       }
@@ -138,6 +184,7 @@ export default function FollowUpsPage() {
     typeFilter,
     dateFilter,
     statusFilter,
+    todayIso,
   ]);
 
   // Actions

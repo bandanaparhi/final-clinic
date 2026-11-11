@@ -1,0 +1,611 @@
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Query
+from sqlalchemy.orm import Session
+from datetime import datetime
+from typing import List, Optional, Dict, Any
+
+from app.db.session import get_db
+from app.core.security import hash_password
+from app.models.auth import User, Role, Permission, RolePermission, UserRole, AuditLog
+from app.models.doctor import Doctor
+from app.schemas.auth import (
+    UserCreate,
+    UserUpdate,
+    UserResponse,
+    AdminResetPasswordRequest,
+    RoleResponse,
+    PermissionResponse,
+    AuditLogResponse,
+)
+from app.api.deps import (
+    get_current_user,
+    require_permission,
+    get_user_permissions,
+    invalidate_deps_cache,
+)
+from app.core.cache import fast_cache
+
+router = APIRouter()
+
+ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES = ["receptionist", "doctor", "pharmacist", "billing_staff"]
+
+
+def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str, Role]] = None) -> UserResponse:
+    """Format user model into UserResponse with permissions."""
+    if roles_by_slug is not None:
+        role_obj = roles_by_slug.get(user.role)
+    else:
+        role_obj = db.query(Role).filter(Role.slug == user.role).first()
+    perms = get_user_permissions(user, db)
+    return UserResponse(
+        id=user.id,
+        username=user.username,
+        email=user.email,
+        full_name=user.full_name,
+        phone=user.phone,
+        role=user.role,
+        role_name=role_obj.name if role_obj else user.role.replace("_", " ").title(),
+        doctor_id=user.doctor_id,
+        is_active=user.is_active,
+        is_super_admin=user.is_super_admin,
+        must_change_password=user.must_change_password,
+        created_by_id=user.created_by_id,
+        created_at=user.created_at,
+        last_login_at=user.last_login_at,
+        permissions=perms,
+    )
+
+
+@router.get("/", response_model=List[UserResponse])
+def get_users(
+    role: Optional[str] = None,
+    status_filter: Optional[str] = Query(None, alias="status"),
+    search: Optional[str] = None,
+    current_user: User = Depends(require_permission("users:view")),
+    db: Session = Depends(get_db)
+):
+    """
+    List all user accounts with search and filtering.
+    Clinic Admins see all users except they cannot modify Super Admins.
+    """
+    cache_key = f"users:list:{role}:{status_filter}:{search}:{current_user.is_super_admin}"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    query = db.query(User)
+
+    if role and role != "all":
+        query = query.filter(User.role == role)
+
+    if status_filter:
+        if status_filter.lower() == "active":
+            query = query.filter(User.is_active == True)
+        elif status_filter.lower() == "inactive":
+            query = query.filter(User.is_active == False)
+
+    if search:
+        s = f"%{search.strip()}%"
+        query = query.filter(
+            (User.username.ilike(s)) |
+            (User.email.ilike(s)) |
+            (User.full_name.ilike(s)) |
+            (User.phone.ilike(s))
+        )
+
+    users = query.order_by(User.created_at.desc()).all()
+    roles = db.query(Role).all()
+    roles_by_slug = {r.slug: r for r in roles}
+    result = [format_user_detail(u, db, roles_by_slug) for u in users]
+    fast_cache.set(cache_key, result, ttl=30.0)
+    return result
+
+
+@router.get("/roles", response_model=List[RoleResponse])
+def get_roles(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    List available roles for assignment.
+    Clinic Admins only receive roles they are authorized to assign.
+    """
+    cache_key = f"roles:list:{current_user.is_super_admin}"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
+    roles = db.query(Role).all()
+    result = []
+    for r in roles:
+        # Hide super_admin and clinic_admin roles from non-Super-Admins in assignment views
+        if not current_user.is_super_admin and r.slug in ["super_admin", "clinic_admin"]:
+            continue
+
+        role_perms = (
+            db.query(Permission.code)
+            .join(RolePermission, RolePermission.permission_id == Permission.id)
+            .filter(RolePermission.role_id == r.id)
+            .all()
+        )
+        result.append(RoleResponse(
+            id=r.id,
+            name=r.name,
+            slug=r.slug,
+            description=r.description,
+            is_system=r.is_system,
+            permissions=[p[0] for p in role_perms],
+        ))
+    fast_cache.set(cache_key, result, ttl=60.0)
+    return result
+
+
+@router.get("/permissions", response_model=List[PermissionResponse])
+def get_all_permissions(
+    current_user: User = Depends(require_permission("users:view")),
+    db: Session = Depends(get_db)
+):
+    """List all system permission definitions."""
+    perms = db.query(Permission).order_by(Permission.module, Permission.action).all()
+    return [PermissionResponse.from_orm(p) for p in perms]
+
+
+@router.get("/audit-logs", response_model=List[AuditLogResponse])
+def get_audit_logs(
+    limit: int = 100,
+    action: Optional[str] = None,
+    current_user: User = Depends(require_permission("users:view")),
+    db: Session = Depends(get_db)
+):
+    """Retrieve system administrative audit logs."""
+    query = db.query(AuditLog)
+    if action:
+        query = query.filter(AuditLog.action == action)
+    logs = query.order_by(AuditLog.created_at.desc()).limit(limit).all()
+    return [AuditLogResponse.from_orm(log) for log in logs]
+
+
+@router.get("/{user_id}", response_model=UserResponse)
+def get_user_by_id(
+    user_id: str,
+    current_user: User = Depends(require_permission("users:view")),
+    db: Session = Depends(get_db)
+):
+    """Get single user profile by ID."""
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+    return format_user_detail(user, db)
+
+
+@router.post("/", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
+def create_user(
+    payload: UserCreate,
+    request: Request,
+    current_user: User = Depends(require_permission("users:create")),
+    db: Session = Depends(get_db)
+):
+    """
+    Create a new clinic user account.
+    Enforces role hierarchy & prevents privilege escalation:
+    - No one can create an additional Super Admin account.
+    - Clinic Admins can only create staff accounts (Receptionist, Doctor, Pharmacist, Billing Staff).
+    """
+    username = payload.username.strip().lower()
+    email = payload.email.strip().lower()
+    target_role = payload.role.strip().lower()
+
+    # 1. Prohibit non-super-admins from creating Super Admin
+    if target_role == "super_admin" and not current_user.is_super_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Administrators are authorized to create another Super Admin account."
+        )
+
+    # 2. Check Role Escalation for Clinic Admin
+    if not current_user.is_super_admin:
+        if target_role not in ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Clinic Administrators cannot create '{target_role}' accounts. Only staff roles ({', '.join(ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES)}) are permitted."
+            )
+
+    # 3. Check duplicate username or email
+    if db.query(User).filter(User.username.ilike(username)).first():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Username '{username}' is already taken."
+        )
+    if db.query(User).filter(User.email.ilike(email)).first():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Email '{email}' is already registered."
+        )
+
+    # 4. Verify target role exists in database
+    role_obj = db.query(Role).filter(Role.slug == target_role).first()
+    if not role_obj:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid role '{target_role}'."
+        )
+
+    # 5. Verify doctor_id if assigned
+    if payload.doctor_id:
+        doc = db.query(Doctor).filter(Doctor.id == payload.doctor_id).first()
+        if not doc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Doctor with ID '{payload.doctor_id}' does not exist."
+            )
+
+    # 6. Generate sequential user ID
+    user_count = db.query(User).count()
+    new_user_id = f"usr_{1000 + user_count + 1}"
+
+    new_user = User(
+        id=new_user_id,
+        username=username,
+        email=email,
+        hashed_password=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        phone=payload.phone.strip() if payload.phone else None,
+        role=target_role,
+        doctor_id=payload.doctor_id,
+        is_active=payload.is_active,
+        is_super_admin=True if target_role == "super_admin" else False,
+        must_change_password=True,  # Staff prompted to change default password on first login
+        created_by_id=current_user.id,
+        created_at=datetime.utcnow(),
+    )
+    db.add(new_user)
+    db.flush()
+
+    # Assign role relationship
+    user_role = UserRole(
+        id=f"ur_{new_user.id}_{role_obj.id}",
+        user_id=new_user.id,
+        role_id=role_obj.id,
+    )
+    db.add(user_role)
+
+    # Record Audit Log
+    try:
+        ip = request.client.host if request.client else "unknown"
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="USER_CREATE",
+            resource="users",
+            resource_id=new_user.id,
+            details={
+                "created_user": username,
+                "role": target_role,
+                "email": email
+            },
+            ip_address=ip,
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
+    db.commit()
+    invalidate_deps_cache()
+    fast_cache.invalidate_prefix("users")
+    db.refresh(new_user)
+    return format_user_detail(new_user, db)
+
+
+@router.put("/{user_id}", response_model=UserResponse)
+def update_user(
+    user_id: str,
+    payload: UserUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Update user information and status.
+    Guards:
+    - Users can edit their own profile (name, email, phone).
+    - Editing other users requires 'users:edit' permission.
+    - Non-Super-Admins cannot modify Super Admin accounts.
+    - Users cannot modify their own role, admin flag, or active state.
+    - Clinic Admins cannot escalate a user to Super Admin or Clinic Admin.
+    """
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found."
+        )
+
+    # Permission check: users can edit their own basic info; editing others requires 'users:edit'
+    if current_user.id != target_user.id:
+        perms = get_user_permissions(current_user, db)
+        if not current_user.is_super_admin and "users:edit" not in perms:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to edit other users."
+            )
+        # Guard: Non-Super-Admins cannot edit a Super Admin
+        if target_user.is_super_admin and not current_user.is_super_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Super Administrators can modify Super Admin accounts."
+            )
+    else:
+        # Self-editing guards: cannot escalate own privileges
+        if payload.is_super_admin is not None and payload.is_super_admin != target_user.is_super_admin:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="You cannot modify your own administrative privileges."
+            )
+
+    # Guard: Cannot change your own role
+    if payload.role and payload.role != target_user.role:
+        if current_user.id == target_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="You cannot modify your own role."
+            )
+
+        # Prohibit escalating anyone to Super Admin unless current_user is super_admin
+        if payload.role == "super_admin" and not current_user.is_super_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Super Administrators can assign the Super Admin role."
+            )
+
+        # Clinic Admin role escalation restriction
+        if not current_user.is_super_admin:
+            if payload.role not in ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Clinic Administrators cannot assign role '{payload.role}'."
+                )
+
+        role_obj = db.query(Role).filter(Role.slug == payload.role).first()
+        if not role_obj:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid role '{payload.role}'."
+            )
+
+        # Update primary role and relation
+        if target_user.is_super_admin and payload.role != "super_admin":
+            remaining = db.query(User).filter(
+                User.is_super_admin == True,
+                User.is_active == True,
+                User.id != target_user.id
+            ).count()
+            if remaining == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot change the role of the only remaining active Super Administrator."
+                )
+
+        target_user.role = payload.role
+        target_user.is_super_admin = (payload.role == "super_admin")
+        db.query(UserRole).filter(UserRole.user_id == target_user.id).delete()
+        new_user_role = UserRole(
+            id=f"ur_{target_user.id}_{role_obj.id}",
+            user_id=target_user.id,
+            role_id=role_obj.id,
+        )
+        db.add(new_user_role)
+
+    # Guard: Self-deactivation and last super admin deactivation prevention
+    if payload.is_active is not None:
+        if current_user.id == target_user.id and payload.is_active is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="You cannot deactivate your own account."
+            )
+        if target_user.is_super_admin and payload.is_active is False:
+            remaining = db.query(User).filter(
+                User.is_super_admin == True,
+                User.is_active == True,
+                User.id != target_user.id
+            ).count()
+            if remaining == 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cannot deactivate the only remaining active Super Administrator."
+                )
+        target_user.is_active = payload.is_active
+
+    if payload.email:
+        email = payload.email.strip().lower()
+        existing = db.query(User).filter(User.email.ilike(email), User.id != target_user.id).first()
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Email '{email}' is already registered to another account."
+            )
+        target_user.email = email
+
+    if payload.full_name:
+        target_user.full_name = payload.full_name.strip()
+
+    if payload.phone is not None:
+        target_user.phone = payload.phone.strip() if payload.phone else None
+
+    if payload.doctor_id is not None:
+        target_user.doctor_id = payload.doctor_id or None
+
+    # Keep linked Doctor profile in sync if applicable
+    if target_user.doctor_id:
+        linked_doc = db.query(Doctor).filter(Doctor.id == target_user.doctor_id).first()
+        if linked_doc:
+            if payload.full_name:
+                linked_doc.name = payload.full_name.strip()
+            if payload.email:
+                linked_doc.email = payload.email.strip()
+            if payload.phone is not None:
+                linked_doc.phone = payload.phone.strip() if payload.phone else ""
+            fast_cache.invalidate_prefix("doctors")
+
+    target_user.updated_at = datetime.utcnow()
+
+    # Audit log
+    try:
+        ip = request.client.host if request.client else "unknown"
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="USER_UPDATE",
+            resource="users",
+            resource_id=target_user.id,
+            details={"updated_fields": list(payload.dict(exclude_unset=True).keys())},
+            ip_address=ip,
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
+    db.commit()
+    invalidate_deps_cache()
+    fast_cache.invalidate_prefix("users")
+    db.refresh(target_user)
+    return format_user_detail(target_user, db)
+
+
+@router.post("/{user_id}/reset-password")
+def admin_reset_password(
+    user_id: str,
+    payload: AdminResetPasswordRequest,
+    request: Request,
+    current_user: User = Depends(require_permission("users:manage")),
+    db: Session = Depends(get_db)
+):
+    """
+    Administrator password reset for a user account.
+    Sets must_change_password flag to true.
+    """
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found."
+        )
+
+    if target_user.is_super_admin and not current_user.is_super_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Administrators can reset the Super Admin password."
+        )
+
+    target_user.hashed_password = hash_password(payload.new_password)
+    target_user.must_change_password = True
+    target_user.updated_at = datetime.utcnow()
+
+    try:
+        ip = request.client.host if request.client else "unknown"
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="ADMIN_PASSWORD_RESET",
+            resource="users",
+            resource_id=target_user.id,
+            details={"target_username": target_user.username},
+            ip_address=ip,
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
+    db.commit()
+    fast_cache.invalidate_prefix("users")
+    return {"message": f"Password for {target_user.username} has been reset successfully."}
+
+
+@router.delete("/{user_id}")
+def delete_user(
+    user_id: str,
+    request: Request,
+    current_user: User = Depends(require_permission("users:delete")),
+    db: Session = Depends(get_db)
+):
+    """
+    Delete a user account.
+    Super Admin accounts can never be deleted.
+    Users cannot delete their own accounts.
+    """
+    target_user = db.query(User).filter(User.id == user_id).first()
+    if not target_user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found."
+        )
+
+    # 1. Prevent self-deletion
+    if target_user.id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You cannot delete your own account."
+        )
+
+    # 2. Super Admin deletion rules
+    if target_user.is_super_admin or target_user.role == "super_admin":
+        if not current_user.is_super_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only Super Administrators are authorized to delete a Super Admin account."
+            )
+
+        # Ensure at least one other active Super Admin remains in the clinic
+        remaining_super_admins = db.query(User).filter(
+            User.is_super_admin == True,
+            User.is_active == True,
+            User.id != target_user.id
+        ).count()
+        if remaining_super_admins == 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot delete this Super Administrator account because it is the only remaining active Super Admin in the system. Create another active Super Admin first."
+            )
+
+    # 3. Clinic Admin deletion rules
+    if not current_user.is_super_admin and target_user.role == "clinic_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only Super Administrators can delete Clinic Administrator accounts."
+        )
+
+    try:
+        ip = request.client.host if request.client else "unknown"
+        audit = AuditLog(
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            user_id=current_user.id,
+            username=current_user.username,
+            action="USER_DELETE",
+            resource="users",
+            resource_id=target_user.id,
+            details={"deleted_username": target_user.username, "role": target_user.role},
+            ip_address=ip,
+            created_at=datetime.utcnow(),
+        )
+        db.add(audit)
+    except Exception:
+        pass
+
+    # Clean up foreign references before deleting user to avoid integrity errors
+    db.query(UserRole).filter(UserRole.user_id == target_user.id).delete()
+    db.query(User).filter(User.created_by_id == target_user.id).update({User.created_by_id: None})
+    db.query(AuditLog).filter(AuditLog.user_id == target_user.id).update({AuditLog.user_id: None})
+
+    db.delete(target_user)
+    db.commit()
+    invalidate_deps_cache()
+    fast_cache.invalidate_prefix("users")
+    return {"message": "User deleted successfully."}
+

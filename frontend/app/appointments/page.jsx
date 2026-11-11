@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, Suspense, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { Plus, HelpCircle, X, CheckCircle2, Loader2 } from 'lucide-react';
+import { Plus, HelpCircle, X, CheckCircle2, Loader2, ArrowRight, Calendar as CalendarIcon } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import CalendarToolbar from '@/components/appointments/CalendarToolbar';
 import DoctorSlotScheduleView from '@/components/appointments/DoctorSlotScheduleView';
@@ -26,16 +26,26 @@ import {
   updateAppointment,
   getDoctors,
   updateDoctor,
+  getCachedData,
 } from '@/services/api';
+
+export function getLocalTodayDate() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 function AppointmentsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const viewParam = searchParams?.get('view');
+  const dateParam = searchParams?.get('date');
 
-  const [doctors, setDoctors] = useState([]);
-  const [appointments, setAppointments] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [doctors, setDoctors] = useState(() => (typeof window !== 'undefined' ? getCachedData('doctors:list') : null) || []);
+  const [appointments, setAppointments] = useState(() => (typeof window !== 'undefined' ? getCachedData('appointments:{}') : null) || []);
+  const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('doctors:list') : true));
   const [toastMessage, setToastMessage] = useState(null);
 
   const showToast = useCallback((msg) => {
@@ -43,19 +53,27 @@ function AppointmentsContent() {
     setTimeout(() => setToastMessage(null), 3500);
   }, []);
 
+  const todayDate = useMemo(() => getLocalTodayDate(), []);
+
   // Calendar Controls: check URL view parameter (e.g. ?view=list)
   const [currentView, setCurrentView] = useState(() => {
     if (viewParam && viewParam.toLowerCase() === 'list') return 'List';
     return 'Calendar';
   });
   const [calendarMode, setCalendarMode] = useState('Day'); // 'Day' | 'Week' | 'Month'
-  const [selectedDate, setSelectedDate] = useState('2026-10-26');
+  const [selectedDate, setSelectedDate] = useState(() => {
+    return dateParam || getLocalTodayDate();
+  });
   const [doctorFilter, setDoctorFilter] = useState('All Doctors');
   const [statusFilter, setStatusFilter] = useState('All');
   const [selectedDoctorIds, setSelectedDoctorIds] = useState([]);
 
+  // Check whether currently selected date is today's date
+  const isToday = selectedDate === todayDate;
+  const isPast = selectedDate < todayDate;
+
   // Onboarding tip bar (dismissible)
-  const [showTipBar, setShowTipBar] = useState(true);
+  const [showTipBar, setShowTipBar] = useState(false);
 
   // Sync view if searchParams change
   useEffect(() => {
@@ -112,8 +130,13 @@ function AppointmentsContent() {
   // Filtered Appointments
   const filteredAppointments = useMemo(() => {
     return appointments.filter((apt) => {
-      // Doctor filter from toolbar
-      if (doctorFilter !== 'All Doctors' && apt.doctorId !== doctorFilter) {
+      const docId = apt.doctorId || apt.doctor_id;
+      // Doctor filter from toolbar dropdown
+      if (doctorFilter !== 'All Doctors' && docId !== doctorFilter) {
+        return false;
+      }
+      // Doctor checklist filter from side panel
+      if (selectedDoctorIds.length > 0 && docId && !selectedDoctorIds.includes(docId)) {
         return false;
       }
       // Status filter
@@ -122,20 +145,22 @@ function AppointmentsContent() {
       }
       return true;
     });
-  }, [appointments, statusFilter, doctorFilter]);
+  }, [appointments, statusFilter, doctorFilter, selectedDoctorIds]);
 
   // Determine if this is a "fresh" setup (no doctors + no appointments)
   const isEmptyState = doctors.length === 0 && appointments.length === 0;
 
   // Actions
   const handleBookSlot = (doctor, timeSlot) => {
+    const bookingDate = isPast ? todayDate : selectedDate;
     router.push(
-      `/appointments/new?doctorId=${encodeURIComponent(doctor.id)}&time=${encodeURIComponent(timeSlot)}&date=${encodeURIComponent(selectedDate)}`
+      `/appointments/new?doctorId=${encodeURIComponent(doctor.id)}&time=${encodeURIComponent(timeSlot)}&date=${encodeURIComponent(bookingDate)}`
     );
   };
 
   const handleOpenGeneralNew = () => {
-    router.push(`/appointments/new?date=${encodeURIComponent(selectedDate)}`);
+    const bookingDate = isPast ? todayDate : selectedDate;
+    router.push(`/appointments/new?date=${encodeURIComponent(bookingDate)}`);
   };
 
   // Sequential serial calculation: every newly created gets serial + 1
@@ -220,14 +245,66 @@ function AppointmentsContent() {
     </Link>
   );
 
+  const pageSubtitle = useMemo(() => {
+    const d = new Date();
+    const formatted = d.toLocaleDateString('en-IN', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    return `New Life Clinic · Clinic admin · Today: ${formatted}`;
+  }, []);
+
   return (
     <DashboardLayout
       title="Appointments"
-      subtitle="Arogya Skin Clinic · Clinic admin · Mon, 26 Oct 2026"
-      searchPlaceholder="Search patients by name, mobile or UHID..."
+      subtitle={pageSubtitle}
+      searchPlaceholder="Search by patient, doctor, mobile, or token..."
       actionButton={newAppointmentButton}
     >
       <div className="w-full min-w-0 space-y-4">
+        {/* Top View Toolbar (List/Calendar switcher, Date picker, Doctor dropdown, Filters) */}
+        <CalendarToolbar
+          currentView={currentView}
+          setCurrentView={setCurrentView}
+          calendarMode={calendarMode}
+          setCalendarMode={setCalendarMode}
+          selectedDate={selectedDate}
+          setSelectedDate={setSelectedDate}
+          onTodayClick={() => setSelectedDate(todayDate)}
+          onResetDate={() => setSelectedDate(todayDate)}
+          doctorFilter={doctorFilter}
+          setDoctorFilter={setDoctorFilter}
+          doctors={doctors}
+          statusFilter={statusFilter}
+          setStatusFilter={setStatusFilter}
+        />
+
+        {/* Date Alert Banner: Explicitly checks and informs whether date is Today or not */}
+        {!isToday && (
+          <div className="bg-amber-50 border border-amber-200/90 text-amber-900 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xs animate-in fade-in slide-in-from-top-1 duration-200">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+              <p className="text-xs">
+                You are currently viewing appointments for{' '}
+                <strong className="font-semibold underline decoration-amber-400">
+                  {selectedDate} ({isPast ? 'Past Date' : 'Future Date'})
+                </strong>
+                , which is <strong>not today</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedDate(todayDate)}
+              className="px-3 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-colors shrink-0 cursor-pointer"
+            >
+              <span>Back to Today</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Contextual Tip Bar for new users — dismissible */}
         {showTipBar && !isEmptyState && (
           <div className="bg-gradient-to-r from-teal-50 via-white to-amber-50/30 border border-teal-200/60 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xs animate-in fade-in slide-in-from-top-2 duration-300">
@@ -252,12 +329,12 @@ function AppointmentsContent() {
           </div>
         )}
 
-        {/* Loading from database or Empty State or Calendar */}
-        {isLoading ? (
-          <div className="bg-white rounded-xl border border-slate-200/80 p-12 text-center shadow-card flex flex-col items-center justify-center my-8">
-            <Loader2 className="w-8 h-8 text-[#087E80] animate-spin mb-3" />
-            <h3 className="text-sm font-semibold text-slate-800">Connecting to Database...</h3>
-            <p className="text-xs text-slate-400 mt-1">Fetching your clinic appointments and schedule</p>
+        {/* Loading skeleton only if absolutely no cached data */}
+        {isLoading && doctors.length === 0 && appointments.length === 0 ? (
+          <div className="bg-white rounded-xl border border-slate-300 p-8 text-center shadow-xs space-y-4 animate-pulse my-6">
+            <div className="h-6 bg-slate-200 rounded w-1/4 mx-auto"></div>
+            <div className="h-20 bg-slate-100 rounded-lg"></div>
+            <div className="h-40 bg-slate-100 rounded-lg"></div>
           </div>
         ) : isEmptyState ? (
           <WelcomeEmptyState
@@ -268,32 +345,31 @@ function AppointmentsContent() {
           />
         ) : (
           <>
-            {/* Today's Available Doctors on Head */}
+            {/* Today's Available Doctors */}
             <TodayAvailableDoctors
               doctors={doctors}
               selectedDate={selectedDate}
               selectedDoctorId={doctorFilter}
-              onSelectDoctor={(docId) => {
+              onSelectDoctor={(docId, timeSlot = null) => {
+                const bookingDate = isPast ? todayDate : selectedDate;
+                let url = `/appointments/new?doctorId=${encodeURIComponent(docId)}&date=${encodeURIComponent(bookingDate)}`;
+                if (timeSlot) {
+                  url += `&time=${encodeURIComponent(timeSlot)}`;
+                }
+                router.push(url);
+              }}
+              onBookDoctor={(doc, timeSlot = null) => {
+                const bookingDate = isPast ? todayDate : selectedDate;
+                let url = `/appointments/new?doctorId=${encodeURIComponent(doc.id)}&date=${encodeURIComponent(bookingDate)}`;
+                if (timeSlot) {
+                  url += `&time=${encodeURIComponent(timeSlot)}`;
+                }
+                router.push(url);
+              }}
+              onFilterDoctor={(docId) => {
                 setDoctorFilter((prev) => (prev === docId ? 'All Doctors' : docId));
               }}
               onManageAvailability={setDoctorForAvailability}
-            />
-
-            {/* Top Calendar Toolbar */}
-            <CalendarToolbar
-              currentView={currentView}
-              setCurrentView={setCurrentView}
-              calendarMode={calendarMode}
-              setCalendarMode={setCalendarMode}
-              selectedDate={selectedDate}
-              setSelectedDate={setSelectedDate}
-              onTodayClick={() => setSelectedDate('2026-10-26')}
-              onResetDate={() => setSelectedDate('2026-10-26')}
-              doctorFilter={doctorFilter}
-              setDoctorFilter={setDoctorFilter}
-              doctors={doctors}
-              statusFilter={statusFilter}
-              setStatusFilter={setStatusFilter}
             />
 
             {/* 1. List View (Matching Goclinicbox screenshot) */}

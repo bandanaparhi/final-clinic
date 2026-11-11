@@ -25,6 +25,30 @@ from app.schemas.billing import (
     InvoiceCreate,
     InvoiceResponse,
 )
+from app.schemas.consultation import (
+    ConsultationCreate,
+    ConsultationUpdate,
+    ConsultationResponse,
+    ChangePatientRequest,
+)
+from app.schemas.auth import (
+    LoginRequest,
+    RefreshTokenRequest,
+    ChangePasswordRequest,
+    AdminResetPasswordRequest,
+    UserCreate,
+    UserUpdate,
+    UserResponse,
+    TokenResponse,
+    RoleResponse,
+    PermissionResponse,
+    AuditLogResponse,
+)
+from app.schemas.report import (
+    ReportFiltersResponse,
+    MetricComparison,
+    OverviewReportResponse,
+)
 
 __all__ = [
     "DoctorBase",
@@ -52,4 +76,15 @@ __all__ = [
     "InvoiceBase",
     "InvoiceCreate",
     "InvoiceResponse",
+    "LoginRequest",
+    "RefreshTokenRequest",
+    "ChangePasswordRequest",
+    "AdminResetPasswordRequest",
+    "UserCreate",
+    "UserUpdate",
+    "UserResponse",
+    "TokenResponse",
+    "RoleResponse",
+    "PermissionResponse",
+    "AuditLogResponse",
 ]

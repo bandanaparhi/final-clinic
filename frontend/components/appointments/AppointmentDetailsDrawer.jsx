@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import Link from 'next/link';
 import {
   X,
   Calendar,
@@ -14,6 +15,7 @@ import {
   CheckCircle2,
   FileText,
 } from 'lucide-react';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function AppointmentDetailsDrawer({
   appointment,
@@ -139,11 +141,20 @@ export default function AppointmentDetailsDrawer({
 
               <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-slate-100">
                 <div>
-                  <span className="text-slate-400 text-[11px] block">Date</span>
-                  <span className="font-bold text-[#087E80] flex items-center gap-1 mt-0.5">
+                  <span className="text-slate-400 text-[11px] block">Appointment Date</span>
+                  <div className="font-bold text-[#087E80] flex items-center gap-1.5 mt-0.5 flex-wrap">
                     <Calendar className="w-3.5 h-3.5" />
                     <span>{appointment.date}</span>
-                  </span>
+                    {appointment.date === getLocalTodayDate() ? (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Today
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-medium px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600">
+                        {appointment.date < getLocalTodayDate() ? 'Past' : 'Upcoming'}
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div>
@@ -208,6 +219,14 @@ export default function AppointmentDetailsDrawer({
             </button>
 
             <div className="flex items-center gap-2">
+              <Link
+                href={`/consultation?appointment_id=${encodeURIComponent(appointment.id)}&patient_id=${encodeURIComponent(appointment.patientId || appointment.patient_id || '')}`}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-bold text-xs shadow-xs transition-colors"
+              >
+                <Stethoscope className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>{appointment.status === 'Completed' ? 'View Consultation' : 'Start Consultation'}</span>
+              </Link>
+
               {appointment.status !== 'Completed' && appointment.status !== 'Cancelled' && (
                 <button
                   onClick={() => {

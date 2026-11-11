@@ -6,7 +6,10 @@ from sqlalchemy import or_
 from app.db.session import get_db
 from app.models.patient import Patient
 from app.models.appointment import Appointment
+from app.models.auth import User
+from app.api.deps import require_permission
 from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
+from app.core.cache import fast_cache
 
 router = APIRouter()
 
@@ -20,10 +23,16 @@ def get_patients(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("patients:view")),
 ):
     """
     List all registered patients with search and filtering.
     """
+    cache_key = f"patients:list:{search}:{doctor}:{department}:{limit}:{offset}"
+    cached = fast_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     query = db.query(Patient)
 
     if search:
@@ -45,11 +54,17 @@ def get_patients(
     if department:
         query = query.filter(Patient.type.ilike(f"%{department}%"))
 
-    return query.order_by(Patient.created_at.desc()).offset(offset).limit(limit).all()
+    results = query.order_by(Patient.created_at.desc()).offset(offset).limit(limit).all()
+    fast_cache.set(cache_key, results, ttl=60.0)
+    return results
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)
-def get_patient_by_id(patient_id: str, db: Session = Depends(get_db)):
+def get_patient_by_id(
+    patient_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("patients:view")),
+):
     """
     Retrieve single patient details by UHID.
     """
@@ -63,7 +78,11 @@ def get_patient_by_id(patient_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
-def create_patient(payload: PatientCreate, db: Session = Depends(get_db)):
+def create_patient(
+    payload: PatientCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("patients:create")),
+):
     """
     Register a new patient and generate sequential UHID.
     """
@@ -95,12 +114,17 @@ def create_patient(payload: PatientCreate, db: Session = Depends(get_db)):
     db.add(patient)
     db.commit()
     db.refresh(patient)
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("dashboard")
     return patient
 
 
 @router.put("/{patient_id}", response_model=PatientResponse)
 def update_patient(
-    patient_id: str, payload: PatientUpdate, db: Session = Depends(get_db)
+    patient_id: str,
+    payload: PatientUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("patients:edit")),
 ):
     """
     Update patient demographics, vitals, or medical notes.
@@ -138,11 +162,17 @@ def update_patient(
 
     db.commit()
     db.refresh(patient)
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("dashboard")
     return patient
 
 
 @router.delete("/{patient_id}", status_code=status.HTTP_200_OK)
-def delete_patient(patient_id: str, db: Session = Depends(get_db)):
+def delete_patient(
+    patient_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("patients:delete")),
+):
     """
     Delete patient record by UHID from database.
     Also removes any scheduled/active appointments associated with this patient.
@@ -163,6 +193,8 @@ def delete_patient(patient_id: str, db: Session = Depends(get_db)):
 
     db.delete(patient)
     db.commit()
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("dashboard")
 
     return {
         "success": True,

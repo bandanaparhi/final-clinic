@@ -40,52 +40,52 @@ export default function MedicineTable({
   const getStatusBadge = (status, stock, expiryDays) => {
     if (status === 'Expired' || expiryDays < 0) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-100 text-rose-950 border border-rose-300">
+          <span className="w-2 h-2 rounded-full bg-rose-600" />
           Expired
         </span>
       );
     }
     if (stock === 0 || status === 'Out of Stock') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-          <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-100 text-rose-950 border border-rose-300">
+          <span className="w-2 h-2 rounded-full bg-rose-600" />
           Out of Stock
         </span>
       );
     }
     if (status === 'Low Stock' || (stock <= 20 && stock > 0)) {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-          <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-amber-100 text-amber-950 border border-amber-300">
+          <span className="w-2 h-2 rounded-full bg-amber-600" />
           Low Stock
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-teal-50 text-[#087E80] border border-teal-200/80">
-        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-950 border border-emerald-300">
+        <span className="w-2 h-2 rounded-full bg-emerald-600" />
         In Stock
       </span>
     );
   };
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 shadow-card overflow-hidden">
+    <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
       <div className="overflow-x-auto min-h-[380px]">
         {medicines.length === 0 ? (
           <div className="py-20 text-center flex flex-col items-center justify-center">
-            <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mb-2">
+            <div className="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center text-black mb-2">
               <Pill className="w-5 h-5" />
             </div>
-            <p className="text-xs text-slate-500 font-medium">
+            <p className="text-sm text-black font-bold">
               No medicines match your current filter criteria.
             </p>
           </div>
         ) : (
           <table className="w-full min-w-[900px] text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/50 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <tr className="border-b border-slate-300 bg-slate-100 text-xs font-black text-black uppercase tracking-wider">
                 <th className="py-3 px-3 w-8 text-center">
                   <input
                     type="checkbox"
@@ -94,46 +94,46 @@ export default function MedicineTable({
                       currentMedicines.every((m) => selectedItems.includes(m.id))
                     }
                     onChange={handleSelectAll}
-                    className="rounded text-[#087E80] focus:ring-[#087E80] w-3.5 h-3.5 border-slate-300"
+                    className="rounded text-[#087E80] focus:ring-[#087E80] w-4 h-4 border-slate-300"
                   />
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap">
-                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>MEDICINE</span>
-                    <ArrowUpDown className="w-2.5 h-2.5" />
+                    <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap">SKU</th>
                 <th className="py-3 px-3 whitespace-nowrap">
-                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>CATEGORY</span>
-                    <ArrowUpDown className="w-2.5 h-2.5" />
+                    <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap">
-                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>MANUFACTURER</span>
-                    <ArrowUpDown className="w-2.5 h-2.5" />
+                    <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap">
-                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>STOCK</span>
-                    <ArrowUpDown className="w-2.5 h-2.5" />
+                    <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap">UNIT PRICE</th>
                 <th className="py-3 px-3 whitespace-nowrap">
-                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-700">
+                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>EXPIRY DATE</span>
-                    <ArrowUpDown className="w-2.5 h-2.5" />
+                    <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap">STATUS</th>
                 <th className="py-3 px-3 text-right whitespace-nowrap">ACTIONS</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-slate-200 text-xs font-bold text-black">
               {currentMedicines.map((med) => {
                 const isSelected = selectedItems.includes(med.id);
                 const isLow = med.stockQuantity <= med.minimumStock && med.stockQuantity > 0;
@@ -142,8 +142,8 @@ export default function MedicineTable({
                 return (
                   <tr
                     key={med.id}
-                    className={`hover:bg-slate-50/80 transition-colors group ${
-                      isSelected ? 'bg-teal-50/20' : ''
+                    className={`hover:bg-slate-50 transition-colors group ${
+                      isSelected ? 'bg-teal-50/70' : ''
                     }`}
                   >
                     {/* Checkbox */}
@@ -152,24 +152,24 @@ export default function MedicineTable({
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => handleSelectItem(med.id)}
-                        className="rounded text-[#087E80] focus:ring-[#087E80] w-3.5 h-3.5 border-slate-300"
+                        className="rounded text-[#087E80] focus:ring-[#087E80] w-4 h-4 border-slate-300"
                       />
                     </td>
 
                     {/* Medicine Name with Icon/Thumbnail */}
                     <td className="py-3 px-3 whitespace-nowrap">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-teal-50/60 border border-teal-100/80 flex items-center justify-center shrink-0 shadow-2xs">
-                          <Pill className="w-4 h-4 text-[#087E80]" />
+                        <div className="w-8 h-8 rounded-lg bg-teal-100 border border-teal-300 flex items-center justify-center shrink-0 shadow-2xs">
+                          <Pill className="w-4 h-4 text-[#087E80] stroke-[2.5]" />
                         </div>
                         <div>
                           <div
                             onClick={() => onViewDetails && onViewDetails(med)}
-                            className="font-bold text-slate-900 leading-tight hover:text-[#087E80] cursor-pointer transition-colors"
+                            className="font-black text-black leading-tight hover:text-[#087E80] cursor-pointer transition-colors text-xs sm:text-sm"
                           >
                             {med.name}
                           </div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">
+                          <div className="text-xs font-bold text-slate-800 mt-0.5">
                             {med.brandName}
                           </div>
                         </div>
@@ -177,29 +177,29 @@ export default function MedicineTable({
                     </td>
 
                     {/* SKU */}
-                    <td className="py-3 px-3 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                    <td className="py-3 px-3 font-mono text-xs font-bold text-slate-800 whitespace-nowrap">
                       {med.sku || med.id}
                     </td>
 
                     {/* Category */}
-                    <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
+                    <td className="py-3 px-3 text-black font-bold whitespace-nowrap">
                       {med.category}
                     </td>
 
                     {/* Manufacturer */}
-                    <td className="py-3 px-3 text-slate-600 font-medium whitespace-nowrap">
+                    <td className="py-3 px-3 text-slate-900 font-bold whitespace-nowrap">
                       {med.manufacturer}
                     </td>
 
                     {/* Stock */}
                     <td className="py-3 px-3 whitespace-nowrap">
                       <span
-                        className={`font-bold ${
+                        className={`font-black text-xs sm:text-sm ${
                           isZero
-                            ? 'text-rose-600'
+                            ? 'text-rose-700'
                             : isLow
-                            ? 'text-amber-600'
-                            : 'text-slate-900'
+                            ? 'text-amber-700'
+                            : 'text-black'
                         }`}
                       >
                         {med.stockQuantity}
@@ -207,12 +207,12 @@ export default function MedicineTable({
                     </td>
 
                     {/* Unit Price */}
-                    <td className="py-3 px-3 font-medium text-slate-800 whitespace-nowrap">
+                    <td className="py-3 px-3 font-black text-black whitespace-nowrap text-xs sm:text-sm">
                       ₹{med.sellingPrice.toFixed(2)}
                     </td>
 
                     {/* Expiry Date */}
-                    <td className="py-3 px-3 text-slate-600 whitespace-nowrap font-medium">
+                    <td className="py-3 px-3 text-black whitespace-nowrap font-bold">
                       {med.expiryDate}
                     </td>
 
@@ -228,40 +228,40 @@ export default function MedicineTable({
                         <button
                           type="button"
                           onClick={() => onViewDetails && onViewDetails(med)}
-                          className="p-1 rounded bg-teal-50 border border-teal-200/70 text-[#087E80] hover:bg-teal-100 transition-colors"
+                          className="p-1 rounded bg-teal-100 border border-teal-300 text-[#087E80] hover:bg-teal-200 transition-colors"
                           title="View medicine details"
                         >
-                          <Eye className="w-3.5 h-3.5" />
+                          <Eye className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
 
                         {/* Edit */}
                         <button
                           type="button"
                           onClick={() => onEditMedicine && onEditMedicine(med)}
-                          className="p-1 rounded border border-slate-200 text-slate-500 hover:text-amber-600 hover:border-amber-300 hover:bg-slate-50 transition-colors"
+                          className="p-1 rounded border border-slate-300 bg-white text-black hover:text-amber-700 hover:border-amber-400 hover:bg-amber-50 transition-colors"
                           title="Edit medicine"
                         >
-                          <Edit2 className="w-3.5 h-3.5" />
+                          <Edit2 className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
 
                         {/* Stock In / Dispense Quick Action */}
                         <button
                           type="button"
                           onClick={() => onStockIn && onStockIn(med)}
-                          className="p-1 rounded border border-slate-200 text-slate-500 hover:text-[#087E80] hover:border-teal-300 hover:bg-teal-50/50 transition-colors"
+                          className="p-1 rounded border border-slate-300 bg-white text-black hover:text-[#087E80] hover:border-teal-400 hover:bg-teal-50 transition-colors"
                           title="Record Stock In"
                         >
-                          <PackagePlus className="w-3.5 h-3.5" />
+                          <PackagePlus className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
 
                         {/* Delete */}
                         <button
                           type="button"
                           onClick={() => onDeleteMedicine && onDeleteMedicine(med)}
-                          className="p-1 rounded border border-slate-200 text-rose-400 hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 transition-colors"
+                          className="p-1 rounded border border-rose-300 bg-rose-50 text-rose-700 hover:text-rose-900 hover:border-rose-400 hover:bg-rose-100 transition-colors"
                           title="Delete medicine"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5 stroke-[2.5]" />
                         </button>
                       </div>
                     </td>

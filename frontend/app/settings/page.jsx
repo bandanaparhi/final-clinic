@@ -7,7 +7,7 @@ import { useApp } from '@/context/AppContext';
 
 export default function SettingsPage() {
   const { activeBranch, setActiveBranch } = useApp();
-  const [companyName, setCompanyName] = useState('Arogya Skin & Hair Super-Speciality Clinic');
+  const [companyName, setCompanyName] = useState('New Life Clinic');
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [smsAlerts, setSmsAlerts] = useState(true);
   const [saved, setSaved] = useState(false);
@@ -45,16 +45,13 @@ export default function SettingsPage() {
           </div>
 
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Primary OPD Branch</label>
-            <select
+            <label className="block font-semibold text-slate-700 mb-1">Primary Clinic Facility</label>
+            <input
+              type="text"
               value={activeBranch}
               onChange={(e) => setActiveBranch(e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] bg-white"
-            >
-              <option value="Arogya Skin Clinic - Indiranagar">Arogya Skin Clinic - Indiranagar</option>
-              <option value="Arogya Skin Clinic - Koramangala">Arogya Skin Clinic - Koramangala</option>
-              <option value="Arogya Laser Center - Whitefield">Arogya Laser Center - Whitefield</option>
-            </select>
+            />
           </div>
 
           <div className="pt-2 space-y-2">

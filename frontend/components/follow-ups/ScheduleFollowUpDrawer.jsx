@@ -20,6 +20,7 @@ import {
   mockPatientsDirectory,
 } from '@/data/mockFollowUps';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function ScheduleFollowUpDrawer({
   isOpen,
@@ -34,8 +35,8 @@ export default function ScheduleFollowUpDrawer({
     doctorName: mockDoctorsList[0]?.name || '',
     specialization: mockDoctorsList[0]?.specialization || '',
     followUpType: 'Routine Review',
-    lastVisitDate: '26 Oct 2026',
-    followUpDate: '2026-10-27',
+    lastVisitDate: getLocalTodayDate(),
+    followUpDate: getLocalTodayDate(),
     followUpTime: '10:30 AM',
     duration: '20 mins',
     status: 'Scheduled',
@@ -118,6 +119,8 @@ export default function ScheduleFollowUpDrawer({
     }
     if (!formData.followUpDate) {
       newErrors.date = 'Follow-up date is required';
+    } else if (formData.followUpDate < getLocalTodayDate()) {
+      newErrors.date = 'Follow-ups cannot be scheduled on past dates';
     }
     if (!formData.followUpTime) {
       newErrors.time = 'Follow-up time is required';
@@ -412,10 +415,16 @@ export default function ScheduleFollowUpDrawer({
                   </label>
                   <input
                     type="date"
+                    min={getLocalTodayDate()}
                     value={formData.followUpDate}
-                    onChange={(e) =>
-                      setFormData({ ...formData, followUpDate: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const today = getLocalTodayDate();
+                      setFormData({
+                        ...formData,
+                        followUpDate: val < today ? today : val,
+                      });
+                    }}
                     className="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                   />
                 </div>

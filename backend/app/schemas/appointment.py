@@ -43,6 +43,18 @@ class AppointmentUpdate(BaseModel):
     doctor_id: Optional[str] = None
     doctor_name: Optional[str] = None
     notes: Optional[str] = None
+    patient_id: Optional[str] = None
+    patient_name: Optional[str] = None
+    patient_phone: Optional[str] = None
+    patient_dob: Optional[str] = None
+    patient_blood_group: Optional[str] = None
+    patient_gender: Optional[str] = None
+    patient_age: Optional[int] = None
+    patient_email: Optional[str] = None
+    patient_address: Optional[str] = None
+    patient_allergies: Optional[str] = None
+    token: Optional[str] = None
+    serial_no: Optional[int] = None
 
 
 class AppointmentResponse(AppointmentBase):
