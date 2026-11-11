@@ -542,18 +542,31 @@ export function normalizePatient(p) {
   };
 }
 
-export async function getPatients(search = '') {
-  const cacheKey = `patients:${search}`;
+export async function getPatients(param = '') {
+  let searchStr = '';
+  let limit = 100;
+  if (typeof param === 'string') {
+    searchStr = param.trim();
+  } else if (param && typeof param === 'object') {
+    searchStr = (param.search || '').trim();
+    if (param.limit) limit = param.limit;
+  }
+
+  const cacheKey = `patients:${searchStr}:${limit}`;
   const cached = getCachedData(cacheKey);
   if (cached) return cached;
 
   try {
-    const qs = search ? `?search=${encodeURIComponent(search)}` : '';
+    const sp = new URLSearchParams();
+    if (searchStr) sp.set('search', searchStr);
+    sp.set('limit', String(limit));
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+
     const res = await requestApi(`/patients/${qs}`);
     if (!res.ok) return [];
     const data = await res.json();
     const result = Array.isArray(data) ? data.map(normalizePatient) : [];
-    setCachedData(cacheKey, result, 30000);
+    setCachedData(cacheKey, result, 15000);
     return result;
   } catch (err) {
     console.error('Error fetching patients:', err);

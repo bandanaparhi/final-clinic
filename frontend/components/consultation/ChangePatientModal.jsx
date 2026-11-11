@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Search, UserCheck, AlertTriangle, X, Check, Users } from 'lucide-react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { Search, UserCheck, AlertTriangle, X, Check, Users, Loader2 } from 'lucide-react';
 import { getPatients } from '@/services/api';
 
 export default function ChangePatientModal({
@@ -17,6 +17,28 @@ export default function ChangePatientModal({
   const [isLoading, setIsLoading] = useState(false);
   const [confirmStep, setConfirmStep] = useState(false);
   const [reason, setReason] = useState('Re-assigning consultation to patient');
+  const reqSeqRef = useRef(0);
+  const debounceTimerRef = useRef(null);
+
+  const loadPatients = useCallback(async (query = '') => {
+    const seq = ++reqSeqRef.current;
+    setIsLoading(true);
+    try {
+      // Query database with search keyword and limit 100
+      const data = await getPatients({ search: query, limit: 100 });
+      if (seq === reqSeqRef.current) {
+        setPatientsList(data || []);
+      }
+    } catch (err) {
+      if (seq === reqSeqRef.current) {
+        console.error('Failed to load patients for selection:', err);
+      }
+    } finally {
+      if (seq === reqSeqRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -25,24 +47,23 @@ export default function ChangePatientModal({
       setConfirmStep(false);
       loadPatients('');
     }
-  }, [isOpen]);
-
-  const loadPatients = async (query = '') => {
-    setIsLoading(true);
-    try {
-      const data = await getPatients(query ? { search: query } : {});
-      setPatientsList(data || []);
-    } catch (err) {
-      console.error('Failed to load patients for selection:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    };
+  }, [isOpen, loadPatients]);
 
   const handleSearchChange = (e) => {
     const val = e.target.value;
     setSearch(val);
-    loadPatients(val);
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    // Instant search if empty, otherwise 200ms debounce
+    if (!val.trim()) {
+      loadPatients('');
+    } else {
+      debounceTimerRef.current = setTimeout(() => {
+        loadPatients(val);
+      }, 200);
+    }
   };
 
   if (!isOpen) return null;
@@ -86,11 +107,22 @@ export default function ChangePatientModal({
                 type="text"
                 value={search}
                 onChange={handleSearchChange}
-                placeholder="Search patient by Name, Phone (+91) or UHID..."
-                className="w-full pl-10 pr-4 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none"
+                placeholder="Search all patients in database by Name, Phone (+91) or UHID..."
+                className="w-full pl-10 pr-9 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none"
                 autoFocus
               />
+              {isLoading && (
+                <div className="absolute right-3 top-3">
+                  <Loader2 className="w-4 h-4 text-[#087E80] animate-spin stroke-[2.5]" />
+                </div>
+              )}
             </div>
+
+            {search && !isLoading && (
+              <div className="text-[11px] font-bold text-teal-800 px-1">
+                Found {patientsList.length} patient{patientsList.length === 1 ? '' : 's'} in database matching &quot;{search}&quot;
+              </div>
+            )}
 
             <div className="max-h-60 overflow-y-auto divide-y divide-slate-200 border border-slate-300 rounded-xl scrollbar-thin">
               {isLoading ? (
