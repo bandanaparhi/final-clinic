@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date
 from pydantic import BaseModel, Field
@@ -62,20 +63,33 @@ def resolve_doctor_for_user(current_user: User, db: Session, doctor_id: Optional
 
 
 def parse_time_to_minutes(time_str: str) -> int:
-    """Parse '09:00 AM', '01:00 PM', or '14:30' into minutes from midnight (0..1439)."""
+    """
+    Parse time strings like '09:00 AM', '11:00pm', '11:00PM', '14:30', '11pm'
+    into minutes from midnight (0..1439).
+    """
     if not time_str:
         return 0
-    t = time_str.strip().upper()
-    try:
-        dt = datetime.strptime(t, "%I:%M %p")
-        return dt.hour * 60 + dt.minute
-    except ValueError:
-        pass
-    try:
-        dt = datetime.strptime(t, "%H:%M")
-        return dt.hour * 60 + dt.minute
-    except ValueError:
-        return 0
+    t = str(time_str).strip()
+    # Normalize: insert space between digits and AM/PM if missing (e.g. '11:00pm' -> '11:00 PM')
+    t = re.sub(r"(?i)(\d+)(am|pm)", r"\1 \2", t).upper()
+    for fmt in ("%I:%M %p", "%I %p", "%H:%M", "%H:%M:%S", "%I:%M:%S %p"):
+        try:
+            dt = datetime.strptime(t, fmt)
+            return dt.hour * 60 + dt.minute
+        except ValueError:
+            pass
+    # Regex fallback for (hours, minutes, am/pm)
+    m = re.match(r"^(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM)?$", t)
+    if m:
+        h = int(m.group(1))
+        m_val = int(m.group(2) or 0)
+        ampm = m.group(3)
+        if ampm == "PM" and h < 12:
+            h += 12
+        elif ampm == "AM" and h == 12:
+            h = 0
+        return (h * 60 + m_val) % 1440
+    return 0
 
 
 def get_day_key_from_date(date_str: str) -> str:

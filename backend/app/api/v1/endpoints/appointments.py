@@ -1,3 +1,4 @@
+import re
 from typing import List, Optional
 from datetime import datetime, date
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,7 +10,6 @@ from app.models.appointment import Appointment
 from app.models.auth import User, AuditLog
 from app.models.doctor import Doctor
 from app.models.patient import Patient
-from app.models.doctor import Doctor
 from app.core.cache import fast_cache
 from app.api.deps import require_permission
 from app.schemas.appointment import (
@@ -21,21 +21,44 @@ from app.schemas.appointment import (
 router = APIRouter()
 
 
+def clean_doctor_display_name(name: Optional[str]) -> str:
+    """Format doctor name cleanly as 'Dr. Name' without duplicating 'Dr. Dr.'."""
+    if not name:
+        return "Doctor"
+    clean = name.strip()
+    while clean.lower().startswith("dr.") or clean.lower().startswith("dr "):
+        clean = re.sub(r"^(?i)dr\.?\s*", "", clean).strip()
+    return f"Dr. {clean}" if clean else "Doctor"
+
+
 def parse_time_to_minutes(time_str: str) -> int:
-    """Parse '09:00 AM', '01:00 PM', or '14:30' into minutes from midnight (0..1439)."""
+    """
+    Parse time strings like '09:00 AM', '11:00pm', '11:00PM', '14:30', '11pm'
+    into minutes from midnight (0..1439).
+    """
     if not time_str:
         return 0
-    t = time_str.strip().upper()
-    try:
-        dt = datetime.strptime(t, "%I:%M %p")
-        return dt.hour * 60 + dt.minute
-    except ValueError:
-        pass
-    try:
-        dt = datetime.strptime(t, "%H:%M")
-        return dt.hour * 60 + dt.minute
-    except ValueError:
-        return 0
+    t = str(time_str).strip()
+    # Normalize: insert space between digits and AM/PM if missing (e.g. '11:00pm' -> '11:00 PM')
+    t = re.sub(r"(?i)(\d+)(am|pm)", r"\1 \2", t).upper()
+    for fmt in ("%I:%M %p", "%I %p", "%H:%M", "%H:%M:%S", "%I:%M:%S %p"):
+        try:
+            dt = datetime.strptime(t, fmt)
+            return dt.hour * 60 + dt.minute
+        except ValueError:
+            pass
+    # Regex fallback for (hours, minutes, am/pm)
+    m = re.match(r"^(\d{1,2})(?::(\d{1,2}))?\s*(AM|PM)?$", t)
+    if m:
+        h = int(m.group(1))
+        m_val = int(m.group(2) or 0)
+        ampm = m.group(3)
+        if ampm == "PM" and h < 12:
+            h += 12
+        elif ampm == "AM" and h == 12:
+            h = 0
+        return (h * 60 + m_val) % 1440
+    return 0
 
 
 def get_day_key(date_str: str) -> str:
@@ -170,7 +193,7 @@ def create_appointment(
         doctor = any_doc
 
     doc_id = doctor.id if doctor else payload.doctor_id
-    doc_name = doctor.name if doctor else payload.doctor_name
+    doc_name = clean_doctor_display_name(doctor.name if doctor else payload.doctor_name)
     spec = doctor.specialization if doctor else payload.specialization
 
     # 1.1 Verify doctor availability from doctor's saved schedule
@@ -178,7 +201,7 @@ def create_appointment(
         if doctor.status == "On Leave":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Dr. {doc_name} is currently on leave on {payload.date}.",
+                detail=f"{doc_name} is currently on leave on {payload.date}.",
             )
 
         day_key = get_day_key(payload.date)
@@ -188,7 +211,7 @@ def create_appointment(
             if day_conf.get("enabled") is False:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Dr. {doc_name} is not available on {day_key} ({payload.date}).",
+                    detail=f"{doc_name} is not available on {day_key} ({payload.date}).",
                 )
             # Verify appointment time falls inside active sessions
             slots = day_conf.get("slots", [])
@@ -201,12 +224,12 @@ def create_appointment(
                 if not in_session:
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Requested time ({payload.start_time}) is outside Dr. {doc_name}'s consultation hours on {day_key}.",
+                        detail=f"Requested time ({payload.start_time}) is outside {doc_name}'s consultation hours on {day_key}.",
                     )
         elif doctor.working_days and day_key not in doctor.working_days:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Dr. {doc_name} does not have clinic hours on {day_key} ({payload.date}).",
+                detail=f"{doc_name} does not have clinic hours on {day_key} ({payload.date}).",
             )
 
     # 1.2 Prevent double-booking on same doctor, date and start_time
@@ -220,7 +243,7 @@ def create_appointment(
         if duplicate:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Time slot '{payload.start_time}' on {payload.date} is already booked for Dr. {doc_name} (Token {duplicate.token}). Please choose another available slot.",
+                detail=f"Time slot '{payload.start_time}' on {payload.date} is already booked for {doc_name} (Token {duplicate.token}). Please choose another available slot.",
             )
 
     # 2. Database Patient ID / UHID Resolution
