@@ -10,11 +10,11 @@ export default function PrescriptionPrintModal({
   patient,
   doctor,
   clinicInfo = {
-    name: 'Arogya Clinic & Healthcare Center',
+    name: 'New Life Clinic',
     tagline: 'Multi-Specialty Outpatient Care & Diagnostics',
     address: '14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001',
     phone: '+91 (800) 246-CLINIC / +91 98111 22334',
-    email: 'opd@arogyaclinic.in',
+    email: 'contact@clinic.drabhishekanand.co.in',
     regNo: 'REG/DL/2026/08942',
   },
 }) {

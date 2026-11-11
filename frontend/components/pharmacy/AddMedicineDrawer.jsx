@@ -392,6 +392,31 @@ export default function AddMedicineDrawer({
                     <option value="Piece">Piece</option>
                   </select>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">HSN Code</label>
+                  <input
+                    type="text"
+                    name="hsnCode"
+                    value={formData.hsnCode}
+                    onChange={handleChange}
+                    placeholder="e.g. 30049099"
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Pack Size (Units)</label>
+                  <input
+                    type="number"
+                    name="packSize"
+                    value={formData.packSize}
+                    onChange={handleChange}
+                    min="1"
+                    placeholder="10"
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
               </div>
             </div>
 
@@ -443,6 +468,19 @@ export default function AddMedicineDrawer({
                 </div>
 
                 <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Free Quantity</label>
+                  <input
+                    type="number"
+                    name="freeQuantity"
+                    value={formData.freeQuantity}
+                    onChange={handleChange}
+                    min="0"
+                    placeholder="0"
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
+
+                <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Minimum Stock Level <span className="text-rose-500">*</span>
                   </label>
@@ -486,6 +524,22 @@ export default function AddMedicineDrawer({
                 </div>
 
                 <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">MRP (₹)</label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-2 text-xs text-slate-400">₹</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      name="mrp"
+                      value={formData.mrp}
+                      onChange={handleChange}
+                      placeholder="0.00"
+                      className="w-full text-xs pl-7 pr-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    />
+                  </div>
+                </div>
+
+                <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Purchase Price (₹)</label>
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-xs text-slate-400">₹</span>
@@ -499,6 +553,45 @@ export default function AddMedicineDrawer({
                       className="w-full text-xs pl-7 pr-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">CGST (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    name="cgstPercent"
+                    value={formData.cgstPercent}
+                    onChange={handleChange}
+                    placeholder="0.00"
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">SGST (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    name="sgstPercent"
+                    value={formData.sgstPercent}
+                    onChange={handleChange}
+                    placeholder="0.00"
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">IGST (%)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    name="igstPercent"
+                    value={formData.igstPercent}
+                    onChange={handleChange}
+                    placeholder="0.00"
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
                 </div>
 
                 <div>

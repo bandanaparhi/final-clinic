@@ -55,10 +55,13 @@ yarn-error.log*
 *.xlsx
 *.xls
 *.csv
+*backup*.json
+database_backup.json
 PROJECT_ANALYSIS.md
 TEST_REPORT.md
 test_flows_and_edge_cases.py
 backend/test_rbac_e2e.py
+backend/test_inventory_upgrade.py
 *.db
 *.sqlite3
 clinic.db

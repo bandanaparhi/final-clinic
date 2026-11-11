@@ -116,7 +116,7 @@ export default function LoginPage() {
               </div>
               <div className="text-left pr-4">
                 <span className="font-black text-2xl sm:text-3xl text-slate-950 tracking-tight block leading-tight">
-                  Arogya Clinic
+                  New Life Clinic
                 </span>
                 <span className="text-xs sm:text-sm uppercase font-extrabold text-[#087E80] tracking-widest block mt-0.5">
                   Healthcare Management System
@@ -231,7 +231,7 @@ export default function LoginPage() {
                 </>
               ) : (
                 <>
-                  <span>Sign In to Arogya Clinic</span>
+                  <span>Sign In to New Life Clinic</span>
                   <ArrowRight className="w-6 h-6 stroke-[3]" />
                 </>
               )}
@@ -308,7 +308,7 @@ export default function LoginPage() {
 
         {/* Outer Footer Notice */}
         <p className="mt-6 text-center text-xs sm:text-sm font-bold text-teal-100/90 tracking-wide">
-          Arogya Clinic Management System · High-Performance Hospital & OPD Operations
+          New Life Clinic Management System · High-Performance Hospital & OPD Operations
         </p>
       </div>
     </div>

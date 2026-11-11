@@ -343,7 +343,7 @@ def get_dashboard_metrics(
         "today_transactions": today_transactions,
         "today_bills": today_transactions,
         "low_stock_alerts": low_stock_count,
-        "active_branch": "Arogya Skin Clinic",
+        "active_branch": "New Life Clinic",
         "revenue_chart_data": revenue_chart_data,
         "revenue_analytics": revenue_analytics,
         "upcoming_activities": upcoming_activities,

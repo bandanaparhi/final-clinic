@@ -148,6 +148,7 @@ def main():
 
         # Step 3: Remove old dummy seed medicines safely
         print("Clearing old inventory records...")
+        db.query(StockMovement).filter(StockMovement.id.like("MOV-INIT-%")).delete()
         db.query(MedicineBatch).delete()
         db.query(Medicine).delete()
         db.flush()
@@ -255,6 +256,24 @@ def main():
             db.add(batch)
             batch_records.append(batch)
 
+            # Create initial stock movement audit entry if units > 0
+            tot_units = stock_qty + free_qty
+            if tot_units > 0:
+                mov = StockMovement(
+                    id=f"MOV-INIT-{s_no:03d}",
+                    medicine_id=parent_med.id,
+                    medicine_name=parent_med.name,
+                    movement_type="Stock In / GRN",
+                    quantity_change=tot_units,
+                    previous_stock=0,
+                    new_stock=tot_units,
+                    batch_no=batch_num,
+                    reference_no=f"INV-EXCEL-{s_no:03d}",
+                    notes=f"Opening inventory balance from Excel (Batch: {stock_qty}, Free: {free_qty}, Pack: {pack_size})",
+                    performed_by="Chief Pharmacist / System Import",
+                )
+                db.add(mov)
+
         db.flush()
 
         # Step 5: Recalculate aggregates and sync parent medicines
@@ -315,3 +334,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

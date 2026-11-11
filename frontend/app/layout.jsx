@@ -3,7 +3,7 @@ import { AppProvider } from '@/context/AppContext';
 import AuthGuard from '@/components/AuthGuard';
 
 export const metadata = {
-  title: 'Goclinicbox — Doctor & Clinic Management System',
+  title: 'New Life Clinic — Doctor & Clinic Management System',
   description: 'Enterprise Doctor & Clinic Management System frontend built with Next.js, Tailwind CSS, and Recharts.',
 };
 

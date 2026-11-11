@@ -4,7 +4,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    PROJECT_NAME: str = "Arogya Clinic Management System API"
+    PROJECT_NAME: str = "New Life Clinic Management System API"
     API_V1_STR: str = "/api/v1"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     BACKEND_CORS_ORIGINS: List[str] = [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
+        "https://clinic.drabhishekanand.co.in",
+        "http://clinic.drabhishekanand.co.in",
     ]
 
     @validator("BACKEND_CORS_ORIGINS", pre=True)

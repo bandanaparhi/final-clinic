@@ -43,7 +43,7 @@ Under **Environment Variables** in Render, add the following:
 | `ALGORITHM` | `HS256` | JWT algorithm |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `720` | Token expiration (12 hours) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `14` | Refresh token lifespan |
-| `BACKEND_CORS_ORIGINS` | `https://your-clinic.vercel.app,http://localhost:3000` | Allowed frontend domains (comma-separated) |
+| `BACKEND_CORS_ORIGINS` | `https://clinic.drabhishekanand.co.in,http://localhost:3000` | Allowed frontend domains (comma-separated) |
 | `INITIAL_SUPER_ADMIN_USERNAME` | `admin@clinic.com` | Initial admin username |
 | `INITIAL_SUPER_ADMIN_PASSWORD` | `YourStrongPassword2026!` | Initial admin password |
 | `INITIAL_SUPER_ADMIN_EMAIL` | `admin@clinic.com` | Initial admin email |
@@ -84,21 +84,29 @@ Under the **Environment Variables** section, add:
 
 ### Step 2.3: Deploy & Verify
 1. Click **Deploy**.
-2. Once the build finishes, Vercel will provide your production URL (e.g., `https://arogya-clinic.vercel.app`).
-3. Visit the URL to verify that login, appointments, consultation, prescriptions, and inventory load instantly.
+2. Once the build finishes, Vercel will provide your initial deployment URL (e.g., `https://arogya-clinic.vercel.app`).
+3. Visit the URL to verify that login, appointments, consultation, prescriptions, and inventory load cleanly.
+
+### Step 2.4: Attach Custom Domain (`clinic.drabhishekanand.co.in`)
+1. In your Vercel Project Dashboard, navigate to **Settings** &rarr; **Domains**.
+2. Enter `clinic.drabhishekanand.co.in` and click **Add**.
+3. In your DNS provider (e.g. Cloudflare, GoDaddy, Namecheap):
+   - Add a **CNAME** record:
+     - **Name / Host**: `clinic`
+     - **Target / Value**: `cname.vercel-dns.com`
+4. Once DNS propagates (usually within 1–5 minutes), Vercel will provision an SSL certificate automatically.
 
 ---
 
 ## Part 3: Link Vercel & Render (CORS Setup)
 
 To allow the frontend to securely communicate with the backend:
-1. Copy your Vercel deployment URL (e.g., `https://arogya-clinic.vercel.app`).
-2. Go to your Render Dashboard &rarr; **arogya-clinic-backend** &rarr; **Environment**.
-3. Update `BACKEND_CORS_ORIGINS`:
+1. In Render Dashboard &rarr; **arogya-clinic-backend** &rarr; **Environment**.
+2. Verify `BACKEND_CORS_ORIGINS`:
    ```bash
-   BACKEND_CORS_ORIGINS="https://arogya-clinic.vercel.app,http://localhost:3000"
+   BACKEND_CORS_ORIGINS="https://clinic.drabhishekanand.co.in,http://localhost:3000"
    ```
-4. Render will automatically redeploy the backend with the new CORS policy.
+3. Render will automatically redeploy the backend with the new CORS policy.
 
 > [!NOTE]
 > The backend automatically includes `allow_origin_regex=r"https://.*\.vercel\.app"`, which means all your Vercel preview deployments (e.g. `https://*-your-team.vercel.app`) will work without manual CORS adjustments.

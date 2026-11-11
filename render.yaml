@@ -15,11 +15,11 @@ services:
       - key: DEBUG
         value: "false"
       - key: PROJECT_NAME
-        value: Arogya Clinic Management System API
+        value: New Life Clinic Management System API
       - key: API_V1_STR
         value: /api/v1
       - key: BACKEND_CORS_ORIGINS
-        value: "http://localhost:3000"
+        value: "https://clinic.drabhishekanand.co.in,http://localhost:3000"
       - key: SECRET_KEY
         generateValue: true
       - key: ACCESS_TOKEN_EXPIRE_MINUTES
