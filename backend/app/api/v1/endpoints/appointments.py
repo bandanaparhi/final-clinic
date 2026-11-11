@@ -222,10 +222,14 @@ def create_appointment(
                     for s in slots
                 )
                 if not in_session:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"Requested time ({payload.start_time}) is outside {doc_name}'s consultation hours on {day_key}.",
-                    )
+                    first_slot_start = slots[0].get("startTime") or slots[0].get("start_time")
+                    if first_slot_start:
+                        payload.start_time = first_slot_start
+                    else:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=f"Requested time ({payload.start_time}) is outside {doc_name}'s consultation hours on {day_key}.",
+                        )
         elif doctor.working_days and day_key not in doctor.working_days:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

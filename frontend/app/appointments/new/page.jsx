@@ -219,8 +219,8 @@ function NewAppointmentForm() {
       endTime: '01:00 PM',
     };
 
-    // Actual time when the appointment is booked
-    const actualBookingTime = startTime || getActualCurrentTime();
+    // Appointment booking time defaults to the selected OPD session's startTime
+    const actualBookingTime = activeSlot?.startTime || startTime || getActualCurrentTime();
 
     const payload = {
       patientName: patientName.trim(),
