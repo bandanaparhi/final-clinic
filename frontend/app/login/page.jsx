@@ -12,11 +12,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Shield,
-  Stethoscope,
-  Pill,
-  CreditCard,
-  UserCheck,
-  Building2,
   ArrowRight,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
@@ -31,38 +26,12 @@ export default function LoginPage() {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  // Quick autofill accounts
-  const demoAccounts = [
-    {
-      role: 'Super Admin',
-      username: 'jitu@gmail.com',
-      password: 'jitu2005',
-      badge: 'Full Access',
-      badgeColor: 'bg-rose-600 text-white',
-      icon: Shield,
-    },
-    {
-      role: 'Root Admin',
-      username: 'jsppp',
-      password: 'Password@123',
-      badge: 'Super Admin',
-      badgeColor: 'bg-teal-700 text-white',
-      icon: Building2,
-    },
-  ];
-
   // If already authenticated, redirect to dashboard
   useEffect(() => {
     if (!isAuthLoading && isAuthenticated) {
       router.replace('/dashboard');
     }
   }, [isAuthenticated, isAuthLoading, router]);
-
-  const handleQuickLogin = (acc) => {
-    setUsername(acc.username);
-    setPassword(acc.password);
-    setError('');
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -237,55 +206,6 @@ export default function LoginPage() {
               )}
             </button>
           </form>
-
-          {/* Quick Super Admin Credentials Helper */}
-          <div className="mt-8 pt-7 border-t-2 border-slate-200">
-            <div className="flex items-center justify-between mb-3.5">
-              <span className="text-xs sm:text-sm font-black text-slate-950 uppercase tracking-wider flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-amber-500 fill-amber-500" />
-                Quick Super Admin Autofill
-              </span>
-              <span className="text-xs font-black text-teal-800 bg-teal-50 px-2.5 py-1 rounded-md border border-teal-300">
-                1-Click Autofill
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {demoAccounts.map((acc) => {
-                const Icon = acc.icon;
-                const isSelected = username === acc.username;
-                return (
-                  <button
-                    key={acc.username}
-                    type="button"
-                    onClick={() => handleQuickLogin(acc)}
-                    className={`p-4 rounded-2xl border-2 text-left transition-all flex items-start gap-3.5 cursor-pointer ${
-                      isSelected
-                        ? 'border-[#087E80] bg-teal-50/90 ring-2 ring-[#087E80] shadow-md'
-                        : 'border-slate-300 bg-slate-50 hover:bg-teal-50/50 hover:border-teal-500 hover:shadow-xs'
-                    }`}
-                  >
-                    <div className="mt-0.5 p-2.5 rounded-xl bg-white text-teal-800 border-2 border-teal-200 shadow-xs">
-                      <Icon className="w-5 h-5 stroke-[2.5]" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <span className="text-sm font-black text-slate-950">
-                          {acc.role}
-                        </span>
-                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${acc.badgeColor}`}>
-                          {acc.badge}
-                        </span>
-                      </div>
-                      <div className="text-xs font-mono font-bold text-slate-700 truncate">
-                        {acc.username}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
           {/* Compliance & Trust Footer */}
           <div className="mt-8 pt-6 border-t-2 border-slate-100 flex flex-wrap items-center justify-center gap-4 text-xs font-extrabold text-slate-700">
