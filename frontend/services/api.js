@@ -1,4 +1,21 @@
-const rawApiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+export const getBaseApiUrl = () => {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    const sanitized = process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '');
+    return sanitized.endsWith('/api/v1') ? sanitized : `${sanitized}/api/v1`;
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0') {
+      return 'http://127.0.0.1:8000/api/v1';
+    }
+    return 'https://new-life-clinic-backend.onrender.com/api/v1';
+  }
+  return process.env.NODE_ENV === 'production'
+    ? 'https://new-life-clinic-backend.onrender.com/api/v1'
+    : 'http://127.0.0.1:8000/api/v1';
+};
+
+const rawApiUrl = process.env.NEXT_PUBLIC_API_URL || 'https://new-life-clinic-backend.onrender.com/api/v1';
 const sanitizedApiUrl = rawApiUrl.replace(/\/+$/, '');
 const API_BASE = sanitizedApiUrl.endsWith('/api/v1') ? sanitizedApiUrl : `${sanitizedApiUrl}/api/v1`;
 
@@ -172,12 +189,25 @@ async function requestApi(endpoint, options = {}) {
     }
   }
 
-  const baseBackend = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1';
-  const urlsToTry = Array.from(new Set([
+  const baseBackend = getBaseApiUrl();
+  const isLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname === '0.0.0.0');
+
+  // Candidate URLs to try in order of priority:
+  // 1. Primary target backend (either explicitly configured or dynamically detected)
+  // 2. Relative Next.js rewrite /api/v1... (working via next.config.js proxy)
+  // 3. Fallback to local 127.0.0.1 ONLY if running in a localhost development environment
+  const candidates = [
     `${baseBackend}${cleanEndpoint}`,
-    `http://127.0.0.1:8000/api/v1${cleanEndpoint}`,
     `/api/v1${cleanEndpoint}`,
-  ]));
+  ];
+  if (isLocalhost) {
+    candidates.push(`http://127.0.0.1:8000/api/v1${cleanEndpoint}`);
+  }
+  const urlsToTry = Array.from(new Set(candidates));
 
   const mergedHeaders = {
     ...authHeader,
@@ -188,7 +218,7 @@ async function requestApi(endpoint, options = {}) {
   for (const url of urlsToTry) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(url, {
         ...options,
         headers: mergedHeaders,
@@ -222,6 +252,18 @@ async function requestApi(endpoint, options = {}) {
             } catch (_) {}
           }
         }
+      }
+
+      // Check for Vercel 404 rewrite failure: {"error":{"code":"404","message":"The page could not be found"}}
+      if (res.status === 404) {
+        try {
+          const clonedRes = res.clone();
+          const bodyText = await clonedRes.text();
+          if (bodyText.includes('"The page could not be found"') || bodyText.includes('page could not be found')) {
+            console.warn(`Rewrite/proxy returned Vercel 404 for ${url}, trying fallback...`);
+            continue;
+          }
+        } catch (_) {}
       }
 
       if (res.ok || res.status < 500) {
