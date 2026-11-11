@@ -15,6 +15,7 @@ const backendBase = sanitized.endsWith('/api/v1') ? sanitized : `${sanitized}/ap
 
 const nextConfig = {
   reactStrictMode: true,
+  skipTrailingSlashRedirect: true,
   async rewrites() {
     return [
       {
