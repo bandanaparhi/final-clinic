@@ -333,7 +333,7 @@ export default function DoctorFormModal({
     };
 
     const doctorData = {
-      id: doctorToEdit?.id || `DOC-${Math.floor(100 + Math.random() * 900)}`,
+      ...(doctorToEdit?.id ? { id: doctorToEdit.id } : {}),
       name: name.trim().startsWith('Dr.') ? name.trim() : `Dr. ${name.trim()}`,
       specialization,
       qualifications,

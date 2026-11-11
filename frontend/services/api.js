@@ -692,6 +692,7 @@ export async function createDoctor(doctorData) {
       slot1: doctorData.slot1,
       slot2: doctorData.slot2,
       day_slots: doctorData.daySlots || doctorData.day_slots,
+      consultation_fee: doctorData.consultationFee || doctorData.consultation_fee || '₹700',
     };
     if (doctorData.id) payload.id = doctorData.id;
 

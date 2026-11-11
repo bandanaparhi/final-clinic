@@ -135,15 +135,7 @@ export default function StaffPage() {
       }
     } catch (err) {
       console.error('Failed to save doctor to database:', err);
-      // Fallback local update
-      if (doctorToEdit) {
-        setDoctors((prev) =>
-          prev.map((d) => (d.id === doctorData.id ? { ...d, ...doctorData } : d))
-        );
-      } else {
-        setDoctors((prev) => [doctorData, ...prev]);
-      }
-      showToast(`Saved doctor: ${doctorData.name}`);
+      showToast(`Error: ${err.message || 'Could not save doctor to database'}`);
     }
   };
 

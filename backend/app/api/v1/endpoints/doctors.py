@@ -153,29 +153,44 @@ def create_doctor(
     """
     Register a new doctor.
     """
-    # Auto-generate ID if not provided
+    # Auto-generate ID if not provided, or ensure unique if collision
     doc_id = payload.id
     if not doc_id:
         count = db.query(Doctor).count()
         doc_id = f"DOC-{101 + count}"
+        while db.query(Doctor).filter(Doctor.id == doc_id).first():
+            count += 1
+            doc_id = f"DOC-{101 + count}"
+    else:
+        existing = db.query(Doctor).filter(Doctor.id == doc_id).first()
+        if existing:
+            count = db.query(Doctor).count()
+            doc_id = f"DOC-{101 + count}"
+            while db.query(Doctor).filter(Doctor.id == doc_id).first():
+                count += 1
+                doc_id = f"DOC-{101 + count}"
 
-    existing = db.query(Doctor).filter(Doctor.id == doc_id).first()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Doctor with ID '{doc_id}' already exists",
-        )
+    # Extract dict safely (supporting both Pydantic v1 and v2)
+    create_data = payload.model_dump(exclude={"id"}) if hasattr(payload, "model_dump") else payload.dict(exclude={"id"})
 
-    create_data = payload.dict(exclude={"id"})
-    if "day_slots" in create_data and create_data["day_slots"]:
-        day_slots = create_data.pop("day_slots")
+    # Normalize consultation fee
+    fee = create_data.pop("consultationFee", None) or create_data.get("consultation_fee") or "₹700"
+    create_data["consultation_fee"] = fee
+
+    # Handle day slots
+    day_slots = create_data.get("day_slots")
+    if day_slots:
         if not create_data.get("slot1"):
             create_data["slot1"] = {}
         create_data["slot1"]["day_slots"] = day_slots
     else:
         create_data.pop("day_slots", None)
 
-    doc = Doctor(id=doc_id, **create_data)
+    # Filter only valid columns that exist on the Doctor table
+    valid_cols = {c.name for c in Doctor.__table__.columns}
+    safe_data = {k: v for k, v in create_data.items() if k in valid_cols}
+
+    doc = Doctor(id=doc_id, **safe_data)
     db.add(doc)
     db.commit()
     db.refresh(doc)
@@ -409,7 +424,11 @@ def update_doctor(
             detail="Access denied. You can only update your own availability schedule.",
         )
 
-    update_data = payload.dict(exclude_unset=True)
+    update_data = payload.model_dump(exclude_unset=True) if hasattr(payload, "model_dump") else payload.dict(exclude_unset=True)
+    if "consultationFee" in update_data:
+        fee_val = update_data.pop("consultationFee")
+        if fee_val and "consultation_fee" not in update_data:
+            update_data["consultation_fee"] = fee_val
 
     # Handle day_slots availability and session validation
     if "day_slots" in update_data and update_data["day_slots"]:
