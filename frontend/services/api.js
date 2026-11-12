@@ -215,6 +215,7 @@ async function requestApi(endpoint, options = {}) {
   };
 
   let lastError = null;
+  let lastResponse = null;
   for (const url of urlsToTry) {
     try {
       const controller = new AbortController();
@@ -225,6 +226,7 @@ async function requestApi(endpoint, options = {}) {
         signal: options.signal || controller.signal,
       });
       clearTimeout(timeoutId);
+      lastResponse = res;
 
       // Handle 401 Unauthorized with silent refresh; if refresh fails, immediately log out user
       if (res.status === 401 && !options._isRetry && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
@@ -284,6 +286,10 @@ async function requestApi(endpoint, options = {}) {
     } catch (err) {
       lastError = err;
     }
+  }
+
+  if (lastResponse) {
+    return lastResponse;
   }
 
   throw lastError || new Error(`Failed to connect to API on ${endpoint}`);
@@ -379,8 +385,15 @@ export async function createAppointment(appointmentData) {
 
     if (!res.ok) {
       const errText = await res.text();
+      let errorMsg = `Server returned ${res.status}`;
+      try {
+        const errJson = JSON.parse(errText);
+        errorMsg = formatApiErrorMessage(errJson, errorMsg);
+      } catch (_) {
+        if (errText) errorMsg += `: ${errText}`;
+      }
       console.error(`Failed to create appointment in database: ${res.status}`, errText);
-      throw new Error(`Server returned ${res.status}: ${errText}`);
+      throw new Error(errorMsg);
     }
 
     const saved = await res.json();
