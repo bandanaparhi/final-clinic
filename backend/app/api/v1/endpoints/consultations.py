@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from typing import List, Optional
 from datetime import datetime
 import uuid
@@ -42,13 +43,53 @@ def list_consultations(
 ):
     """
     List consultations with optional filters.
-    Doctors see their own consultations unless super/clinic admin.
+    Keeps all doctor consultations inside the consultation table.
     """
+    # Ensure all appointments have an entry in the consultations table
+    try:
+        unsynced_apts = (
+            db.query(Appointment)
+            .outerjoin(Consultation, Appointment.id == Consultation.appointment_id)
+            .filter(Consultation.id == None)
+            .all()
+        )
+        if unsynced_apts:
+            cns_count = db.query(Consultation).count()
+            for a in unsynced_apts:
+                cns_count += 1
+                cns_id = f"CNS-{datetime.utcnow().year}-{1001 + cns_count}"
+                while db.query(Consultation).filter(Consultation.id == cns_id).first():
+                    cns_count += 1
+                    cns_id = f"CNS-{datetime.utcnow().year}-{1001 + cns_count}"
+                new_cns = Consultation(
+                    id=cns_id,
+                    appointment_id=a.id,
+                    patient_id=a.patient_id or a.id,
+                    patient_name=a.patient_name,
+                    patient_uhid=a.patient_id,
+                    patient_age=a.patient_age,
+                    patient_gender=a.patient_gender,
+                    patient_phone=a.patient_phone,
+                    doctor_id=a.doctor_id or "DOC-108",
+                    doctor_name=a.doctor_name or "Dr. Abhishek Anand",
+                    status="completed" if a.status == "Completed" else "draft",
+                    chief_complaints=a.notes or f"Doctor Consultation ({a.appointment_type or 'General OPD'})",
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow(),
+                )
+                db.add(new_cns)
+            db.commit()
+    except Exception:
+        db.rollback()
+
     query = db.query(Consultation)
 
-    # Restrict doctor to own consultations if doctor role
+    # Restrict doctor to own consultations unless "ALL" requested or admin
     is_doctor_user = (current_user.role or "").lower() == "doctor"
-    if is_doctor_user and not current_user.is_super_admin:
+    if doctor_id in ["All", "ALL", "All Doctors", "all"]:
+        # Show all doctor consultations
+        pass
+    elif is_doctor_user and not current_user.is_super_admin and not doctor_id:
         doc_id = current_user.doctor_id
         if not doc_id:
             doc = db.query(Doctor).filter(
@@ -64,8 +105,11 @@ def list_consultations(
                     db.rollback()
         if doc_id:
             query = query.filter(Consultation.doctor_id == doc_id)
-    elif doctor_id and doctor_id not in ["All", "ALL", "All Doctors"]:
+    elif doctor_id:
         query = query.filter(Consultation.doctor_id == doctor_id)
+
+    if date:
+        query = query.filter(func.date(Consultation.created_at) == date)
 
     if patient_id:
         query = query.filter(Consultation.patient_id == patient_id)

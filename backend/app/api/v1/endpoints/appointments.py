@@ -11,6 +11,7 @@ from app.models.appointment import Appointment
 from app.models.auth import User, AuditLog
 from app.models.doctor import Doctor
 from app.models.patient import Patient
+from app.models.consultation import Consultation
 from app.api.v1.endpoints.patients import generate_daily_patient_id
 from app.core.cache import fast_cache
 from app.api.deps import require_permission
@@ -388,6 +389,33 @@ def create_appointment(
     )
     db.add(apt)
 
+    # Keep all doctor consultations inside the consultation table
+    year_str = datetime.utcnow().strftime("%Y")
+    cns_count = db.query(Consultation).count()
+    cns_id = f"CNS-{year_str}-{1001 + cns_count}"
+    while db.query(Consultation).filter(Consultation.id == cns_id).first():
+        cns_count += 1
+        cns_id = f"CNS-{year_str}-{1001 + cns_count}"
+
+    cns = Consultation(
+        id=cns_id,
+        appointment_id=apt.id,
+        patient_id=patient_id,
+        patient_name=payload.patient_name,
+        patient_uhid=patient_id,
+        patient_age=payload.patient_age,
+        patient_gender=payload.patient_gender,
+        patient_phone=payload.patient_phone,
+        doctor_id=doc_id or "DOC-108",
+        doctor_name=doc_name or "Doctor",
+        status="draft",
+        chief_complaints=payload.notes or f"Doctor Consultation ({payload.appointment_type or spec or 'General OPD'})",
+        created_by_id=current_user.id,
+        created_at=datetime.utcnow(),
+        updated_at=datetime.utcnow(),
+    )
+    db.add(cns)
+
     # Audit log
     try:
         audit = AuditLog(
@@ -467,6 +495,26 @@ def update_appointment(
     for field, value in update_data.items():
         setattr(apt, field, value)
 
+    # Keep corresponding consultation in sync in consultations table
+    cns = db.query(Consultation).filter(Consultation.appointment_id == apt.id).first()
+    if cns:
+        if "status" in update_data:
+            if update_data["status"] == "Completed":
+                cns.status = "completed"
+                if not cns.completed_at:
+                    cns.completed_at = datetime.utcnow()
+            elif update_data["status"] == "Cancelled":
+                cns.status = "cancelled"
+            elif update_data["status"] == "In Consultation":
+                cns.status = "draft"
+        if "doctor_name" in update_data and update_data["doctor_name"]:
+            cns.doctor_name = update_data["doctor_name"]
+        if "doctor_id" in update_data and update_data["doctor_id"]:
+            cns.doctor_id = update_data["doctor_id"]
+        if "patient_name" in update_data and update_data["patient_name"]:
+            cns.patient_name = update_data["patient_name"]
+        cns.updated_at = datetime.utcnow()
+
     # Audit log
     try:
         audit = AuditLog(
@@ -510,6 +558,9 @@ def cancel_or_delete_appointment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Appointment '{appointment_id}' not found",
         )
+    cns = db.query(Consultation).filter(Consultation.appointment_id == appointment_id).first()
+    if cns:
+        db.delete(cns)
     db.delete(apt)
     db.commit()
     fast_cache.invalidate_prefix("appointments")

@@ -278,7 +278,9 @@ export default function DoctorDashboardView({ user }) {
   // Tab Filtering
   const displayedAppointments = useMemo(() => {
     let list = [];
-    if (activeTab === 'queue') {
+    if (activeTab === 'all') {
+      list = appointments;
+    } else if (activeTab === 'queue') {
       list = todayAppointments.filter((a) => a.status !== 'Completed' && a.status !== 'Cancelled');
     } else if (activeTab === 'upcoming') {
       list = appointments.filter((a) => (a.date || '').slice(0, 10) > todayIso);
@@ -545,6 +547,18 @@ export default function DoctorDashboardView({ user }) {
         <div className="p-3.5 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           {/* Tabs */}
           <div className="flex items-center gap-1 bg-slate-200 p-1 rounded-xl self-start overflow-x-auto max-w-full">
+            <button
+              type="button"
+              onClick={() => setActiveTab('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer whitespace-nowrap ${
+                activeTab === 'all'
+                  ? 'bg-white text-black shadow-xs'
+                  : 'text-slate-800 hover:text-black'
+              }`}
+            >
+              All Consultations ({appointments.length})
+            </button>
+
             <button
               type="button"
               onClick={() => setActiveTab('queue')}
