@@ -1,4 +1,5 @@
 import re
+import uuid
 from typing import List, Optional
 from datetime import datetime, date
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -395,7 +396,7 @@ def create_appointment(
     # Audit log
     try:
         audit = AuditLog(
-            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{uuid.uuid4().hex[:6]}",
             user_id=current_user.id,
             username=current_user.username,
             action="APPOINTMENT_CREATE",
@@ -415,8 +416,12 @@ def create_appointment(
     except Exception:
         pass
 
-    db.commit()
-    db.refresh(apt)
+    try:
+        db.commit()
+        db.refresh(apt)
+    except Exception as commit_err:
+        db.rollback()
+        raise commit_err
     fast_cache.invalidate_prefix("appointments")
     fast_cache.invalidate_prefix("dashboard")
     return apt
@@ -470,7 +475,7 @@ def update_appointment(
     # Audit log
     try:
         audit = AuditLog(
-            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{uuid.uuid4().hex[:6]}",
             user_id=current_user.id,
             username=current_user.username,
             action="APPOINTMENT_UPDATE",

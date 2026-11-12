@@ -76,6 +76,21 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
         },
     )
 
+# Global Unhandled Exception Handler (surfaces exact error and stack trace instead of silent 500)
+@app.exception_handler(Exception)
+async def global_unhandled_exception_handler(request: Request, exc: Exception):
+    import traceback
+    err_tb = traceback.format_exc()
+    print(f"Unhandled 500 Error on {request.method} {request.url}: {exc}\n{err_tb}")
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": str(exc),
+            "type": type(exc).__name__,
+            "traceback": err_tb,
+        },
+    )
+
 # Include API v1 Router
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
