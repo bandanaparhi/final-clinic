@@ -17,7 +17,7 @@ import ToggleRow from './ToggleRow';
 import { getLocalTodayDate } from '@/services/api';
 
 export default function NewJobDrawer() {
-  const { isNewJobModalOpen, setIsNewJobModalOpen, addJob, nextJobSerial } = useApp();
+  const { isNewJobModalOpen, setIsNewJobModalOpen, addJob, nextJobSerial, clients = [] } = useApp();
 
   const [formData, setFormData] = useState({
     client: '',
@@ -101,7 +101,7 @@ export default function NewJobDrawer() {
     setFormData((prev) => ({ ...prev, mobile: cleaned }));
 
     if (cleaned.length === 10) {
-      const match = mockClients.find((c) => c.mobile === cleaned);
+      const match = (clients || []).find((c) => (c.mobile || '').replace(/[^0-9]/g, '').slice(-10) === cleaned);
       if (match) {
         handleSelectClient(match);
       }

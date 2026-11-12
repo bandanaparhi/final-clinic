@@ -1,4 +1,6 @@
-from typing import List, Optional
+from typing import List, Optional, Union
+from datetime import datetime, date, timezone, timedelta
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
@@ -12,6 +14,54 @@ from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
 from app.core.cache import fast_cache
 
 router = APIRouter()
+
+
+def generate_daily_patient_id(db: Session, target_date: Optional[Union[str, date, datetime]] = None) -> str:
+    """
+    Generate unique sequential Patient UHID with meaningful date and daily serial number.
+    Format: UHID-YYYYMMDD-001 (e.g., UHID-20261112-001, UHID-20261112-002).
+    Serial number resets to 001 every single day.
+    """
+    # Use Indian Standard Time (IST, UTC+5:30) as clinic operational timezone
+    tz_ist = timezone(timedelta(hours=5, minutes=30))
+
+    if target_date is None:
+        date_part = datetime.now(tz_ist).strftime("%Y%m%d")
+    elif isinstance(target_date, (datetime, date)):
+        date_part = target_date.strftime("%Y%m%d")
+    elif isinstance(target_date, str):
+        cleaned = target_date.strip().replace("-", "").replace("/", "")
+        if len(cleaned) == 8 and cleaned.isdigit():
+            date_part = cleaned
+        else:
+            try:
+                d_obj = datetime.strptime(target_date.strip()[:10], "%Y-%m-%d")
+                date_part = d_obj.strftime("%Y%m%d")
+            except Exception:
+                date_part = datetime.now(tz_ist).strftime("%Y%m%d")
+    else:
+        date_part = datetime.now(tz_ist).strftime("%Y%m%d")
+
+    prefix = f"UHID-{date_part}-"
+    existing_records = db.query(Patient.id).filter(Patient.id.like(f"{prefix}%")).all()
+    max_seq = 0
+    for (p_id,) in existing_records:
+        if p_id and p_id.startswith(prefix):
+            suffix = p_id[len(prefix):]
+            try:
+                seq = int(suffix.split("-")[0])
+                if seq > max_seq:
+                    max_seq = seq
+            except (ValueError, IndexError):
+                pass
+
+    next_seq = max_seq + 1
+    candidate = f"{prefix}{next_seq:03d}"
+    while db.query(Patient).filter(Patient.id == candidate).first():
+        next_seq += 1
+        candidate = f"{prefix}{next_seq:03d}"
+
+    return candidate
 
 
 @router.get("", response_model=List[PatientResponse])
@@ -97,19 +147,17 @@ def create_patient(
     current_user: User = Depends(require_permission("patients:create")),
 ):
     """
-    Register a new patient and generate sequential UHID.
+    Register a new patient and generate sequential UHID with meaningful date and daily serial number.
+    Format: UHID-YYYYMMDD-001 (resets to 001 every single day).
     """
     patient_id = payload.id
-    if not patient_id:
-        count = db.query(Patient).count()
-        patient_id = f"UHID-2026-{str(count + 50).zfill(4)}"
+    # If no ID provided or if an old legacy/random format was supplied, generate new daily UHID
+    if not patient_id or not re.match(r"^UHID-\d{8}-\d{3,}$", patient_id):
+        patient_id = generate_daily_patient_id(db)
 
     existing = db.query(Patient).filter(Patient.id == patient_id).first()
     if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Patient with UHID '{patient_id}' already exists",
-        )
+        patient_id = generate_daily_patient_id(db)
 
     formatted_phone = payload.formatted_mobile
     if not formatted_phone and payload.mobile:

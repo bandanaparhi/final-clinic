@@ -566,8 +566,10 @@ export function AppProvider({ children }) {
     ];
     const randomBg = colors[Math.floor(Math.random() * colors.length)];
 
-    const newIdNum = 50 + clients.length;
-    const newId = clientData.id || `UHID-2026-00${newIdNum}`;
+    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const dailyCount = clients.filter((c) => c.id && c.id.startsWith(`UHID-${todayStr}-`)).length + 1;
+    const fallbackId = `UHID-${todayStr}-${String(dailyCount).padStart(3, '0')}`;
+    const newId = (clientData.id && /^UHID-\d{8}-\d{3,}$/.test(clientData.id)) ? clientData.id : fallbackId;
 
     const newClient = {
       id: newId,
@@ -604,7 +606,7 @@ export function AppProvider({ children }) {
 
     // Persist new patient to PostgreSQL database
     createPatient({
-      id: newId,
+      id: (clientData.id && /^UHID-\d{8}-\d{3,}$/.test(clientData.id)) ? clientData.id : undefined,
       name: newClient.name,
       mobile: newClient.mobile || newClient.phone,
       type: newClient.type,
@@ -620,7 +622,12 @@ export function AppProvider({ children }) {
       allergies: clientData.allergies || null,
       notes: clientData.notes || null,
     })
-      .then(() => refreshDashboardData())
+      .then((persisted) => {
+        if (persisted && persisted.id && persisted.id !== newId) {
+          setClients((prev) => prev.map((c) => (c.id === newId ? { ...c, id: persisted.id, taxId: persisted.id } : c)));
+        }
+        refreshDashboardData();
+      })
       .catch((err) => console.error('Failed to persist new patient to database:', err));
 
     setNotifications((prev) => [

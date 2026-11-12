@@ -13,15 +13,15 @@ export default function DispenseMedicineDrawer({
   prescriptionData = null,
   onSubmitDispense,
 }) {
-  const [patientsList, setPatientsList] = useState(initialClients);
+  const [patientsList, setPatientsList] = useState([]);
   const [formData, setFormData] = useState({
-    patientId: initialClients[0]?.id || 'UHID-2026-1001',
-    patientName: initialClients[0]?.name || 'Vikram Malhotra',
+    patientId: '',
+    patientName: '',
     medicineId: '',
     quantity: '1',
     unitPrice: '0',
     discount: '0',
-    dispensingDate: '2026-10-26',
+    dispensingDate: new Date().toISOString().slice(0, 10),
     notes: 'Take 1 tablet twice daily after meals',
     prescriptionId: '',
   });
@@ -50,26 +50,26 @@ export default function DispenseMedicineDrawer({
         ) || medicines[0];
 
         setFormData({
-          patientId: prescriptionData.patientId || 'UHID-2026-001',
-          patientName: prescriptionData.patientName || 'Patient',
+          patientId: prescriptionData.patientId || '',
+          patientName: prescriptionData.patientName || '',
           medicineId: matchedMed?.id || medicines[0]?.id || '',
           quantity: firstMed?.quantity?.toString() || '10',
           unitPrice: matchedMed ? matchedMed.sellingPrice.toFixed(2) : '5.00',
           discount: '0',
-          dispensingDate: '2026-10-26',
+          dispensingDate: new Date().toISOString().slice(0, 10),
           notes: firstMed?.dosage || 'As prescribed by physician',
           prescriptionId: prescriptionData.id || '',
         });
       } else {
         const activeMed = medicines.find((m) => m.id === selectedMedicineId) || medicines[0];
         setFormData({
-          patientId: 'UHID-2026-001',
-          patientName: 'Priya Sharma',
+          patientId: '',
+          patientName: '',
           medicineId: activeMed ? activeMed.id : '',
           quantity: '1',
           unitPrice: activeMed ? activeMed.sellingPrice.toFixed(2) : '5.00',
           discount: '0',
-          dispensingDate: '2026-10-26',
+          dispensingDate: new Date().toISOString().slice(0, 10),
           notes: 'Standard therapeutic dosage',
           prescriptionId: '',
         });

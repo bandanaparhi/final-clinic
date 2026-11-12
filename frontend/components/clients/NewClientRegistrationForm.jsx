@@ -196,10 +196,8 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
 
     const fullName = `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim();
     const initials = `${formData.firstName[0] || ''}${formData.lastName[0] || formData.firstName[1] || ''}`.toUpperCase();
-    const newUhid = `UHID-2026-${String(Math.floor(Math.random() * 900) + 100)}`;
 
     addClient({
-      id: newUhid,
       name: fullName,
       avatar: initials || 'PT',
       avatarBg: 'bg-teal-600',
@@ -229,7 +227,6 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
         ? `${formData.emergencyContactName} (${formData.emergencyRelationship}) - ${formData.emergencyPhone}`
         : '—',
       altPhone: formData.emergencyPhone,
-      taxId: newUhid,
     });
 
     if (onSuccess) {

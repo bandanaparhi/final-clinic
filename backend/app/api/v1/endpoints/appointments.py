@@ -11,6 +11,7 @@ from app.models.appointment import Appointment
 from app.models.auth import User, AuditLog
 from app.models.doctor import Doctor
 from app.models.patient import Patient
+from app.api.v1.endpoints.patients import generate_daily_patient_id
 from app.core.cache import fast_cache
 from app.api.deps import require_permission
 from app.schemas.appointment import (
@@ -160,8 +161,7 @@ def get_appointment_by_id(
     return apt
 
 
-from app.models.patient import Patient
-from app.models.doctor import Doctor
+
 
 @router.post("", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/", response_model=AppointmentResponse, status_code=status.HTTP_201_CREATED)
@@ -286,17 +286,7 @@ def create_appointment(
             if payload.patient_allergies:
                 existing_patient.allergies = payload.patient_allergies
         else:
-            existing_ids = db.query(Patient.id).all()
-            max_uhid = 1000
-            for (p_id,) in existing_ids:
-                if p_id and "UHID-2026-" in p_id:
-                    try:
-                        num = int(p_id.split("-")[-1])
-                        if num > max_uhid:
-                            max_uhid = num
-                    except (ValueError, IndexError):
-                        pass
-            patient_id = f"UHID-2026-{max_uhid + 1}"
+            patient_id = generate_daily_patient_id(db, payload.date)
             new_patient = Patient(
                 id=patient_id,
                 name=payload.patient_name,
@@ -314,17 +304,7 @@ def create_appointment(
             db.add(new_patient)
             db.flush()
     elif not patient_id:
-        existing_ids = db.query(Patient.id).all()
-        max_uhid = 1000
-        for (p_id,) in existing_ids:
-            if p_id and "UHID-2026-" in p_id:
-                try:
-                    num = int(p_id.split("-")[-1])
-                    if num > max_uhid:
-                        max_uhid = num
-                except (ValueError, IndexError):
-                    pass
-        patient_id = f"UHID-2026-{max_uhid + 1}"
+        patient_id = generate_daily_patient_id(db, payload.date)
 
     # 3. Calculate Session and Token Number
     # Rule: Every day the token numbers start with 1.
