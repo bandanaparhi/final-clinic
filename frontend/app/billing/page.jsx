@@ -16,6 +16,7 @@ import CancelInvoiceDialog from '@/components/billing/CancelInvoiceDialog';
 import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
 import ExportInvoicesModal from '@/components/billing/ExportInvoicesModal';
+import ReceiptModal from '@/components/billing/ReceiptModal';
 
 import {
   getInvoices,
@@ -51,6 +52,7 @@ export default function BillingPage() {
   const [isCreateDrawerOpen, setIsCreateDrawerOpen] = useState(false);
   const [editingInvoice, setEditingInvoice] = useState(null);
   const [detailsInvoice, setDetailsInvoice] = useState(null);
+  const [receiptTargetInvoice, setReceiptTargetInvoice] = useState(null);
   const [paymentTargetInvoice, setPaymentTargetInvoice] = useState(null);
   const [cancelTargetInvoice, setCancelTargetInvoice] = useState(null);
   const [refundTargetInvoice, setRefundTargetInvoice] = useState(null);
@@ -62,7 +64,9 @@ export default function BillingPage() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get('tab');
-      if (tab === 'payments' || tab === 'paid') {
+      if (tab === 'receipts') {
+        setActiveTab('receipts');
+      } else if (tab === 'payments' || tab === 'paid') {
         setActiveTab('paid');
       } else if (tab === 'pending') {
         setActiveTab('pending');
@@ -84,6 +88,16 @@ export default function BillingPage() {
       setAnalytics(analyticsData || null);
       setPayments(paymentsData || []);
       setClinicalServices(servicesData || []);
+
+      // If receiptId or viewId is passed in URL, auto-open Receipt modal
+      if (typeof window !== 'undefined') {
+        const p = new URLSearchParams(window.location.search);
+        const targetId = p.get('receiptId') || p.get('invoiceId');
+        if (targetId && Array.isArray(invoicesData)) {
+          const matched = invoicesData.find((i) => i.id === targetId || i.invoiceNumber === targetId);
+          if (matched) setReceiptTargetInvoice(matched);
+        }
+      }
     } catch (err) {
       console.error('Failed to load billing data from database:', err);
     } finally {
@@ -99,6 +113,7 @@ export default function BillingPage() {
   const counts = useMemo(() => {
     return {
       all: invoices.length,
+      receipts: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
       pending: invoices.filter((i) => i.status === 'Pending' || i.status === 'Partially Paid').length,
       paid: invoices.filter((i) => i.status === 'Paid').length,
       cancelled: invoices.filter((i) => i.status === 'Cancelled').length,
@@ -139,6 +154,7 @@ export default function BillingPage() {
   const filteredInvoices = useMemo(() => {
     return invoices.filter((inv) => {
       // 1. Tab filter
+      if (activeTab === 'receipts' && inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
       if (activeTab === 'pending' && inv.status !== 'Pending' && inv.status !== 'Partially Paid') return false;
       if (activeTab === 'paid' && inv.status !== 'Paid') return false;
       if (activeTab === 'cancelled' && inv.status !== 'Cancelled') return false;
@@ -386,6 +402,7 @@ export default function BillingPage() {
             invoices={filteredInvoices}
             onViewInvoice={setDetailsInvoice}
             onPrintInvoice={setDetailsInvoice}
+            onOpenReceipt={setReceiptTargetInvoice}
             onRecordPayment={setPaymentTargetInvoice}
             onEditInvoice={(inv) => {
               setEditingInvoice(inv);
@@ -411,10 +428,18 @@ export default function BillingPage() {
           isOpen={!!detailsInvoice}
           onClose={() => setDetailsInvoice(null)}
           invoice={detailsInvoice}
+          onOpenReceipt={setReceiptTargetInvoice}
           onRecordPayment={(inv) => {
             setPaymentTargetInvoice(inv);
           }}
           onUpdateInvoice={handleSaveInvoice}
+        />
+
+        {/* Official Payment Receipt Modal */}
+        <ReceiptModal
+          isOpen={!!receiptTargetInvoice}
+          onClose={() => setReceiptTargetInvoice(null)}
+          invoice={receiptTargetInvoice}
         />
 
         <RecordPaymentDrawer

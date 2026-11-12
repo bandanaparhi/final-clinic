@@ -317,9 +317,15 @@ def create_medicine(
     Logs initial stock in the audit trail.
     """
     med_id = payload.id
-    if not med_id:
-        count = db.query(Medicine).count()
-        med_id = f"MED-{101 + count}"
+    if not med_id or db.query(Medicine).filter(Medicine.id == med_id).first():
+        import re
+        max_num = 100
+        existing_ids = db.query(Medicine.id).all()
+        for (eid,) in existing_ids:
+            match = re.search(r"MED-(\d+)", str(eid))
+            if match:
+                max_num = max(max_num, int(match.group(1)))
+        med_id = f"MED-{max_num + 1}"
 
     # Extract batch creation fields
     batch_num = payload.batch_number or payload.batch_no or f"BAT-{datetime.utcnow().strftime('%Y%m%d%H%M')}"

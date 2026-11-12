@@ -55,10 +55,10 @@ function AppointmentsContent() {
 
   const todayDate = useMemo(() => getLocalTodayDate(), []);
 
-  // Calendar Controls: check URL view parameter (e.g. ?view=list)
+  // View Controls: List view is selected by default unless ?view=calendar is explicitly requested
   const [currentView, setCurrentView] = useState(() => {
-    if (viewParam && viewParam.toLowerCase() === 'list') return 'List';
-    return 'Calendar';
+    if (viewParam && viewParam.toLowerCase() === 'calendar') return 'Calendar';
+    return 'List';
   });
   const [calendarMode, setCalendarMode] = useState('Day'); // 'Day' | 'Week' | 'Month'
   const [selectedDate, setSelectedDate] = useState(() => {

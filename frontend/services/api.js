@@ -226,10 +226,11 @@ async function requestApi(endpoint, options = {}) {
       });
       clearTimeout(timeoutId);
 
-      // Handle 401 Unauthorized with silent refresh
+      // Handle 401 Unauthorized with silent refresh; if refresh fails, immediately log out user
       if (res.status === 401 && !options._isRetry && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
         if (typeof window !== 'undefined') {
           const refreshToken = localStorage.getItem('arogya_refresh_token');
+          let refreshSuccessful = false;
           if (refreshToken) {
             try {
               const refreshRes = await fetch(`${baseBackend}/auth/refresh`, {
@@ -240,6 +241,7 @@ async function requestApi(endpoint, options = {}) {
               if (refreshRes.ok) {
                 const refreshed = await refreshRes.json();
                 localStorage.setItem('arogya_access_token', refreshed.access_token);
+                refreshSuccessful = true;
                 return await requestApi(endpoint, {
                   ...options,
                   _isRetry: true,
@@ -250,6 +252,16 @@ async function requestApi(endpoint, options = {}) {
                 });
               }
             } catch (_) {}
+          }
+
+          if (!refreshSuccessful) {
+            // Immediate logout on auth failure: clear tokens and redirect to login
+            localStorage.removeItem('arogya_access_token');
+            localStorage.removeItem('arogya_refresh_token');
+            localStorage.removeItem('arogya_user');
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login';
+            }
           }
         }
       }

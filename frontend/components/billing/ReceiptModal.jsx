@@ -1,0 +1,365 @@
+'use client';
+
+import React from 'react';
+import {
+  X,
+  Printer,
+  Receipt,
+  CheckCircle2,
+  Calendar,
+  Clock,
+  User,
+  Phone,
+  Stethoscope,
+  Building,
+  ShieldCheck,
+  CreditCard,
+  Pill,
+  Sparkles,
+} from 'lucide-react';
+
+export default function ReceiptModal({
+  isOpen,
+  onClose,
+  invoice,
+}) {
+  if (!isOpen || !invoice) return null;
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const receiptNo =
+    invoice.receiptNumber ||
+    (invoice.invoiceNumber
+      ? invoice.invoiceNumber.replace(/^INV-/, 'REC-')
+      : `REC-${invoice.id || '2026-0001'}`);
+
+  const receiptDate = invoice.paymentDate || invoice.date || new Date().toISOString().slice(0, 10);
+  const receiptTime = invoice.time || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+  const items = Array.isArray(invoice.items) && invoice.items.length > 0 ? invoice.items : [];
+  const subtotal = Number(invoice.subtotal || invoice.total || 0);
+  const discount = Number(invoice.discount || 0);
+  const tax = Number(invoice.tax || 0);
+  const total = Number(invoice.total || 0);
+  const amountPaid = Number(invoice.amountPaid !== undefined ? invoice.amountPaid : total);
+  const balanceDue = Number(invoice.balanceDue !== undefined ? invoice.balanceDue : Math.max(0, total - amountPaid));
+  const paymentMode = invoice.paymentMethod || invoice.paymentMode || 'Cash';
+  const isFullyPaid = balanceDue <= 0 || invoice.status === 'Paid';
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+      <div
+        className="relative bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-2xl overflow-hidden flex flex-col text-slate-900 my-8"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Action Header (Print / Close) */}
+        <div className="px-6 py-3.5 bg-slate-100 border-b border-slate-300 flex items-center justify-between shrink-0 print:hidden">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-black">
+              <Receipt className="w-3.5 h-3.5 text-emerald-700 stroke-[2.5]" />
+              <span>Official Clinic Payment Receipt</span>
+            </span>
+            <span className="text-xs font-mono font-bold text-slate-700">#{receiptNo}</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#087E80] hover:bg-[#066567] text-white rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Receipt</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-slate-500 hover:text-black hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+              title="Close"
+            >
+              <X className="w-4 h-4 stroke-[2.5]" />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Receipt Paper Container */}
+        <div className="p-6 sm:p-8 space-y-6 bg-white print:p-0 print:m-0 text-xs" id="printable-receipt">
+          {/* Clinic Brand & Header */}
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b-2 border-slate-200">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#087E80] text-white flex items-center justify-center font-black text-base shadow-sm">
+                  +
+                </div>
+                <div>
+                  <h1 className="text-xl font-black text-slate-950 tracking-tight">New Life Clinic</h1>
+                  <p className="text-[10px] uppercase font-extrabold text-[#087E80] tracking-wider">
+                    Super-Speciality Healthcare &amp; OPD Pharmacy
+                  </p>
+                </div>
+              </div>
+              <p className="mt-2 text-[11px] text-slate-600 leading-relaxed font-medium">
+                14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001<br />
+                Phone: +91 (800) 246-CLINIC • Email: accounts@clinic.newlife.com<br />
+                GSTIN: 07AAAAA0000A1Z5 • Pharmacy Drug License: DL-DL2026-9988
+              </p>
+            </div>
+
+            <div className="text-left sm:text-right shrink-0">
+              <span className="inline-block px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
+                Payment Receipt
+              </span>
+              <div className="mt-2 text-xs font-black font-mono text-[#087E80]">
+                {receiptNo}
+              </div>
+              <div className="text-[11px] text-slate-500 font-medium mt-0.5">
+                Date: <strong className="text-slate-800">{receiptDate}</strong> {receiptTime && `• ${receiptTime}`}
+              </div>
+              <div className="text-[11px] text-slate-500 font-medium">
+                Bill Ref: <span className="font-mono text-slate-800">{invoice.invoiceNumber || invoice.id}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Patient & Doctor Two-Column Meta Card */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+            {/* Patient Meta */}
+            <div className="space-y-1">
+              <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block">
+                Billed To (Patient Details)
+              </span>
+              <div className="text-sm font-black text-slate-950 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#087E80]" />
+                <span>{invoice.patientName || invoice.patient_name || 'Patient'}</span>
+              </div>
+              <div className="text-[11px] text-slate-600 font-medium">
+                UHID: <strong className="font-mono text-slate-900">{invoice.patientId || invoice.patient_id || 'UHID-2026-XXXX'}</strong>
+              </div>
+              {(invoice.patientPhone || invoice.patient_phone) && (
+                <div className="text-[11px] text-slate-600 flex items-center gap-1">
+                  <Phone className="w-3 h-3 text-slate-400" />
+                  <span>{invoice.patientPhone || invoice.patient_phone}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Doctor / Attending Meta */}
+            <div className="space-y-1 sm:text-right">
+              <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block">
+                Consulting Clinician / Dept
+              </span>
+              <div className="text-sm font-black text-slate-950 flex items-center gap-1.5 sm:justify-end">
+                <Stethoscope className="w-3.5 h-3.5 text-[#087E80]" />
+                <span>{invoice.doctorName || invoice.doctor_name || 'Dr. Consultant'}</span>
+              </div>
+              <div className="text-[11px] text-[#087E80] font-bold">
+                {invoice.doctorSpecialty || invoice.doctor_specialty || invoice.summaryService || 'Outpatient Department'}
+              </div>
+              <div className="text-[11px] text-slate-600 font-medium">
+                Payment Status:{' '}
+                <strong className={isFullyPaid ? 'text-emerald-700' : 'text-amber-700'}>
+                  {isFullyPaid ? 'Paid in Full' : 'Pending'}
+                </strong>
+              </div>
+            </div>
+          </div>
+
+          {/* Itemized Table */}
+          <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-100 text-black font-black uppercase text-[10px] tracking-wider border-b border-slate-200">
+                  <th className="py-2.5 px-3 w-8 text-center">#</th>
+                  <th className="py-2.5 px-3">Item Description</th>
+                  <th className="py-2.5 px-3 text-center">Category</th>
+                  <th className="py-2.5 px-3 text-center">Qty</th>
+                  <th className="py-2.5 px-3 text-right">Unit Rate</th>
+                  <th className="py-2.5 px-3 text-right">Disc</th>
+                  <th className="py-2.5 px-3 text-right">Net Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {items.length > 0 ? (
+                  items.map((it, idx) => {
+                    const qty = Number(it.quantity) || 1;
+                    const price = Number(it.unitPrice) || 0;
+                    const itDisc = Number(it.discount) || 0;
+                    const itTotal = Number(it.total) !== undefined && it.total !== null ? Number(it.total) : (qty * price - itDisc);
+                    const isMed = it.category === 'Medicines' || it.category === 'Pharmacy';
+
+                    return (
+                      <tr key={it.id || idx} className="hover:bg-slate-50/50">
+                        <td className="py-2.5 px-3 text-center text-slate-400 font-mono text-[11px]">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-bold text-slate-950 flex items-center gap-1.5">
+                            {isMed && <Pill className="w-3 h-3 text-emerald-600 shrink-0" />}
+                            <span>{it.description || it.name || 'Clinical Item'}</span>
+                          </div>
+                          {it.dosageInstructions && (
+                            <div className="text-[10px] text-slate-500 font-medium italic">
+                              {it.dosageInstructions}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            isMed ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-teal-50 text-teal-800 border border-teal-200'
+                          }`}>
+                            {it.category || 'Service'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
+                          {qty}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                          ₹{price.toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono text-emerald-700 font-bold">
+                          {itDisc > 0 ? `-₹${itDisc.toFixed(2)}` : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-black text-slate-950">
+                          ₹{itTotal.toFixed(2)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                ) : (
+                  <tr>
+                    <td className="py-3 px-3 text-center text-slate-400 font-mono">1</td>
+                    <td className="py-3 px-3 font-bold text-slate-900">
+                      {invoice.summaryService || 'Outpatient Clinical Consultation & Medicines'}
+                    </td>
+                    <td className="py-3 px-3 text-center text-slate-500">OPD Service</td>
+                    <td className="py-3 px-3 text-center font-mono font-bold">1</td>
+                    <td className="py-3 px-3 text-right font-mono">₹{total.toFixed(2)}</td>
+                    <td className="py-3 px-3 text-right font-mono text-emerald-700 font-bold">
+                      {discount > 0 ? `-₹${discount.toFixed(2)}` : '—'}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-black text-slate-900">
+                      ₹{total.toFixed(2)}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Financial Breakdown & Receipt Stamp */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
+            {/* Stamp & Payment Method */}
+            <div className="space-y-3 flex flex-col justify-between">
+              {/* Official Paid Stamp */}
+              {isFullyPaid ? (
+                <div className="inline-flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 shadow-xs max-w-xs">
+                  <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black">
+                    ✓
+                  </div>
+                  <div>
+                    <span className="font-black text-xs uppercase tracking-wider block text-emerald-900">
+                      Received with Thanks
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700 block">
+                      Paid via {paymentMode} {invoice.transactionReference && `(Ref: ${invoice.transactionReference})`}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-2 p-3 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-xs font-black max-w-xs">
+                  <span>Partially Paid / Balance Due: ₹{balanceDue.toFixed(2)}</span>
+                </div>
+              )}
+
+              {/* Terms */}
+              <div className="text-[10px] text-slate-500 leading-tight">
+                * Medicines once sold cannot be returned without original batch receipt.<br />
+                * Computer generated receipt for Goclinicbox EMR. Valid without physical stamp.
+              </div>
+            </div>
+
+            {/* Totals Box */}
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div className="flex justify-between text-slate-600 font-medium">
+                <span>Gross Subtotal:</span>
+                <span className="font-mono font-bold text-slate-900">₹{subtotal.toFixed(2)}</span>
+              </div>
+
+              {discount > 0 && (
+                <div className="flex justify-between text-emerald-700 font-bold">
+                  <span>Discount Applied:</span>
+                  <span className="font-mono">- ₹{discount.toFixed(2)}</span>
+                </div>
+              )}
+
+              {tax > 0 && (
+                <div className="flex justify-between text-slate-600 font-medium">
+                  <span>GST / Tax:</span>
+                  <span className="font-mono font-bold text-slate-900">+ ₹{tax.toFixed(2)}</span>
+                </div>
+              )}
+
+              <div className="flex justify-between text-sm font-black text-slate-950 pt-2 border-t border-slate-300">
+                <span>Net Payable:</span>
+                <span className="text-[#087E80] font-mono text-base">₹{total.toFixed(2)}</span>
+              </div>
+
+              <div className="flex justify-between text-xs text-slate-700 pt-1 border-t border-slate-200">
+                <span className="font-bold">Total Amount Paid:</span>
+                <span className="font-mono font-black text-emerald-700">₹{amountPaid.toFixed(2)}</span>
+              </div>
+
+              {balanceDue > 0 ? (
+                <div className="flex justify-between text-xs text-rose-700 font-bold">
+                  <span>Balance Outstanding:</span>
+                  <span className="font-mono">₹{balanceDue.toFixed(2)}</span>
+                </div>
+              ) : (
+                <div className="flex justify-between text-[11px] text-slate-500 font-medium">
+                  <span>Balance Due:</span>
+                  <span className="font-mono font-bold text-slate-800">₹0.00</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Authorized Signature Block */}
+          <div className="pt-6 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
+            <div>
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">Cashier / Pharmacist</span>
+              <span className="font-serif italic text-xs text-slate-900">Suresh Verma (Pharmacy Desk)</span>
+            </div>
+
+            <div className="text-right">
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">Authorized Signatory</span>
+              <span className="font-serif italic text-xs text-[#087E80]">New Life Clinic Hospital</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Footer (Screen only) */}
+        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0 print:hidden">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-black text-slate-700 hover:bg-slate-200 rounded-lg transition-colors border border-slate-300 cursor-pointer"
+          >
+            Close Receipt
+          </button>
+
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="px-5 py-2 bg-[#087E80] hover:bg-[#066567] text-white text-xs font-black rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Official Receipt</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+

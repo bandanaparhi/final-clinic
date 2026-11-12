@@ -29,7 +29,11 @@ export default function LoginPage() {
   // If already authenticated, redirect to dashboard
   useEffect(() => {
     if (!isAuthLoading && isAuthenticated) {
-      router.replace('/dashboard');
+      if (typeof window !== 'undefined') {
+        window.location.assign('/dashboard');
+      } else {
+        router.replace('/dashboard');
+      }
     }
   }, [isAuthenticated, isAuthLoading, router]);
 
@@ -45,7 +49,11 @@ export default function LoginPage() {
 
     try {
       await login({ username: username.trim(), password });
-      router.replace('/dashboard');
+      if (typeof window !== 'undefined') {
+        window.location.assign('/dashboard');
+      } else {
+        router.replace('/dashboard');
+      }
     } catch (err) {
       setError(err.message || 'Login failed. Please verify your credentials.');
     } finally {

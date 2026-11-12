@@ -14,23 +14,21 @@ oauth2_scheme = OAuth2PasswordBearer(
     auto_error=False
 )
 
-_user_cache = {}
 _perms_cache = {}
 _all_perms_cache = None
 CACHE_TTL_SECONDS = 60.0
 
 def invalidate_deps_cache():
-    global _perms_cache, _all_perms_cache, _user_cache
+    global _perms_cache, _all_perms_cache
     _perms_cache.clear()
     _all_perms_cache = None
-    _user_cache.clear()
 
 
 def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     db: Session = Depends(get_db)
 ) -> User:
-    """Validate access token and return current active user with in-memory caching."""
+    """Validate access token and return current active user from database."""
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -61,17 +59,6 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    now = time.time()
-    if user_id in _user_cache:
-        cached_time, cached_user = _user_cache[user_id]
-        if now - cached_time < CACHE_TTL_SECONDS:
-            if not cached_user.is_active:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Account has been deactivated. Please contact an administrator.",
-                )
-            return cached_user
-
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(
@@ -86,21 +73,8 @@ def get_current_user(
             detail="Account has been deactivated. Please contact an administrator.",
         )
 
-    _user_cache[user_id] = (now, user)
     return user
 
-
-import time
-
-# In-memory permissions cache to avoid roundtrip network latency on every request
-_perms_cache = {}
-_all_perms_cache = None
-CACHE_TTL_SECONDS = 60.0
-
-def invalidate_deps_cache():
-    global _perms_cache, _all_perms_cache
-    _perms_cache.clear()
-    _all_perms_cache = None
 
 
 def get_user_permissions(user: User, db: Session) -> List[str]:

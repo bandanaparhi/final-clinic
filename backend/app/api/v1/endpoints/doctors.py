@@ -106,6 +106,7 @@ def get_day_key_from_date(date_str: str) -> str:
         return "Mon"
 
 
+@router.get("", response_model=List[DoctorResponse], include_in_schema=False)
 @router.get("/", response_model=List[DoctorResponse])
 def get_doctors(
     specialization: Optional[str] = Query(None, description="Filter by specialization"),

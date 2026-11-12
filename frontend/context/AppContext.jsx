@@ -336,10 +336,15 @@ export function AppProvider({ children }) {
   );
 
   const logout = useCallback(async () => {
-    await logoutUser();
+    try {
+      await logoutUser();
+    } catch (_) {}
     setUser(null);
     setIsAuthenticated(false);
     if (typeof window !== 'undefined') {
+      localStorage.removeItem('arogya_access_token');
+      localStorage.removeItem('arogya_refresh_token');
+      localStorage.removeItem('arogya_user');
       window.location.href = '/login';
     }
   }, []);

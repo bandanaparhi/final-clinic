@@ -374,3 +374,4 @@ flowchart LR
 - **Telemedicine & Video Consultation**: Integrated WebRTC video consultations with screen-sharing and instant digital prescriptions.
 - **ABDM / NDHM Gateway**: Integration with Ayushman Bharat Digital Mission (ABDM) for Ayushman Bharat Health Account (ABHA) IDs.
 - **Multi-Branch Polyclinic Networking**: Centralized tenant management for healthcare networks operating across multiple physical branches.
+

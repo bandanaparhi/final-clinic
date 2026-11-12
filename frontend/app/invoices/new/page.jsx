@@ -634,7 +634,7 @@ function NewInvoiceForm() {
         `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} ${!patientId ? `New patient "${patientName}" added to hospital database.` : ''}`
       );
       setTimeout(() => {
-        router.push('/billing');
+        router.push(`/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`);
       }, 1500);
     } catch (err) {
       console.error('Failed to create invoice in database:', err);

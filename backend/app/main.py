@@ -80,7 +80,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 app.include_router(api_router, prefix=settings.API_V1_STR)
 
 
-@app.get("/", tags=["Health Check"])
+@app.api_route("/", methods=["GET", "HEAD"], tags=["Health Check"])
 def root():
     return {
         "app": settings.PROJECT_NAME,
@@ -92,6 +92,6 @@ def root():
     }
 
 
-@app.get("/health", tags=["Health Check"])
+@app.api_route("/health", methods=["GET", "HEAD"], tags=["Health Check"])
 def health_check():
     return {"status": "healthy"}

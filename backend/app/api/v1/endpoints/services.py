@@ -15,6 +15,7 @@ from app.schemas.service import (
 router = APIRouter()
 
 
+@router.get("", response_model=List[ClinicalServiceResponse], include_in_schema=False)
 @router.get("/", response_model=List[ClinicalServiceResponse])
 def get_services(
     category: Optional[str] = Query(None, description="Filter by category"),

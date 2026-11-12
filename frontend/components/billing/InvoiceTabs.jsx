@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { FileText, Receipt, CheckCircle, Clock } from 'lucide-react';
 
 export default function InvoiceTabs({
   activeTab = 'all',
@@ -8,31 +9,36 @@ export default function InvoiceTabs({
   counts = {},
 }) {
   const tabs = [
-    { id: 'all', label: 'All Invoices', count: counts.all },
+    { id: 'all', label: 'All Invoices & Bills', icon: FileText, count: counts.all },
+    { id: 'receipts', label: 'Payment Receipts', icon: Receipt, count: counts.receipts !== undefined ? counts.receipts : counts.paid },
+    { id: 'paid', label: 'Paid Invoices', icon: CheckCircle, count: counts.paid },
+    { id: 'pending', label: 'Pending Bills', icon: Clock, count: counts.pending },
   ];
 
   return (
     <div className="border-b border-slate-200">
-      <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
+      <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
+          const Icon = tab.icon;
           return (
             <button
               key={tab.id}
               onClick={() => onTabChange && onTabChange(tab.id)}
-              className={`pb-3 text-xs font-semibold whitespace-nowrap transition-colors relative flex items-center gap-1.5 ${
+              className={`pb-3 text-xs font-black whitespace-nowrap transition-colors relative flex items-center gap-1.5 cursor-pointer ${
                 isActive
                   ? 'text-[#087E80]'
-                  : 'text-slate-500 hover:text-slate-800'
+                  : 'text-slate-600 hover:text-black'
               }`}
             >
+              {Icon && <Icon className={`w-3.5 h-3.5 stroke-[2.5] ${isActive ? 'text-[#087E80]' : 'text-slate-400'}`} />}
               <span>{tab.label}</span>
               {tab.count !== undefined && (
                 <span
-                  className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full font-black ${
                     isActive
-                      ? 'bg-teal-50 text-[#087E80]'
-                      : 'bg-slate-100 text-slate-500'
+                      ? 'bg-teal-100 text-[#087E80]'
+                      : 'bg-slate-100 text-slate-700'
                   }`}
                 >
                   {tab.count}

@@ -19,12 +19,14 @@ import {
   Pill,
   Plus,
   FileText,
+  Receipt,
 } from 'lucide-react';
 
 export default function InvoiceTable({
   invoices = [],
   onViewInvoice,
   onPrintInvoice,
+  onOpenReceipt,
   onRecordPayment,
   onEditInvoice,
   onCancelInvoice,
@@ -303,6 +305,15 @@ export default function InvoiceTable({
                         <Eye className="w-3.5 h-3.5 stroke-[2.5]" />
                       </button>
 
+                      {/* Official Receipt Button */}
+                      <button
+                        onClick={() => onOpenReceipt ? onOpenReceipt(inv) : onViewInvoice(inv)}
+                        className="p-1.5 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 hover:text-emerald-950 rounded-lg transition-colors border border-emerald-300 cursor-pointer"
+                        title="View Payment Receipt"
+                      >
+                        <Receipt className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+
                       {/* Print Button */}
                       <button
                         onClick={() => onPrintInvoice(inv)}
@@ -339,6 +350,17 @@ export default function InvoiceTable({
                                 Record Payment
                               </button>
                             )}
+
+                            <button
+                              onClick={() => {
+                                setOpenDropdownId(null);
+                                if (onOpenReceipt) onOpenReceipt(inv);
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-xs text-emerald-800 hover:bg-emerald-50 flex items-center gap-2 font-black"
+                            >
+                              <Receipt className="w-3.5 h-3.5 text-emerald-700" />
+                              View Receipt
+                            </button>
 
                             <button
                               onClick={() => {

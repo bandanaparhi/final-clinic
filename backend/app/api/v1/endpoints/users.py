@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Query
 from sqlalchemy.orm import Session
 from datetime import datetime
+import uuid
 from typing import List, Optional, Dict, Any
 
 from app.db.session import get_db
@@ -55,6 +56,7 @@ def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str
     )
 
 
+@router.get("", response_model=List[UserResponse], include_in_schema=False)
 @router.get("/", response_model=List[UserResponse])
 def get_users(
     role: Optional[str] = None,
@@ -241,9 +243,11 @@ def create_user(
                 detail=f"Doctor with ID '{payload.doctor_id}' does not exist."
             )
 
-    # 6. Generate sequential user ID
-    user_count = db.query(User).count()
-    new_user_id = f"usr_{1000 + user_count + 1}"
+    # 6. Generate sequential unique user ID
+    base_num = 1000 + db.query(User).count() + 1
+    while db.query(User).filter(User.id == f"usr_{base_num}").first():
+        base_num += 1
+    new_user_id = f"usr_{base_num}"
 
     new_user = User(
         id=new_user_id,
@@ -275,7 +279,7 @@ def create_user(
     try:
         ip = request.client.host if request.client else "unknown"
         audit = AuditLog(
-            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{uuid.uuid4().hex[:6]}",
             user_id=current_user.id,
             username=current_user.username,
             action="USER_CREATE",
@@ -456,7 +460,7 @@ def update_user(
     try:
         ip = request.client.host if request.client else "unknown"
         audit = AuditLog(
-            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{uuid.uuid4().hex[:6]}",
             user_id=current_user.id,
             username=current_user.username,
             action="USER_UPDATE",
@@ -509,7 +513,7 @@ def admin_reset_password(
     try:
         ip = request.client.host if request.client else "unknown"
         audit = AuditLog(
-            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{uuid.uuid4().hex[:6]}",
             user_id=current_user.id,
             username=current_user.username,
             action="ADMIN_PASSWORD_RESET",
@@ -584,7 +588,7 @@ def delete_user(
     try:
         ip = request.client.host if request.client else "unknown"
         audit = AuditLog(
-            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}",
+            id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{uuid.uuid4().hex[:6]}",
             user_id=current_user.id,
             username=current_user.username,
             action="USER_DELETE",

@@ -19,6 +19,7 @@ import {
   Stethoscope,
   Percent,
   Tag,
+  Receipt,
 } from 'lucide-react';
 import SelectMedicineModal from './SelectMedicineModal';
 import SelectServiceModal from './SelectServiceModal';
@@ -30,6 +31,7 @@ export default function InvoiceDetailsDrawer({
   invoice,
   onRecordPayment,
   onUpdateInvoice,
+  onOpenReceipt,
 }) {
   const [isAddMedicineOpen, setIsAddMedicineOpen] = React.useState(false);
   const [isAddServiceOpen, setIsAddServiceOpen] = React.useState(false);
@@ -471,6 +473,17 @@ export default function InvoiceDetailsDrawer({
                   Record Payment
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenReceipt) onOpenReceipt(invoice);
+                }}
+                className="px-4 py-2 text-xs font-semibold text-emerald-900 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Receipt className="w-3.5 h-3.5 text-emerald-800" />
+                View Receipt
+              </button>
 
               <button
                 type="button"
