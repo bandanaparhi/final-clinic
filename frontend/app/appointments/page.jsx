@@ -178,9 +178,16 @@ function AppointmentsContent() {
     try {
       const savedRecord = await createAppointment(newRecord);
       setAppointments((prev) => [...prev, savedRecord]);
-      showToast(`Appointment ${savedRecord.token || ''} saved to database permanently!`);
-      // Refresh to ensure all database-computed serials, tokens and patients are in sync
+      showToast(`Appointment ${savedRecord.token || ''} saved! Redirecting to billing for doctor fees...`);
       refreshAppointmentsFromDb();
+      setIsNewAppointmentModalOpen(false);
+      const pId = savedRecord.patientId || savedRecord.patient_id || newRecord.patientId || newRecord.patient_id;
+      const dId = savedRecord.doctorId || savedRecord.doctor_id || newRecord.doctorId || newRecord.doctor_id;
+      setTimeout(() => {
+        router.push(
+          `/invoices/new?patientId=${encodeURIComponent(pId || '')}&doctorId=${encodeURIComponent(dId || '')}&appointmentId=${encodeURIComponent(savedRecord.id || '')}&type=Consultation`
+        );
+      }, 700);
     } catch (err) {
       console.error('Failed to save appointment to database:', err);
       showToast(err.message || 'Failed to save appointment to database.');

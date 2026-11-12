@@ -188,14 +188,14 @@ function NewInvoiceForm() {
   // Helper to dynamically set consultation fee based on doctor's consultation fee
   const updateFeeForDoctor = (doc) => {
     if (!doc) return;
-    const feeStr = String(doc.consultationFee || doc.consultation_fee || '700');
-    const feeNum = parseInt(feeStr.replace(/[^\d]/g, ''), 10) || 700;
+    const feeStr = String(doc.consultationFee || doc.consultation_fee || '500');
+    const feeNum = parseInt(feeStr.replace(/[^\d]/g, ''), 10) || 500;
     setItems((prevItems) => {
       if (prevItems.length === 1 && prevItems[0].category === 'Consultation') {
         return [
           {
             ...prevItems[0],
-            description: `${doc.specialization || 'Clinical'} Consultation`,
+            description: `${doc.name} - ${doc.specialization || 'Clinical'} Consultation Fees`,
             unitPrice: feeNum,
             total: feeNum * (prevItems[0].quantity || 1),
           },
@@ -272,15 +272,32 @@ function NewInvoiceForm() {
           setPatientPhone(selectedPt.phone || selectedPt.mobile || '');
           setPatientSearch(selectedPt.name);
 
-          // Automatically fetch attending doctor and specialization (Dermatology)
+          // Automatically fetch attending doctor and specialization
           syncDoctorFromPatient(selectedPt, docsList);
-        } else if (docsList.length > 0) {
+        }
+
+        // If a specific doctor was passed via query parameter (e.g. from booked appointment), override and preselect
+        if (queryDoctorId && docsList.length > 0) {
+          const matchedDoc = docsList.find(
+            (d) =>
+              d.id === queryDoctorId ||
+              String(d.id).toLowerCase() === String(queryDoctorId).toLowerCase() ||
+              (d.name && d.name.toLowerCase().includes(queryDoctorId.toLowerCase()))
+          );
+          if (matchedDoc) {
+            setDoctorId(matchedDoc.id);
+            setDoctorName(matchedDoc.name);
+            setDoctorSpecialty(matchedDoc.specialization || 'General OPD');
+            updateFeeForDoctor(matchedDoc);
+          }
+        } else if (!doctorId && docsList.length > 0) {
           const defaultDoc =
             docsList.find((d) => (d.specialization || '').toLowerCase().includes('dermatology')) ||
             docsList[0];
           setDoctorId(defaultDoc.id);
           setDoctorName(defaultDoc.name);
-          setDoctorSpecialty(defaultDoc.specialization || 'Dermatology');
+          setDoctorSpecialty(defaultDoc.specialization || 'General OPD');
+          updateFeeForDoctor(defaultDoc);
         }
 
         // If queryType was pharmacy, adjust default item

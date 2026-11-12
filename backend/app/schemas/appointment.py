@@ -22,8 +22,8 @@ class AppointmentBase(BaseModel):
     date: str = Field(..., example="2026-10-26")
     start_time: str = Field(..., example="9:00 AM")
     end_time: str = Field(..., example="9:30 AM")
-    start_minutes: Optional[int] = 540
-    end_minutes: Optional[int] = 570
+    start_minutes: Optional[int] = None
+    end_minutes: Optional[int] = None
     status: Optional[str] = "Scheduled"
     appointment_type: Optional[str] = "General Consultation"
     notes: Optional[str] = None

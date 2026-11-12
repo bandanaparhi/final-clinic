@@ -237,18 +237,18 @@ def create_appointment(
                 detail=f"{doc_name} does not have clinic hours on {day_key} ({payload.date}).",
             )
 
-    # 1.2 Prevent double-booking on same doctor, date and start_time
-    if payload.start_time and payload.date and doc_id:
-        duplicate = db.query(Appointment).filter(
+    # 1.2 Prevent duplicate appointment for same patient on same doctor and date
+    if payload.date and doc_id and payload.patient_name:
+        dup_patient = db.query(Appointment).filter(
             Appointment.doctor_id == doc_id,
             Appointment.date == payload.date,
-            Appointment.start_time == payload.start_time,
+            Appointment.patient_name.ilike(payload.patient_name.strip()),
             Appointment.status.notin_(["Cancelled"]),
         ).first()
-        if duplicate:
+        if dup_patient:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"Time slot '{payload.start_time}' on {payload.date} is already booked for {doc_name} (Token {duplicate.token}). Please choose another available slot.",
+                detail=f"Patient '{payload.patient_name}' already has an active appointment with {doc_name} on {payload.date} (Token {dup_patient.token}).",
             )
 
     # 2. Database Patient ID / UHID Resolution
@@ -326,12 +326,28 @@ def create_appointment(
                     pass
         patient_id = f"UHID-2026-{max_uhid + 1}"
 
-    # 3. Calculate daily sequential token/serial number from database
-    max_serial = (
-        db.query(func.max(Appointment.serial_no))
-        .filter(Appointment.date == payload.date)
-        .scalar()
-    ) or 0
+    # 3. Calculate Session and Token Number
+    # Rule: Every day the token numbers start with 1.
+    # In the morning (< 2:00 PM / 840 min) the token starts at 1.
+    # In the evening (>= 2:00 PM / 840 min) the token starts at 1.
+    start_min = parse_time_to_minutes(payload.start_time) if payload.start_time else (payload.start_minutes or 540)
+    end_min = parse_time_to_minutes(payload.end_time) if payload.end_time else (payload.end_minutes or (start_min + 30))
+
+    is_evening = start_min >= 840
+
+    session_query = db.query(func.max(Appointment.serial_no)).filter(
+        Appointment.date == payload.date,
+        Appointment.status != "Cancelled"
+    )
+    if doc_id:
+        session_query = session_query.filter(Appointment.doctor_id == doc_id)
+
+    if is_evening:
+        session_query = session_query.filter(Appointment.start_minutes >= 840)
+    else:
+        session_query = session_query.filter(Appointment.start_minutes < 840)
+
+    max_serial = session_query.scalar() or 0
     next_serial = max_serial + 1
     token = f"#{next_serial}"
 
@@ -349,10 +365,9 @@ def create_appointment(
                 except (ValueError, IndexError):
                     pass
         apt_id = f"APT-{max_apt + 1}"
-
-    # Calculate minutes from start/end times if not passed
-    start_min = payload.start_minutes or 540
-    end_min = payload.end_minutes or 570
+        while db.query(Appointment).filter(Appointment.id == apt_id).first():
+            max_apt += 1
+            apt_id = f"APT-{max_apt + 1}"
 
     apt_data = payload.dict(
         exclude={

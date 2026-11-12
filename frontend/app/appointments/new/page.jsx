@@ -253,12 +253,16 @@ function NewAppointmentForm() {
 
     try {
       const result = await createAppointment(payload);
+      const pId = result.patientId || result.patient_id || payload.patient_id;
+      const dId = result.doctorId || result.doctor_id || currentDoctor.id;
       setSuccessMessage(
-        `Appointment successfully booked! Daily Queue Token: ${result.token || '#1'} (Patient ID: ${result.patientId || result.patient_id})`
+        `Appointment booked successfully! Daily Queue Token: ${result.token || '#1'} (Patient ID: ${pId || ''}). Redirecting to billing for doctor fees...`
       );
       setTimeout(() => {
-        router.push('/appointments');
-      }, 1500);
+        router.push(
+          `/invoices/new?patientId=${encodeURIComponent(pId || '')}&doctorId=${encodeURIComponent(dId || '')}&appointmentId=${encodeURIComponent(result.id || '')}&type=Consultation`
+        );
+      }, 1200);
     } catch (err) {
       console.error('Failed to create appointment:', err);
       setErrorMessage(err.message || 'Failed to persist appointment to database.');
