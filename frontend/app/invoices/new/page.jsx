@@ -85,7 +85,12 @@ function NewInvoiceForm() {
   const searchParams = useSearchParams();
 
   const queryPatientId = searchParams?.get('patientId') || searchParams?.get('patient');
+  const queryPatientName = searchParams?.get('patientName') || searchParams?.get('name');
+  const queryPatientPhone = searchParams?.get('patientPhone') || searchParams?.get('phone') || searchParams?.get('mobile');
   const queryDoctorId = searchParams?.get('doctorId') || searchParams?.get('doctor');
+  const queryDoctorName = searchParams?.get('doctorName');
+  const queryDoctorSpecialty = searchParams?.get('doctorSpecialty') || searchParams?.get('specialization');
+  const queryAppointmentId = searchParams?.get('appointmentId');
   const queryType = searchParams?.get('type') || 'Consultation';
 
   // Live database data
@@ -115,17 +120,17 @@ function NewInvoiceForm() {
   const [invoiceType] = useState('Consultation');
 
   // Patient & Doctor State
-  const [patientId, setPatientId] = useState('');
-  const [patientName, setPatientName] = useState('');
-  const [patientPhone, setPatientPhone] = useState('');
-  const [patientSearch, setPatientSearch] = useState('');
+  const [patientId, setPatientId] = useState(() => queryPatientId || '');
+  const [patientName, setPatientName] = useState(() => queryPatientName || '');
+  const [patientPhone, setPatientPhone] = useState(() => queryPatientPhone || '');
+  const [patientSearch, setPatientSearch] = useState(() => queryPatientName || '');
   const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
   const [isNewPatient, setIsNewPatient] = useState(false);
   const patientDropdownRef = useRef(null);
 
-  const [doctorId, setDoctorId] = useState('');
-  const [doctorName, setDoctorName] = useState('');
-  const [doctorSpecialty, setDoctorSpecialty] = useState('');
+  const [doctorId, setDoctorId] = useState(() => queryDoctorId || '');
+  const [doctorName, setDoctorName] = useState(() => queryDoctorName || '');
+  const [doctorSpecialty, setDoctorSpecialty] = useState(() => queryDoctorSpecialty || '');
   const [isDoctorDropdownOpen, setIsDoctorDropdownOpen] = useState(false);
   const [isCustomDoctor, setIsCustomDoctor] = useState(false);
   const doctorDropdownRef = useRef(null);
@@ -261,34 +266,70 @@ function NewInvoiceForm() {
         const autoInvoiceNo = generateDateInvoiceNo(date, invsList);
         setInvoiceNumber(autoInvoiceNo);
 
-        // Preselect patient if matched or default to first
-        if (ptsList.length > 0) {
-          const matchedPatient = queryPatientId
-            ? ptsList.find((p) => p.id === queryPatientId)
-            : ptsList[0];
-          const selectedPt = matchedPatient || ptsList[0];
-          setPatientId(selectedPt.id);
-          setPatientName(selectedPt.name);
-          setPatientPhone(selectedPt.phone || selectedPt.mobile || '');
-          setPatientSearch(selectedPt.name);
-
-          // Automatically fetch attending doctor and specialization
-          syncDoctorFromPatient(selectedPt, docsList);
+        // Preselect patient: if query params exist, try to match in ptsList or retain query details
+        let selectedPt = null;
+        if (queryPatientId) {
+          selectedPt = ptsList.find((p) => p.id === queryPatientId || p.uhid === queryPatientId);
+        }
+        if (!selectedPt && queryPatientName) {
+          const qName = queryPatientName.trim().toLowerCase();
+          selectedPt = ptsList.find((p) => (p.name || '').trim().toLowerCase() === qName);
+        }
+        if (!selectedPt && queryPatientPhone) {
+          const cleanQPhone = queryPatientPhone.replace(/\D/g, '').slice(-10);
+          if (cleanQPhone) {
+            selectedPt = ptsList.find((p) => (p.phone || p.mobile || '').replace(/\D/g, '').includes(cleanQPhone));
+          }
         }
 
-        // If a specific doctor was passed via query parameter (e.g. from booked appointment), override and preselect
-        if (queryDoctorId && docsList.length > 0) {
+        if (selectedPt) {
+          setPatientId(selectedPt.id || selectedPt.uhid || queryPatientId);
+          setPatientName(selectedPt.name || queryPatientName);
+          setPatientPhone(selectedPt.phone || selectedPt.mobile || queryPatientPhone || '');
+          setPatientSearch(selectedPt.name || queryPatientName);
+
+          // Only sync doctor from patient if no specific doctor was passed in URL query
+          if (!queryDoctorId && !queryDoctorName) {
+            syncDoctorFromPatient(selectedPt, docsList);
+          }
+        } else if (queryPatientName || queryPatientId) {
+          // Patient details passed via URL (e.g. from receptionist appointment booking)
+          // Keep the exact patient details entered on the appointment form - NEVER fallback to ptsList[0]!
+          if (queryPatientId) setPatientId(queryPatientId);
+          if (queryPatientName) {
+            setPatientName(queryPatientName);
+            setPatientSearch(queryPatientName);
+          }
+          if (queryPatientPhone) setPatientPhone(queryPatientPhone);
+        } else if (ptsList.length > 0) {
+          // Only fallback to first patient when NO query parameter was passed at all
+          const firstPt = ptsList[0];
+          setPatientId(firstPt.id);
+          setPatientName(firstPt.name);
+          setPatientPhone(firstPt.phone || firstPt.mobile || '');
+          setPatientSearch(firstPt.name);
+          if (!queryDoctorId && !queryDoctorName) {
+            syncDoctorFromPatient(firstPt, docsList);
+          }
+        }
+
+        // Doctor selection: If doctor passed in query params, match and preselect
+        if ((queryDoctorId || queryDoctorName) && docsList.length > 0) {
           const matchedDoc = docsList.find(
             (d) =>
-              d.id === queryDoctorId ||
-              String(d.id).toLowerCase() === String(queryDoctorId).toLowerCase() ||
-              (d.name && d.name.toLowerCase().includes(queryDoctorId.toLowerCase()))
+              (queryDoctorId && (d.id === queryDoctorId || String(d.id).toLowerCase() === String(queryDoctorId).toLowerCase())) ||
+              (queryDoctorName && d.name && d.name.toLowerCase().includes(queryDoctorName.toLowerCase())) ||
+              (queryDoctorId && d.name && d.name.toLowerCase().includes(queryDoctorId.toLowerCase()))
           );
           if (matchedDoc) {
             setDoctorId(matchedDoc.id);
             setDoctorName(matchedDoc.name);
-            setDoctorSpecialty(matchedDoc.specialization || 'General OPD');
+            setDoctorSpecialty(matchedDoc.specialization || queryDoctorSpecialty || 'General OPD');
             updateFeeForDoctor(matchedDoc);
+          } else {
+            if (queryDoctorId) setDoctorId(queryDoctorId);
+            if (queryDoctorName) setDoctorName(queryDoctorName);
+            if (queryDoctorSpecialty) setDoctorSpecialty(queryDoctorSpecialty);
           }
         } else if (!doctorId && docsList.length > 0) {
           const defaultDoc =
@@ -327,7 +368,7 @@ function NewInvoiceForm() {
     return () => {
       isMounted = false;
     };
-  }, [queryPatientId, queryDoctorId, queryType]);
+  }, [queryPatientId, queryPatientName, queryPatientPhone, queryDoctorId, queryDoctorName, queryDoctorSpecialty, queryType, date]);
 
   // Real-time patient search filter: shows recent patients or filters as user types
   const filteredPatients = useMemo(() => {
@@ -651,8 +692,13 @@ function NewInvoiceForm() {
         `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} ${!patientId ? `New patient "${patientName}" added to hospital database.` : ''}`
       );
       setTimeout(() => {
-        router.push(`/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`);
-      }, 1500);
+        const dest = `/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`;
+        if (typeof window !== 'undefined') {
+          window.location.assign(dest);
+        } else {
+          router.push(dest);
+        }
+      }, 1200);
     } catch (err) {
       console.error('Failed to create invoice in database:', err);
       setErrorMessage(err.message || 'Failed to save invoice to database.');
@@ -841,19 +887,25 @@ function NewInvoiceForm() {
                 {!isNewPatient ? (
                   /* Existing Patient Search with Suggestions */
                   <div className="space-y-2.5">
-                    {patientId ? (
+                    {patientId || patientName ? (
                       /* Selected Patient Confirmed Box */
                       <div className="p-3 bg-teal-50/80 border border-teal-200 rounded-xl flex items-center justify-between">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div className="w-8 h-8 rounded-full bg-[#087E80] text-white font-bold text-xs flex items-center justify-center shrink-0">
-                            {patientName.charAt(0).toUpperCase()}
+                            {(patientName || 'P').charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
                             <div className="font-bold text-slate-900 text-xs flex items-center gap-2 truncate">
                               <span>{patientName}</span>
-                              <span className="text-[10px] font-mono font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
-                                {patientId}
-                              </span>
+                              {patientId ? (
+                                <span className="text-[10px] font-mono font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
+                                  {patientId}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
+                                  New Patient
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-500 font-mono">
                               {patientPhone ? `Mobile: ${patientPhone}` : 'No mobile registered'}

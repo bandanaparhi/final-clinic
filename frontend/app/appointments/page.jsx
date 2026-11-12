@@ -182,11 +182,18 @@ function AppointmentsContent() {
       refreshAppointmentsFromDb();
       setIsNewAppointmentModalOpen(false);
       const pId = savedRecord.patientId || savedRecord.patient_id || newRecord.patientId || newRecord.patient_id;
+      const pName = savedRecord.patientName || savedRecord.patient_name || newRecord.patientName || newRecord.patient_name || '';
+      const pPhone = savedRecord.patientPhone || savedRecord.patient_phone || newRecord.patientPhone || newRecord.patient_phone || '';
       const dId = savedRecord.doctorId || savedRecord.doctor_id || newRecord.doctorId || newRecord.doctor_id;
+      const dName = savedRecord.doctorName || savedRecord.doctor_name || newRecord.doctorName || newRecord.doctor_name || '';
+      const dSpec = savedRecord.specialization || newRecord.specialization || '';
       setTimeout(() => {
-        router.push(
-          `/invoices/new?patientId=${encodeURIComponent(pId || '')}&doctorId=${encodeURIComponent(dId || '')}&appointmentId=${encodeURIComponent(savedRecord.id || '')}&type=Consultation`
-        );
+        const dest = `/invoices/new?patientId=${encodeURIComponent(pId || '')}&patientName=${encodeURIComponent(pName || '')}&patientPhone=${encodeURIComponent(pPhone || '')}&doctorId=${encodeURIComponent(dId || '')}&doctorName=${encodeURIComponent(dName || '')}&doctorSpecialty=${encodeURIComponent(dSpec || '')}&appointmentId=${encodeURIComponent(savedRecord.id || '')}&type=Consultation`;
+        if (typeof window !== 'undefined') {
+          window.location.assign(dest);
+        } else {
+          router.push(dest);
+        }
       }, 700);
     } catch (err) {
       console.error('Failed to save appointment to database:', err);

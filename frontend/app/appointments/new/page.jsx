@@ -254,15 +254,22 @@ function NewAppointmentForm() {
     try {
       const result = await createAppointment(payload);
       const pId = result.patientId || result.patient_id || payload.patient_id;
-      const dId = result.doctorId || result.doctor_id || currentDoctor.id;
+      const pName = result.patientName || result.patient_name || payload.patientName || patientName.trim();
+      const pPhone = result.patientPhone || result.patient_phone || payload.patientPhone || patientPhone.trim();
+      const dId = result.doctorId || result.doctor_id || currentDoctor?.id;
+      const dName = result.doctorName || result.doctor_name || currentDoctor?.name || '';
+      const dSpec = result.specialization || currentDoctor?.specialization || '';
       setSuccessMessage(
-        `Appointment booked successfully! Daily Queue Token: ${result.token || '#1'} (Patient ID: ${pId || ''}). Redirecting to billing for doctor fees...`
+        `Appointment booked successfully! Daily Queue Token: ${result.token || '#1'} (Patient: ${pName}). Redirecting to billing for doctor fees...`
       );
       setTimeout(() => {
-        router.push(
-          `/invoices/new?patientId=${encodeURIComponent(pId || '')}&doctorId=${encodeURIComponent(dId || '')}&appointmentId=${encodeURIComponent(result.id || '')}&type=Consultation`
-        );
-      }, 1200);
+        const dest = `/invoices/new?patientId=${encodeURIComponent(pId || '')}&patientName=${encodeURIComponent(pName || '')}&patientPhone=${encodeURIComponent(pPhone || '')}&doctorId=${encodeURIComponent(dId || '')}&doctorName=${encodeURIComponent(dName || '')}&doctorSpecialty=${encodeURIComponent(dSpec || '')}&appointmentId=${encodeURIComponent(result.id || '')}&type=Consultation`;
+        if (typeof window !== 'undefined') {
+          window.location.assign(dest);
+        } else {
+          router.push(dest);
+        }
+      }, 800);
     } catch (err) {
       console.error('Failed to create appointment:', err);
       setErrorMessage(err.message || 'Failed to persist appointment to database.');
@@ -376,6 +383,7 @@ function NewAppointmentForm() {
                   Patient Full Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="patientName"
                   type="text"
                   placeholder="e.g. Ramesh Chandra / Priya Sharma"
                   value={patientName}

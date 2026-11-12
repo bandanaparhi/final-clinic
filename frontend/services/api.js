@@ -399,6 +399,7 @@ export async function createAppointment(appointmentData) {
     const saved = await res.json();
     invalidateClientCache('appointments');
     invalidateClientCache('dashboard');
+    invalidateClientCache('patients');
     return normalizeAppointment(saved);
   } catch (error) {
     console.error('Error in createAppointment:', error);
@@ -1344,6 +1345,8 @@ export async function getInvoiceById(invoiceId) {
 export async function createInvoice(invoiceData) {
   try {
     const payload = {
+      id: invoiceData.id || invoiceData.invoiceNumber || invoiceData.invoice_number || undefined,
+      invoice_number: invoiceData.invoice_number || invoiceData.invoiceNumber || invoiceData.id || undefined,
       date: invoiceData.date || new Date().toISOString().split('T')[0],
       time: invoiceData.time || '10:30 AM',
       due_date: invoiceData.dueDate || invoiceData.due_date || invoiceData.date,

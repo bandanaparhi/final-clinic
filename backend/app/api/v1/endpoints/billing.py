@@ -1,6 +1,7 @@
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 import time
+import re
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, func, desc
@@ -469,6 +470,15 @@ def create_invoice(
         else:
             inv_number = datetime.now().strftime("INV-%Y-%m%d")
     inv_id = payload.id or inv_number
+
+    # Ensure unique invoice id and invoice_number in database
+    base_id = inv_id
+    clean_base = re.sub(r'-\d+$', '', base_id)
+    seq = 1
+    while db.query(Invoice).filter(or_(Invoice.id == inv_id, Invoice.invoice_number == inv_number)).first():
+        inv_id = f"{clean_base}-{seq:02d}"
+        inv_number = inv_id
+        seq += 1
 
     # Extract or build items list
     items = payload.items or []
