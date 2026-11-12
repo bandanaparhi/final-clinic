@@ -28,7 +28,7 @@ def clean_doctor_display_name(name: Optional[str]) -> str:
         return "Doctor"
     clean = name.strip()
     while clean.lower().startswith("dr.") or clean.lower().startswith("dr "):
-        clean = re.sub(r"^(?i)dr\.?\s*", "", clean).strip()
+        clean = re.sub(r"^dr\.?\s*", "", clean, flags=re.IGNORECASE).strip()
     return f"Dr. {clean}" if clean else "Doctor"
 
 
@@ -41,7 +41,7 @@ def parse_time_to_minutes(time_str: str) -> int:
         return 0
     t = str(time_str).strip()
     # Normalize: insert space between digits and AM/PM if missing (e.g. '11:00pm' -> '11:00 PM')
-    t = re.sub(r"(?i)(\d+)(am|pm)", r"\1 \2", t).upper()
+    t = re.sub(r"(\d+)(am|pm)", r"\1 \2", t, flags=re.IGNORECASE).upper()
     for fmt in ("%I:%M %p", "%I %p", "%H:%M", "%H:%M:%S", "%I:%M:%S %p"):
         try:
             dt = datetime.strptime(t, fmt)
