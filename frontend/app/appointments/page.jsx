@@ -159,9 +159,16 @@ function AppointmentsContent() {
   const filteredAppointments = useMemo(() => {
     return appointments.filter((apt) => {
       const docId = apt.doctorId || apt.doctor_id;
-      // Doctor filter from toolbar dropdown
-      if (doctorFilter !== 'All Doctors' && docId !== doctorFilter) {
-        return false;
+      // Doctor filter from toolbar dropdown or doctor card
+      if (doctorFilter !== 'All Doctors') {
+        const docObj = doctors.find((d) => d.id === doctorFilter);
+        const docName = docObj ? (docObj.name || '').toLowerCase().trim() : '';
+        const aptDocName = (apt.doctorName || apt.doctor_name || apt.doctor || '').toLowerCase().trim();
+        const matchesId = docId === doctorFilter;
+        const matchesName = docName && aptDocName === docName;
+        if (!matchesId && !matchesName) {
+          return false;
+        }
       }
       // Doctor checklist filter from side panel
       if (selectedDoctorIds.length > 0 && docId && !selectedDoctorIds.includes(docId)) {
@@ -173,7 +180,7 @@ function AppointmentsContent() {
       }
       return true;
     });
-  }, [appointments, statusFilter, doctorFilter, selectedDoctorIds]);
+  }, [appointments, statusFilter, doctorFilter, selectedDoctorIds, doctors]);
 
   // Determine if this is a "fresh" setup (no doctors + no appointments)
   const isEmptyState = doctors.length === 0 && appointments.length === 0;
@@ -303,8 +310,12 @@ function AppointmentsContent() {
 
   return (
     <DashboardLayout
-      title="Appointments"
-      subtitle={pageSubtitle}
+      title={currentView === 'List' ? 'OPD Queue & Token Monitor' : 'Appointments'}
+      subtitle={
+        currentView === 'List'
+          ? `Live Doctor OPD Queue · ${pageSubtitle}`
+          : pageSubtitle
+      }
       searchPlaceholder="Search by patient, doctor, mobile, or token..."
       actionButton={newAppointmentButton}
     >
@@ -390,18 +401,24 @@ function AppointmentsContent() {
           />
         ) : (
           <>
-            {/* Today's Available Doctors */}
+            {/* Today's Available Doctors & OPD Queue Monitor */}
             <TodayAvailableDoctors
               doctors={doctors}
+              appointments={appointments}
               selectedDate={selectedDate}
               selectedDoctorId={doctorFilter}
+              isQueueView={currentView === 'List'}
               onSelectDoctor={(docId, timeSlot = null) => {
-                const bookingDate = isPast ? todayDate : selectedDate;
-                let url = `/appointments/new?doctorId=${encodeURIComponent(docId)}&date=${encodeURIComponent(bookingDate)}`;
-                if (timeSlot) {
-                  url += `&time=${encodeURIComponent(timeSlot)}`;
+                if (currentView === 'List') {
+                  setDoctorFilter((prev) => (prev === docId ? 'All Doctors' : docId));
+                } else {
+                  const bookingDate = isPast ? todayDate : selectedDate;
+                  let url = `/appointments/new?doctorId=${encodeURIComponent(docId)}&date=${encodeURIComponent(bookingDate)}`;
+                  if (timeSlot) {
+                    url += `&time=${encodeURIComponent(timeSlot)}`;
+                  }
+                  router.push(url);
                 }
-                router.push(url);
               }}
               onBookDoctor={(doc, timeSlot = null) => {
                 const bookingDate = isPast ? todayDate : selectedDate;
@@ -416,6 +433,30 @@ function AppointmentsContent() {
               }}
               onManageAvailability={setDoctorForAvailability}
             />
+
+            {/* Active Doctor Filter Pill Banner */}
+            {currentView === 'List' && doctorFilter !== 'All Doctors' && (
+              <div className="bg-teal-50 border border-teal-200 text-teal-900 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xs animate-in fade-in slide-in-from-top-1 duration-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#087E80]" />
+                  <p className="text-xs font-medium">
+                    Filtered OPD Queue for{' '}
+                    <strong className="font-bold text-slate-900">
+                      {doctors.find((d) => d.id === doctorFilter)?.name || doctorFilter}
+                    </strong>
+                    {' '}— showing {filteredAppointments.length} appointment{filteredAppointments.length === 1 ? '' : 's'}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDoctorFilter('All Doctors')}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-teal-300 hover:bg-teal-100 text-[#087E80] text-xs font-bold flex items-center gap-1 shadow-2xs transition-colors shrink-0 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Show All Doctors</span>
+                </button>
+              </div>
+            )}
 
             {/* 1. List View (Matching Goclinicbox screenshot) */}
             {currentView === 'List' && (

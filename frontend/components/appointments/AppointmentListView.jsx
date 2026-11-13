@@ -323,17 +323,42 @@ export default function AppointmentListView({
                 const tokenNumber = apt.token || (apt.serialNo ? `#${apt.serialNo}` : `#${index + 1}`);
                 const aptDate = apt.date || apt.appointmentDate || selectedDate;
                 const isAptToday = aptDate === todayIso;
+                const isInConsultation = apt.status === 'In Consultation' || apt.status === 'In Progress';
+                const isCompleted = apt.status === 'Completed' || apt.status === 'Done';
 
                 return (
                   <tr
                     key={apt.id}
                     onClick={() => onSelectAppointment(apt)}
-                    className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                    className={`transition-colors cursor-pointer group ${
+                      isInConsultation
+                        ? 'bg-purple-50/70 hover:bg-purple-100/70 border-l-4 border-l-purple-600'
+                        : 'hover:bg-slate-50/80'
+                    }`}
                     title="Click to view appointment details"
                   >
                     {/* Token / Serial No */}
-                    <td className="py-3.5 px-4 font-mono font-bold text-slate-700">
-                      {tokenNumber}
+                    <td className="py-3.5 px-4 font-mono whitespace-nowrap">
+                      {isInConsultation ? (
+                        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-purple-100 text-purple-900 border border-purple-300 font-black shadow-2xs">
+                          <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-purple-500 opacity-75"></span>
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-purple-600"></span>
+                          </span>
+                          <span className="text-xs">{tokenNumber}</span>
+                          <span className="text-[9px] bg-purple-200/90 text-purple-950 font-black px-1 rounded uppercase tracking-wider">
+                            Now
+                          </span>
+                        </div>
+                      ) : isCompleted ? (
+                        <span className="text-xs font-bold text-slate-400 line-through">
+                          {tokenNumber}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-bold text-slate-800 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                          {tokenNumber}
+                        </span>
+                      )}
                     </td>
 
                     {/* Patient */}
