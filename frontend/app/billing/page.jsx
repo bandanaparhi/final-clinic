@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus, Banknote, QrCode } from 'lucide-react';
+import { Plus, Banknote, QrCode, Receipt } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
@@ -29,13 +29,17 @@ import {
   getBillingAnalytics,
   getBillingPayments,
   getClinicalServices,
+  getLocalTodayDate,
 } from '@/services/api';
 
 export default function BillingPage() {
   const router = useRouter();
   const pathname = usePathname();
   const isInvoicePage = Boolean(pathname && pathname.startsWith('/invoices'));
-  const { refreshDashboardData } = useApp() || {};
+  const { user, refreshDashboardData } = useApp() || {};
+  const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
+  const todayStr = useMemo(() => getLocalTodayDate(), []);
+
   // Main Database State
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -46,12 +50,20 @@ export default function BillingPage() {
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'pending' | 'paid' | 'cancelled' | 'refunded'
   const [searchQuery, setSearchQuery] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(() => (isPharmacist ? todayStr : ''));
+  const [toDate, setToDate] = useState(() => (isPharmacist ? todayStr : ''));
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [paymentMethodFilter, setPaymentMethodFilter] = useState('ALL');
   const [serviceFilter, setServiceFilter] = useState('ALL');
+
+  // For Pharmacist, default to today's date to show current day all billings
+  useEffect(() => {
+    if (isPharmacist) {
+      setFromDate((prev) => prev || todayStr);
+      setToDate((prev) => prev || todayStr);
+    }
+  }, [isPharmacist, todayStr]);
 
   // Drawers and Modals
   const [isCreateDrawerOpen, setIsCreateDrawerOpen] = useState(false);
@@ -268,17 +280,27 @@ export default function BillingPage() {
         if (!matchesSummary && !matchesItems && !matchesServices) return false;
       }
 
-      // 6. Date range
-      if (fromDate) {
-        const invDate = new Date(inv.date);
-        const from = new Date(fromDate);
-        if (!isNaN(invDate) && invDate < from) return false;
-      }
-      if (toDate) {
-        const invDate = new Date(inv.date);
-        const to = new Date(toDate);
-        if (!isNaN(invDate) && invDate > to) return false;
-      }
+      // 6. Date range (robust string comparison for YYYY-MM-DD)
+      const invDateStr = (() => {
+        const raw = inv.date || inv.created_at || inv.createdAt;
+        if (!raw) return '';
+        if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw)) {
+          return raw.slice(0, 10);
+        }
+        try {
+          const d = new Date(raw);
+          if (isNaN(d.getTime())) return '';
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, '0');
+          const day = String(d.getDate()).padStart(2, '0');
+          return `${y}-${m}-${day}`;
+        } catch {
+          return '';
+        }
+      })();
+
+      if (fromDate && invDateStr && invDateStr < fromDate) return false;
+      if (toDate && invDateStr && invDateStr > toDate) return false;
 
       return true;
     });
@@ -371,8 +393,8 @@ export default function BillingPage() {
   // Clear filters
   const handleClearFilters = () => {
     setSearchQuery('');
-    setFromDate('');
-    setToDate('');
+    setFromDate(isPharmacist ? todayStr : '');
+    setToDate(isPharmacist ? todayStr : '');
     setStatusFilter('ALL');
     setTypeFilter('ALL');
     setPaymentMethodFilter('ALL');
@@ -526,6 +548,65 @@ export default function BillingPage() {
               >
                 Export UPI Ledger (CSV)
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Pharmacist Daily Billings Reconciliation Banner */}
+        {isPharmacist && (
+          <div className="bg-teal-50 border border-teal-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-teal-200 text-[#087E80] flex items-center justify-center shrink-0 border border-teal-300">
+                <Receipt className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-teal-950 flex items-center gap-2">
+                  <span>Pharmacist Daily Billing Register</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-200 text-teal-950 border border-teal-400">
+                    {fromDate === todayStr && toDate === todayStr ? "Today's Billings" : 'Date Filter Active'}
+                  </span>
+                </p>
+                <p className="text-[11px] font-bold text-teal-900 mt-0.5">
+                  Showing all clinical &amp; medicine billings for today ({todayStr}). Total billed:{' '}
+                  <span className="underline font-black text-slate-950">
+                    ₹{filteredInvoices.reduce((s, i) => s + Number(i.total || i.net_payable || i.amountPaid || 0), 0).toLocaleString()}
+                  </span>{' '}
+                  across {filteredInvoices.length} billing invoice{filteredInvoices.length === 1 ? '' : 's'}.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+              {fromDate === todayStr && toDate === todayStr ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-100 text-teal-950 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  View All Dates
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate(todayStr);
+                    setToDate(todayStr);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Back to Today ({todayStr})
+                </button>
+              )}
+              <Link
+                href="/invoices/new"
+                className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                <span>+ New Invoice</span>
+              </Link>
             </div>
           </div>
         )}
