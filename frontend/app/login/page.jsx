@@ -379,8 +379,7 @@ export default function LoginPage() {
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="e.g. jitu@gmail.com or dr.abhishek"
-                  className={`block w-full pl-12 pr-4 py-3.5 text-base font-bold border-2 rounded-2xl bg-slate-50 text-slate-950 placeholder-slate-400 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-4 focus:ring-teal-500/20 transition-all shadow-xs ${
+                  className={`block w-full pl-12 pr-4 py-3.5 text-base font-bold border-2 rounded-2xl bg-slate-50 text-slate-950 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-4 focus:ring-teal-500/20 transition-all shadow-xs ${
                     highlightField ? 'border-[#087E80] bg-teal-50/50 ring-4 ring-teal-500/30' : 'border-slate-300'
                   }`}
                 />
