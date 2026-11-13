@@ -21,10 +21,13 @@ import {
   FileText,
   Receipt,
   Banknote,
+  Stethoscope,
 } from 'lucide-react';
 
 export default function InvoiceTable({
   invoices = [],
+  isSuperAdmin = false,
+  isPharmacyInvoice = null,
   onViewInvoice,
   onPrintInvoice,
   onOpenReceipt,
@@ -37,6 +40,16 @@ export default function InvoiceTable({
   const [currentPage, setCurrentPage] = useState(1);
   const [openDropdownId, setOpenDropdownId] = useState(null);
   const itemsPerPage = 10;
+
+  const checkIsPharmacy = (inv) => {
+    if (typeof isPharmacyInvoice === 'function') return isPharmacyInvoice(inv);
+    const type = (inv.invoiceType || inv.invoice_type || '').toLowerCase();
+    const role = (inv.created_by_role || inv.createdByRole || '').toLowerCase();
+    const name = (inv.created_by_name || inv.createdByName || '').toLowerCase();
+    if (type === 'pharmacy' || type === 'medicines' || role === 'pharmacist' || name.includes('pharmacist')) return true;
+    if (Array.isArray(inv.items) && inv.items.some((it) => String(it.category || '').toLowerCase().includes('pharm'))) return true;
+    return false;
+  };
 
   // Pagination calculation
   const totalItems = invoices.length;
@@ -229,8 +242,25 @@ export default function InvoiceTable({
                   </td>
 
                   {/* Invoice No */}
-                  <td className="py-3 px-3 font-mono font-black text-black whitespace-nowrap text-xs sm:text-sm">
-                    {inv.invoiceNumber}
+                  <td className="py-3 px-3 whitespace-nowrap">
+                    <div className="font-mono font-black text-black text-xs sm:text-sm">
+                      {inv.invoiceNumber}
+                    </div>
+                    {isSuperAdmin && (
+                      <div className="mt-1">
+                        {checkIsPharmacy(inv) ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-100 text-emerald-950 border border-emerald-300">
+                            <Pill className="w-2.5 h-2.5 text-emerald-700 stroke-[2.5]" />
+                            <span>Pharmacist</span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-black bg-teal-100 text-teal-950 border border-teal-300">
+                            <Stethoscope className="w-2.5 h-2.5 text-[#087E80] stroke-[2.5]" />
+                            <span>Receptionist</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </td>
 
                   {/* Date & Time */}

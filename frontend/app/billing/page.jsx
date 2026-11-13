@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus, Banknote, QrCode, Receipt, CalendarDays, History, Download } from 'lucide-react';
+import { Plus, Banknote, QrCode, Receipt, CalendarDays, History, Download, Stethoscope, Pill, Layers } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
@@ -41,7 +41,12 @@ export default function BillingPage() {
   const isPharmacist = roleSlug === 'pharmacist';
   const isReceptionist = roleSlug === 'receptionist';
   const isDoctor = roleSlug === 'doctor';
-  const isSuperAdmin = Boolean(user?.is_super_admin || roleSlug === 'super_admin' || roleSlug === 'admin');
+  const isSuperAdmin = Boolean(
+    user?.is_super_admin ||
+    roleSlug === 'super_admin' ||
+    roleSlug === 'admin' ||
+    roleSlug === 'clinic_admin'
+  );
   const todayStr = useMemo(() => getLocalTodayDate(), []);
 
   const doctorId = user?.doctor_id || user?.doctorId;
@@ -143,6 +148,10 @@ export default function BillingPage() {
       const tab = params.get('tab');
       if (tab === 'payments' || tab === 'receipts' || tab === 'payment-history') {
         setActiveTab('payments');
+      } else if (tab === 'receptionist_bills' || tab === 'receptionist-bills' || tab === 'receptionist') {
+        setActiveTab('receptionist_bills');
+      } else if (tab === 'pharmacist_bills' || tab === 'pharmacist-bills' || tab === 'pharmacist' || tab === 'pharmacy') {
+        setActiveTab('pharmacist_bills');
       } else if (tab === 'paid') {
         setActiveTab('paid');
       } else if (tab === 'pending') {
@@ -204,6 +213,8 @@ export default function BillingPage() {
 
     return {
       all: scopedInvoices.length,
+      receptionistBills: scopedInvoices.filter((i) => !isPharmacyInvoice(i)).length,
+      pharmacistBills: scopedInvoices.filter((i) => isPharmacyInvoice(i)).length,
       payments: scopedInvoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
       receptionistCash: scopedInvoices.filter(isCashInv).length,
       receptionistUpi: scopedInvoices.filter(isUpiInv).length,
@@ -213,7 +224,7 @@ export default function BillingPage() {
       cancelled: scopedInvoices.filter((i) => i.status === 'Cancelled').length,
       refunded: scopedInvoices.filter((i) => i.status === 'Refunded').length,
     };
-  }, [scopedInvoices]);
+  }, [scopedInvoices, isPharmacyInvoice]);
 
   // Available unique clinical services that patients pay for
   const serviceOptions = useMemo(() => {
@@ -248,6 +259,12 @@ export default function BillingPage() {
   const filteredInvoices = useMemo(() => {
     return scopedInvoices.filter((inv) => {
       // 1. Tab filter
+      if (activeTab === 'receptionist_bills' || activeTab === 'receptionist-bills') {
+        if (isPharmacyInvoice(inv)) return false;
+      }
+      if (activeTab === 'pharmacist_bills' || activeTab === 'pharmacist-bills' || activeTab === 'pharmacy_bills') {
+        if (!isPharmacyInvoice(inv)) return false;
+      }
       if (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') {
         const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
         if (!mode.includes('cash')) return false;
@@ -613,6 +630,134 @@ export default function BillingPage() {
           isSuperAdmin={isSuperAdmin}
         />
 
+        {/* Super Admin: All Invoices (Together) Banner */}
+        {isSuperAdmin && activeTab === 'all' && (
+          <div className="bg-slate-50 border border-slate-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-[#087E80] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Layers className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-black flex items-center gap-2">
+                  <span>Super Admin Unified Billing Desk</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 text-[#087E80] border border-teal-300">
+                    All Bills Together ({counts.all})
+                  </span>
+                </p>
+                <p className="text-[11px] font-bold text-slate-700 mt-0.5">
+                  Showing all clinic invoices combined: Receptionist OPD consultations ({counts.receptionistBills}) and Pharmacist medicine dispensing ({counts.pharmacistBills}).
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setActiveTab('receptionist_bills')}
+                className="px-3 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-50 text-[#087E80] text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+              >
+                <Stethoscope className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Receptionist Only ({counts.receptionistBills})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pharmacist_bills')}
+                className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-950 text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+              >
+                <Pill className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Pharmacist Only ({counts.pharmacistBills})</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Super Admin: Separate Receptionist Bills Banner */}
+        {isSuperAdmin && (activeTab === 'receptionist_bills' || activeTab === 'receptionist-bills') && (
+          <div className="bg-teal-50 border border-teal-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-teal-200 text-[#087E80] flex items-center justify-center shrink-0 border border-teal-300">
+                <Stethoscope className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-teal-950 flex items-center gap-2">
+                  <span>Receptionist OPD &amp; Consultation Invoices</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-200 text-teal-950 border border-teal-400">
+                    Separate Receptionist View
+                  </span>
+                </p>
+                <p className="text-[11px] font-bold text-teal-900 mt-0.5">
+                  Showing only doctor consultations, OPD token fees, and clinic procedure bills processed by the receptionist.
+                  Total billed:{' '}
+                  <span className="underline font-black text-slate-950">
+                    ₹{filteredInvoices.reduce((s, i) => s + Number(i.total || i.net_payable || i.amountPaid || 0), 0).toLocaleString()}
+                  </span>{' '}
+                  across {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setActiveTab('all')}
+                className="px-3 py-1.5 rounded-lg border border-teal-300 bg-white hover:bg-teal-100 text-teal-950 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+              >
+                View All Bills (Together)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pharmacist_bills')}
+                className="px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+              >
+                <Pill className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Switch to Pharmacist Bills</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Super Admin: Separate Pharmacist Bills Banner */}
+        {isSuperAdmin && (activeTab === 'pharmacist_bills' || activeTab === 'pharmacist-bills' || activeTab === 'pharmacy_bills') && (
+          <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-emerald-200 text-emerald-950 flex items-center justify-center shrink-0 border border-emerald-300">
+                <Pill className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-emerald-950 flex items-center gap-2">
+                  <span>Pharmacist Medicine &amp; Dispensing Invoices</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-950 border border-emerald-400">
+                    Separate Pharmacist View
+                  </span>
+                </p>
+                <p className="text-[11px] font-bold text-emerald-900 mt-0.5">
+                  Showing only pharmacy counter dispensing sales, prescription drugs, and medicine invoices billed by the pharmacist.
+                  Total billed:{' '}
+                  <span className="underline font-black text-slate-950">
+                    ₹{filteredInvoices.reduce((s, i) => s + Number(i.total || i.net_payable || i.amountPaid || 0), 0).toLocaleString()}
+                  </span>{' '}
+                  across {filteredInvoices.length} invoice{filteredInvoices.length === 1 ? '' : 's'}.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setActiveTab('all')}
+                className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-950 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+              >
+                View All Bills (Together)
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('receptionist_bills')}
+                className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5 shadow-2xs"
+              >
+                <Stethoscope className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Switch to Receptionist Bills</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Receptionist Cash Reconciliation Banner (Strictly Receptionist & Super Admin Only) */}
         {(isReceptionist || isSuperAdmin) && (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') && (
           <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
@@ -945,6 +1090,8 @@ export default function BillingPage() {
           {/* Invoices Table */}
           <InvoiceTable
             invoices={filteredInvoices}
+            isSuperAdmin={isSuperAdmin}
+            isPharmacyInvoice={isPharmacyInvoice}
             onViewInvoice={setDetailsInvoice}
             onPrintInvoice={setDetailsInvoice}
             onOpenReceipt={setReceiptTargetInvoice}
