@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -101,6 +101,27 @@ const INSTRUCTIONS_OPTIONS = [
 ];
 
 export default function ConsultationPage() {
+  return (
+    <Suspense
+      fallback={
+        <DashboardLayout
+          title="Digital OPD Consultation"
+          subtitle="Complete clinical triage, electronic prescription and follow-up from a single screen."
+          backUrl="/dashboard"
+        >
+          <div className="py-24 text-center flex flex-col items-center justify-center gap-3">
+            <div className="w-8 h-8 border-3 border-[#087E80] border-t-transparent rounded-full animate-spin" />
+            <p className="text-sm font-bold text-black">Loading consultation console...</p>
+          </div>
+        </DashboardLayout>
+      }
+    >
+      <ConsultationContent />
+    </Suspense>
+  );
+}
+
+function ConsultationContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const appointmentIdParam = searchParams?.get('appointment_id') || searchParams?.get('apt');
@@ -354,7 +375,11 @@ export default function ConsultationPage() {
           if (existing.diagnosis) {
             setDiagnosisPrimary(existing.diagnosis.primary || '');
             if (existing.diagnosis.secondary) {
-              setDiagnosisSecondary(existing.diagnosis.secondary.join(', '));
+              setDiagnosisSecondary(
+                Array.isArray(existing.diagnosis.secondary)
+                  ? existing.diagnosis.secondary.join(', ')
+                  : String(existing.diagnosis.secondary || '')
+              );
             }
             setDiagnosisNotes(existing.diagnosis.notes || '');
           }
@@ -435,6 +460,26 @@ export default function ConsultationPage() {
       selectAppointmentFromQueue(firstApt);
     }
   };
+
+  // Refresh all consultations and appointments across doctors
+  const refreshAllConsultations = useCallback(async (forceRefresh = false) => {
+    try {
+      const aptOpts = forceRefresh ? { bypassCache: true } : {};
+      const [apts, docs, cns] = await Promise.all([
+        getAppointments(aptOpts, aptOpts),
+        getDoctors(),
+        getConsultations({ doctor_id: 'ALL' }).catch(() => []),
+      ]);
+      setAllAppointments(apts || []);
+      setAllDoctors(docs || []);
+      setAllConsultationsDb(cns || []);
+      if (consultingDoctor?.id) {
+        await loadTodayQueueForDoctor(consultingDoctor.id, forceRefresh);
+      }
+    } catch (e) {
+      console.warn('Failed to refresh consultations data', e);
+    }
+  }, [consultingDoctor?.id, loadTodayQueueForDoctor]);
 
   // Load Initial Data (Appointment, Patient, Doctor, Medicines)
   useEffect(() => {
@@ -719,9 +764,13 @@ export default function ConsultationPage() {
 
     setIsSaving(true);
     try {
-      const secondaryList = diagnosisSecondary
-        .split(',')
-        .map((s) => s.trim())
+      const secondaryList = (typeof diagnosisSecondary === 'string'
+        ? diagnosisSecondary.split(',')
+        : Array.isArray(diagnosisSecondary)
+        ? diagnosisSecondary
+        : []
+      )
+        .map((s) => String(s).trim())
         .filter(Boolean);
 
       const payload = {
@@ -787,26 +836,6 @@ export default function ConsultationPage() {
       setIsSaving(false);
     }
   };
-
-  // Refresh all consultations and appointments across doctors
-  const refreshAllConsultations = useCallback(async (forceRefresh = false) => {
-    try {
-      const aptOpts = forceRefresh ? { bypassCache: true } : {};
-      const [apts, docs, cns] = await Promise.all([
-        getAppointments(aptOpts, aptOpts),
-        getDoctors(),
-        getConsultations({ doctor_id: 'ALL' }).catch(() => []),
-      ]);
-      setAllAppointments(apts || []);
-      setAllDoctors(docs || []);
-      setAllConsultationsDb(cns || []);
-      if (consultingDoctor?.id) {
-        await loadTodayQueueForDoctor(consultingDoctor.id, forceRefresh);
-      }
-    } catch (e) {
-      console.warn('Failed to refresh consultations data', e);
-    }
-  }, [consultingDoctor?.id, loadTodayQueueForDoctor]);
 
   // Complete & Print flow
   const handleCompleteAndPrint = async () => {
@@ -962,7 +991,14 @@ export default function ConsultationPage() {
       vitals,
       diagnosis: {
         primary: diagnosisPrimary,
-        secondary: diagnosisSecondary.split(',').map((s) => s.trim()).filter(Boolean),
+        secondary: (typeof diagnosisSecondary === 'string'
+          ? diagnosisSecondary.split(',')
+          : Array.isArray(diagnosisSecondary)
+          ? diagnosisSecondary
+          : []
+        )
+          .map((s) => String(s).trim())
+          .filter(Boolean),
       },
       prescriptions,
       advice,
@@ -1051,8 +1087,8 @@ export default function ConsultationPage() {
           doctorName: cns.doctor_name || doc.name || 'Doctor',
           doctorSpecialty: doc.specialization || 'General OPD',
           doctorRoom: doc.room || 'OPD Cabin',
-          date: cns.created_at ? new Date(cns.created_at).toISOString().slice(0, 10) : '',
-          time: cns.created_at ? new Date(cns.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'OPD',
+          date: cns.created_at ? (() => { try { return new Date(cns.created_at).toISOString().slice(0, 10); } catch { return ''; } })() : '',
+          time: cns.created_at ? (() => { try { return new Date(cns.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); } catch { return 'OPD'; } })() : 'OPD',
           status: cns.status === 'completed' ? 'Completed' : 'Draft',
           complaints: cns.chief_complaints || 'OPD Consultation',
           diagnosis: primaryDiag,
@@ -1073,7 +1109,11 @@ export default function ConsultationPage() {
 
   const filteredConsultationsTable = useMemo(() => {
     return allConsultationsCombined.filter((item) => {
-      if (tableDoctorFilter !== 'ALL' && item.doctorId !== tableDoctorFilter && !item.doctorName.toLowerCase().includes(tableDoctorFilter.toLowerCase())) {
+      if (
+        tableDoctorFilter !== 'ALL' &&
+        item.doctorId !== tableDoctorFilter &&
+        !(item.doctorName || '').toLowerCase().includes((tableDoctorFilter || '').toLowerCase())
+      ) {
         return false;
       }
       if (tableStatusFilter !== 'ALL') {
