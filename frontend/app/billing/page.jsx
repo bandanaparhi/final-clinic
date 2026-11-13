@@ -521,7 +521,7 @@ export default function BillingPage() {
     filteredInvoices.forEach((inv) => {
       const amt = Number(inv.amountPaid || inv.total || inv.net_payable || 0);
       totalCollected += amt;
-      const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
+      const mode = (inv.paymentMethod || inv.payment_method || inv.payment_mode || '').toLowerCase();
       if (mode.includes('cash')) {
         cashCollected += amt;
       } else if (mode.includes('upi')) {
@@ -532,10 +532,10 @@ export default function BillingPage() {
     });
 
     return {
-      totalCollected,
-      cashCollected,
-      upiCollected,
-      otherCollected,
+      totalCollected: Math.round(totalCollected * 100) / 100,
+      cashCollected: Math.round(cashCollected * 100) / 100,
+      upiCollected: Math.round(upiCollected * 100) / 100,
+      otherCollected: Math.round(otherCollected * 100) / 100,
       count: filteredInvoices.length,
     };
   }, [filteredInvoices]);

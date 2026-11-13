@@ -55,10 +55,12 @@ export default function RecordPaymentDrawer({
     e.preventDefault();
     if (!validate()) return;
 
-    const paymentAmount = Number(formData.amount);
-    const newAmountPaid = (invoice.amountPaid || 0) + paymentAmount;
-    const newBalance = Math.max(0, invoice.total - newAmountPaid);
-    const newStatus = newBalance === 0 ? 'Paid' : 'Partially Paid';
+    const paymentAmount = Math.round(Number(formData.amount) * 100) / 100;
+    const currentPaid = Number(invoice.amountPaid || invoice.amount_paid || 0);
+    const invoiceTotal = Number(invoice.total || 0);
+    const newAmountPaid = Math.round((currentPaid + paymentAmount) * 100) / 100;
+    const newBalance = Math.max(0, Math.round((invoiceTotal - newAmountPaid) * 100) / 100);
+    const newStatus = newBalance <= 0.01 ? 'Paid' : 'Partially Paid';
 
     onSavePayment({
       invoiceId: invoice.id,

@@ -213,9 +213,9 @@ function RestockOrderContent() {
   const costNum = Number(formData.purchasePrice) || 0;
   const sellNum = Number(formData.sellingPrice) || 0;
 
-  const totalProcurementCost = qtyNum * costNum;
-  const totalRetailValue = totalReceivedQty * sellNum;
-  const potentialProfit = Math.max(0, totalRetailValue - totalProcurementCost);
+  const totalProcurementCost = Math.round(qtyNum * costNum * 100) / 100;
+  const totalRetailValue = Math.round(totalReceivedQty * sellNum * 100) / 100;
+  const potentialProfit = Math.max(0, Math.round((totalRetailValue - totalProcurementCost) * 100) / 100);
   const profitMarginPercent = totalRetailValue > 0 ? Math.round((potentialProfit / totalRetailValue) * 100) : 0;
 
   const currentStock = selectedMedicine ? Number(selectedMedicine.stockQuantity || selectedMedicine.stock_qty || 0) : 0;

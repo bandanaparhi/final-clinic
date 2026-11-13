@@ -136,8 +136,12 @@ export default function MedicineTable({
             <tbody className="divide-y divide-slate-200 text-xs font-bold text-black">
               {currentMedicines.map((med) => {
                 const isSelected = selectedItems.includes(med.id);
-                const isLow = med.stockQuantity <= med.minimumStock && med.stockQuantity > 0;
-                const isZero = med.stockQuantity === 0;
+                const stock = Number(med.stockQuantity ?? med.stock_qty ?? 0);
+                const minStock = Number(med.minimumStock ?? med.min_stock_level ?? 20);
+                const isLow = stock <= minStock && stock > 0;
+                const isZero = stock === 0;
+                const unitRate = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? med.unit_price ?? 0);
+                const expiry = med.expiryDate || med.expiry_date || 'N/A';
 
                 return (
                   <tr
@@ -202,23 +206,23 @@ export default function MedicineTable({
                             : 'text-black'
                         }`}
                       >
-                        {med.stockQuantity}
+                        {stock}
                       </span>
                     </td>
 
                     {/* Unit Price */}
                     <td className="py-3 px-3 font-black text-black whitespace-nowrap text-xs sm:text-sm">
-                      ₹{med.sellingPrice.toFixed(2)}
+                      ₹{unitRate.toFixed(2)}
                     </td>
 
                     {/* Expiry Date */}
                     <td className="py-3 px-3 text-black whitespace-nowrap font-bold">
-                      {med.expiryDate}
+                      {expiry}
                     </td>
 
                     {/* Status Badge */}
                     <td className="py-3 px-3 whitespace-nowrap">
-                      {getStatusBadge(med.status, med.stockQuantity, med.expiryDaysRemaining)}
+                      {getStatusBadge(med.status, stock, med.expiryDaysRemaining)}
                     </td>
 
                     {/* Action Icon Buttons */}

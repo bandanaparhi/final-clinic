@@ -325,12 +325,13 @@ export default function CreateInvoiceDrawer({
   };
 
   // Financial Calculations
-  const subtotal = formData.items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
-  const totalItemDiscount = formData.items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0);
-  const taxAmount = Math.round(((subtotal - totalItemDiscount) * (Number(formData.taxPercentage) || 0)) / 100);
-  const grandTotal = Math.max(0, subtotal - totalItemDiscount + taxAmount);
-  const amountPaid = Number(formData.amountPaid) || 0;
-  const balanceDue = Math.max(0, grandTotal - amountPaid);
+  const subtotal = Math.round(formData.items.reduce((sum, item) => sum + ((Number(item.quantity) || 0) * (Number(item.unitPrice) || 0)), 0) * 100) / 100;
+  const totalItemDiscount = Math.round(formData.items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0) * 100) / 100;
+  const taxableAmount = Math.max(0, subtotal - totalItemDiscount);
+  const taxAmount = Math.round(((taxableAmount * (Number(formData.taxPercentage) || 0)) / 100) * 100) / 100;
+  const grandTotal = Math.max(0, Math.round((taxableAmount + taxAmount) * 100) / 100);
+  const amountPaid = Math.round((Number(formData.amountPaid) || 0) * 100) / 100;
+  const balanceDue = Math.max(0, Math.round((grandTotal - amountPaid) * 100) / 100);
 
   const validate = () => {
     const newErrors = {};

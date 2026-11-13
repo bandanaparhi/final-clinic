@@ -17,8 +17,8 @@ export default function PharmacyStats({ medicines = [] }) {
 
   medicines.forEach((m) => {
     const qty = Number(m.stockQuantity ?? m.stock_qty ?? 0);
-    const reorder = Number(m.minimumStock ?? m.reorder_level ?? 20);
-    const price = Number(m.unitPrice ?? m.unit_price ?? 0);
+    const reorder = Number(m.minimumStock ?? m.min_stock_level ?? m.reorder_level ?? 20);
+    const price = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
     totalValue += qty * price;
 
     if (m.expiryDate || m.expiry_date) {

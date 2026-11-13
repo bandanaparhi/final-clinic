@@ -1385,13 +1385,23 @@ export async function getPharmacyAnalytics() {
 
 export function normalizeInvoice(inv) {
   if (!inv) return null;
-  const total = Number(inv.total ?? inv.net_payable ?? 0);
-  const subtotal = Number(inv.subtotal ?? inv.gross_total ?? total);
-  const amountPaid = Number(inv.amount_paid ?? inv.amountPaid ?? (inv.status === 'Paid' || inv.payment_status === 'Paid' ? total : 0));
-  const balanceDue = Number(inv.balance_due ?? inv.balanceDue ?? Math.max(0, total - amountPaid));
-  const status = inv.payment_status || inv.status || (balanceDue <= 0.001 ? 'Paid' : amountPaid > 0 ? 'Partially Paid' : 'Pending');
+  const total = Math.round(Number(inv.total ?? inv.net_payable ?? 0) * 100) / 100;
+  const subtotal = Math.round(Number(inv.subtotal ?? inv.gross_total ?? total) * 100) / 100;
+  const discount = Math.round(Number(inv.discount ?? 0) * 100) / 100;
+  const amountPaid = Math.round(Number(inv.amount_paid ?? inv.amountPaid ?? (inv.status === 'Paid' || inv.payment_status === 'Paid' ? total : 0)) * 100) / 100;
+  const balanceDue = Math.max(0, Math.round(Number(inv.balance_due ?? inv.balanceDue ?? (total - amountPaid)) * 100) / 100);
+  const status = inv.payment_status || inv.status || (balanceDue <= 0.01 ? 'Paid' : amountPaid > 0 ? 'Partially Paid' : 'Pending');
   const paymentMethod = inv.payment_method || inv.paymentMethod || inv.payment_mode || 'Cash';
   const invoiceNumber = inv.invoice_number || inv.invoiceNumber || inv.id;
+
+  let invoiceTime = inv.time;
+  if (!invoiceTime && inv.created_at) {
+    const d = new Date(inv.created_at);
+    if (!isNaN(d.getTime())) {
+      invoiceTime = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+    }
+  }
+  if (!invoiceTime) invoiceTime = '10:30 AM';
 
   return {
     ...inv,
@@ -1399,7 +1409,7 @@ export function normalizeInvoice(inv) {
     invoiceNumber: invoiceNumber,
     invoice_number: invoiceNumber,
     date: inv.date,
-    time: inv.time || '10:30 AM',
+    time: invoiceTime,
     dueDate: inv.due_date || inv.dueDate || inv.date,
     due_date: inv.due_date || inv.dueDate || inv.date,
     invoiceType: inv.invoice_type || inv.invoiceType || 'Consultation',
@@ -1420,7 +1430,7 @@ export function normalizeInvoice(inv) {
     services: Array.isArray(inv.services) ? inv.services : [],
     medicines: Array.isArray(inv.medicines) ? inv.medicines : [],
     subtotal: subtotal,
-    discount: Number(inv.discount || 0),
+    discount: discount,
     taxPercentage: Number(inv.tax_percentage ?? inv.taxPercentage ?? 0),
     tax: Number(inv.tax ?? inv.tax_total ?? 0),
     total: total,

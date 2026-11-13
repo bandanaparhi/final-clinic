@@ -90,27 +90,30 @@ export default function DispenseMedicineDrawer({
 
   if (!isOpen) return null;
 
-  const currentMedicine = medicines.find((m) => m.id === formData.medicineId);
+  const currentMedicine = medicines.find((m) => String(m.id) === String(formData.medicineId));
 
   // Check if current medicine is expired
   const isMedicineExpired = () => {
     if (!currentMedicine) return false;
-    const expDate = new Date(currentMedicine.expiryDate);
-    const today = new Date('2026-10-26');
+    const expStr = currentMedicine.expiryDate || currentMedicine.expiry_date;
+    if (!expStr) return false;
+    const expDate = new Date(expStr);
+    const today = new Date();
     return expDate < today || currentMedicine.status === 'Expired';
   };
 
   const isExpired = isMedicineExpired();
-  const availableStock = currentMedicine ? currentMedicine.stockQuantity : 0;
+  const availableStock = currentMedicine ? Number(currentMedicine.stockQuantity ?? currentMedicine.stock_qty ?? 0) : 0;
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => {
       const updated = { ...prev, [name]: value };
       if (name === 'medicineId') {
-        const med = medicines.find((m) => m.id === value);
+        const med = medicines.find((m) => String(m.id) === String(value));
         if (med) {
-          updated.unitPrice = med.sellingPrice.toFixed(2);
+          const price = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? med.unit_price ?? 5);
+          updated.unitPrice = price.toFixed(2);
         }
       }
       return updated;
@@ -152,8 +155,8 @@ export default function DispenseMedicineDrawer({
   const qty = Number(formData.quantity) || 0;
   const unitPrice = Number(formData.unitPrice) || 0;
   const discount = Number(formData.discount) || 0;
-  const subtotal = qty * unitPrice;
-  const finalTotal = Math.max(0, subtotal - discount);
+  const subtotal = Math.round(qty * unitPrice * 100) / 100;
+  const finalTotal = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
 
   const validate = () => {
     const newErrors = {};

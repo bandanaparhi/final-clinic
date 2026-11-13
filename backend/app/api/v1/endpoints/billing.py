@@ -1059,19 +1059,21 @@ def create_invoice(
     if payload.discount and payload.discount > 0:
         total_discount = payload.discount
 
+    subtotal = round(subtotal, 2)
+    total_discount = round(total_discount, 2)
     tax_pct = payload.tax_percentage if payload.tax_percentage is not None else (payload.taxPercentage or 0.0)
-    taxable_amount = max(0.0, subtotal - total_discount)
-    tax_amt = payload.tax if payload.tax and payload.tax > 0 else (taxable_amount * (tax_pct / 100.0))
-    total_val = payload.total if payload.total and payload.total > 0 else (taxable_amount + tax_amt)
+    taxable_amount = max(0.0, round(subtotal - total_discount, 2))
+    tax_amt = round(payload.tax if payload.tax and payload.tax > 0 else (taxable_amount * (tax_pct / 100.0)), 2)
+    total_val = round(payload.total if payload.total and payload.total > 0 else (taxable_amount + tax_amt), 2)
 
     # Payments & Status derivation
     p_status = payload.status or payload.payment_status or "Paid"
-    amt_paid = payload.amountPaid if payload.amountPaid is not None else (payload.amount_paid or 0.0)
+    amt_paid = round(payload.amountPaid if payload.amountPaid is not None else (payload.amount_paid or 0.0), 2)
     if p_status == "Paid" and amt_paid == 0.0:
         amt_paid = total_val
 
-    balance_due = max(0.0, total_val - amt_paid)
-    if balance_due <= 0.001 and amt_paid > 0:
+    balance_due = max(0.0, round(total_val - amt_paid, 2))
+    if balance_due <= 0.01 and amt_paid > 0:
         p_status = "Paid"
     elif amt_paid > 0:
         p_status = "Partially Paid"
@@ -1264,15 +1266,15 @@ def update_invoice(
     if payload.items is not None:
         inv.items = payload.items
         # Recompute totals from items
-        subtotal = sum(float(it.get("quantity", 1)) * float(it.get("unitPrice", it.get("unit_price", 0))) for it in payload.items)
-        discount = sum(float(it.get("discount", 0.0)) for it in payload.items)
+        subtotal = round(sum(float(it.get("quantity", 1)) * float(it.get("unitPrice", it.get("unit_price", 0))) for it in payload.items), 2)
+        discount = round(sum(float(it.get("discount", 0.0)) for it in payload.items), 2)
         inv.subtotal = subtotal
         inv.discount = discount
-        inv.tax = max(0.0, subtotal - discount) * (inv.tax_percentage / 100.0)
-        inv.total = max(0.0, subtotal - discount) + inv.tax
+        inv.tax = round(max(0.0, subtotal - discount) * ((inv.tax_percentage or 0.0) / 100.0), 2)
+        inv.total = round(max(0.0, subtotal - discount) + inv.tax, 2)
         inv.net_payable = inv.total
-        inv.balance_due = max(0.0, inv.total - (inv.amount_paid or 0.0))
-        if inv.balance_due <= 0.001 and inv.amount_paid > 0:
+        inv.balance_due = max(0.0, round(inv.total - (inv.amount_paid or 0.0), 2))
+        if inv.balance_due <= 0.01 and (inv.amount_paid or 0.0) > 0:
             inv.payment_status = "Paid"
         has_meds = any(it.get("category") in ("Medicines", "Pharmacy") for it in payload.items)
         med_suffix = " (incl. Medicines)" if has_meds else ""
@@ -1348,9 +1350,10 @@ def record_payment(
             detail="Payment amount must be greater than 0",
         )
 
-    current_paid = inv.amount_paid or 0.0
-    new_paid = current_paid + payload.payment_amount
-    new_balance = max(0.0, inv.total - new_paid)
+    current_paid = round(inv.amount_paid or 0.0, 2)
+    pay_amount = round(payload.payment_amount, 2)
+    new_paid = round(current_paid + pay_amount, 2)
+    new_balance = max(0.0, round((inv.total or 0.0) - new_paid, 2))
 
     inv.amount_paid = new_paid
     inv.balance_due = new_balance
@@ -1359,7 +1362,7 @@ def record_payment(
     inv.transaction_reference = payload.transaction_reference
     inv.payment_date = payload.date or datetime.utcnow().strftime("%Y-%m-%d")
 
-    if new_balance <= 0.001:
+    if new_balance <= 0.01:
         inv.payment_status = "Paid"
     else:
         inv.payment_status = "Partially Paid"

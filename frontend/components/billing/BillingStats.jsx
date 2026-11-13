@@ -200,6 +200,20 @@ export default function BillingStats({
   const receptionistName = analytics?.receptionist_name || 'Kavita Sen';
 
   if (isPharmacist) {
+    const pharmCash = invoices
+      .filter((inv) => {
+        const mode = (inv.paymentMethod || inv.payment_method || inv.payment_mode || '').toLowerCase();
+        return mode.includes('cash') && (inv.status === 'Paid' || (Number(inv.amountPaid) || 0) > 0);
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
+    const pharmUpi = invoices
+      .filter((inv) => {
+        const mode = (inv.paymentMethod || inv.payment_method || inv.payment_mode || '').toLowerCase();
+        return mode.includes('upi') && (inv.status === 'Paid' || (Number(inv.amountPaid) || 0) > 0);
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
         {/* Card 1: Pharmacy Revenue (This Month) */}
@@ -250,11 +264,11 @@ export default function BillingStats({
           </div>
           <div className="mt-2">
             <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-              ₹{Math.round(cashReceivedMonth).toLocaleString('en-IN')}
+              ₹{Math.round(pharmCash).toLocaleString('en-IN')}
             </div>
             <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-950 font-bold truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
-              <span>Cash Register ({invoices.filter(i => (i.paymentMethod || '').toLowerCase() === 'cash').length} bills)</span>
+              <span>Cash Register ({invoices.filter(i => (i.paymentMethod || i.payment_mode || '').toLowerCase().includes('cash')).length} bills)</span>
             </div>
           </div>
         </div>
@@ -269,11 +283,11 @@ export default function BillingStats({
           </div>
           <div className="mt-2">
             <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-              ₹{Math.round(upiReceivedMonth).toLocaleString('en-IN')}
+              ₹{Math.round(pharmUpi).toLocaleString('en-IN')}
             </div>
             <div className="mt-1 flex items-center gap-1.5 text-[11px] text-blue-950 font-bold truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
-              <span>Digital Collections ({invoices.filter(i => (i.paymentMethod || '').toLowerCase().includes('upi')).length} bills)</span>
+              <span>Digital Collections ({invoices.filter(i => (i.paymentMethod || i.payment_mode || '').toLowerCase().includes('upi')).length} bills)</span>
             </div>
           </div>
         </div>

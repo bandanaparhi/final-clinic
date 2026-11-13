@@ -90,16 +90,18 @@ export default function InventoryPage() {
 
     medicines.forEach((m) => {
       const stock = Number(m.stockQuantity ?? m.stock_qty ?? 0);
-      const min = Number(m.minimumStock ?? m.reorder_level ?? 20);
-      const sell = Number(m.unitPrice ?? m.unit_price ?? 0);
-      const buy = Number(m.costPrice ?? m.cost_price ?? 0);
+      const min = Number(m.minimumStock ?? m.min_stock_level ?? m.reorder_level ?? 20);
+      const sell = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
+      const buy = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
 
       totalSellingVal += stock * sell;
       totalBuyingVal += stock * buy;
       if (stock <= min) lowStockCount++;
     });
 
-    const projectedProfit = Math.max(0, totalSellingVal - totalBuyingVal);
+    totalSellingVal = Math.round(totalSellingVal * 100) / 100;
+    totalBuyingVal = Math.round(totalBuyingVal * 100) / 100;
+    const projectedProfit = Math.max(0, Math.round((totalSellingVal - totalBuyingVal) * 100) / 100);
     const overallMarkup = totalBuyingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalBuyingVal) * 100) : 0;
 
     return {
