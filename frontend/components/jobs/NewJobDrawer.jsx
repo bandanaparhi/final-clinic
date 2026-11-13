@@ -15,6 +15,7 @@ import JobFormSection from './JobFormSection';
 import ClientSearch from './ClientSearch';
 import ToggleRow from './ToggleRow';
 import { getLocalTodayDate } from '@/services/api';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 
 export default function NewJobDrawer() {
   const { isNewJobModalOpen, setIsNewJobModalOpen, addJob, nextJobSerial, clients = [] } = useApp();
@@ -233,6 +234,7 @@ export default function NewJobDrawer() {
           <form
             id="new-appointment-form"
             onSubmit={handleSubmit}
+            onKeyDown={handleEnterKeyNavigation}
             className="flex-1 overflow-y-auto p-5 space-y-5 text-xs text-slate-800"
           >
             {/* Section A: PATIENT */}

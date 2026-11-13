@@ -5,6 +5,7 @@ import { X, Calendar, Clock, MapPin, User, Stethoscope, DollarSign, Phone, FileT
 import { useApp } from '@/context/AppContext';
 import { mockDoctors } from '@/data/mockDoctors';
 import { servicesList } from '@/data/mockData';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 
 export default function NewJobModal() {
   const { isNewJobModalOpen, setIsNewJobModalOpen, addJob, nextJobSerial } = useApp();
@@ -105,7 +106,11 @@ export default function NewJobModal() {
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 text-xs overflow-y-auto max-h-[75vh]">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={handleEnterKeyNavigation}
+          className="p-5 space-y-3.5 text-xs overflow-y-auto max-h-[75vh]"
+        >
           {/* Patient Name */}
           <div>
             <label className="block text-slate-700 font-semibold mb-1">

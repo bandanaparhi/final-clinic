@@ -28,6 +28,7 @@ import {
 } from '@/data/doctorSlots';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import DoctorSelector from '@/components/appointments/DoctorSelector';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 import { useApp } from '@/context/AppContext';
 import { getLocalTodayDate, getPatients } from '@/services/api';
 
@@ -361,6 +362,11 @@ export default function NewAppointmentModal({
           <form
             id="new-appointment-form"
             onSubmit={handleSubmit}
+            onKeyDown={(e) =>
+              handleEnterKeyNavigation(e, {
+                onBeforeAdvance: () => setIsPatientDropdownOpen(false),
+              })
+            }
             className="flex-1 overflow-y-auto p-5 space-y-4 text-xs text-slate-800"
           >
             {/* Warning if no doctors exist in database */}

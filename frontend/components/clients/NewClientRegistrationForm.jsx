@@ -19,6 +19,7 @@ import { useApp } from '@/context/AppContext';
 import { mockDoctors } from '@/data/mockDoctors';
 import { getDoctors } from '@/services/api';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 
 // Convert stored format to DD/MM/YYYY
 const toDisplayDob = (raw) => {
@@ -290,7 +291,11 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="w-full min-w-0 space-y-4">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={handleEnterKeyNavigation}
+          className="w-full min-w-0 space-y-4"
+        >
           {/* Card 1: Patient Demographics */}
           <div className="w-full bg-white rounded-xl border border-slate-200/90 p-5 shadow-card space-y-4">
             <div className="flex items-center gap-2 pb-3 border-b border-slate-100">

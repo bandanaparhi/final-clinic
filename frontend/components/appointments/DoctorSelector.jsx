@@ -181,6 +181,7 @@ export default function DoctorSelector({
       {/* Trigger Button: Modern Card Replacement for old <select> */}
       <button
         type="button"
+        data-form-focusable="true"
         disabled={disabled || doctors.length === 0}
         onClick={() => {
           calculatePosition();
@@ -313,6 +314,16 @@ export default function DoctorSelector({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (availableToday.length > 0) {
+                      handleSelect(availableToday[0].id);
+                    } else if (otherDoctors.length > 0) {
+                      handleSelect(otherDoctors[0].id);
+                    }
+                  }
+                }}
                 placeholder="Search by doctor name, specialty, or room..."
                 className="w-full text-xs pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
                 autoFocus

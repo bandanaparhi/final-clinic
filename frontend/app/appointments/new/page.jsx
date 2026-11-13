@@ -39,6 +39,7 @@ import {
 } from '@/data/doctorSlots';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import DoctorSelector from '@/components/appointments/DoctorSelector';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 
 function NewAppointmentForm() {
   const router = useRouter();
@@ -509,7 +510,15 @@ function NewAppointmentForm() {
         )}
 
         {/* Main Appointment Form */}
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={(e) =>
+            handleEnterKeyNavigation(e, {
+              onBeforeAdvance: () => setIsPatientDropdownOpen(false),
+            })
+          }
+          className="space-y-6"
+        >
           {/* Card 1: Patient Details */}
           <div className="bg-white rounded-xl border border-slate-200/80 p-5 sm:p-6 shadow-card space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">

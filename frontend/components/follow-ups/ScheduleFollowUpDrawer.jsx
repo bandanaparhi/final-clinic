@@ -21,6 +21,7 @@ import {
 } from '@/data/mockFollowUps';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import { getLocalTodayDate } from '@/services/api';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 
 export default function ScheduleFollowUpDrawer({
   isOpen,
@@ -217,6 +218,7 @@ export default function ScheduleFollowUpDrawer({
           <form
             id="schedule-followup-form"
             onSubmit={handleSubmit}
+            onKeyDown={handleEnterKeyNavigation}
             className="flex-1 overflow-y-auto p-5 space-y-4 text-xs text-slate-800"
           >
             {/* SECTION 1: Patient Information */}
