@@ -166,6 +166,23 @@ function DashboardContent() {
                   <span>My Appointments</span>
                 </Link>
               </>
+            ) : role === 'pharmacist' ? (
+              <>
+                <Link
+                  href="/pharmacy?tab=dispense"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs sm:text-sm font-black shadow-sm transition-colors"
+                >
+                  <Pill className="w-4 h-4 stroke-[2.5]" />
+                  <span>Dispense Medicine (POS)</span>
+                </Link>
+                <Link
+                  href="/pharmacy"
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs sm:text-sm font-black transition-colors"
+                >
+                  <Plus className="w-4 h-4 text-black stroke-[2.5]" />
+                  <span>Pharmacy Inventory</span>
+                </Link>
+              </>
             ) : (
               <>
                 {hasPermission('users:create') && (

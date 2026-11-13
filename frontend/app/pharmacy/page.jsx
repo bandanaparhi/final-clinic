@@ -262,7 +262,7 @@ export default function PharmacyPage() {
   };
 
   // Quick Action triggers
-  const handleQuickAction = (action) => {
+  const handleQuickAction = (action, payload = null) => {
     if (action === 'add') {
       setEditingMedicine(null);
       setIsAddMedicineOpen(true);
@@ -273,8 +273,21 @@ export default function PharmacyPage() {
       setDispenseTargetMedId(null);
       setDispensePrescriptionData(null);
       setIsDispenseOpen(true);
-    } else if (action === 'history') {
+    } else if (action === 'history' || action === 'dispensing') {
       setMainTab('history');
+    } else if (action === 'movements') {
+      setMainTab('movements');
+    } else if (action === 'prescriptions') {
+      setMainTab('prescriptions');
+    } else if (action === 'expiring') {
+      setMainTab('inventory');
+      setInventorySubTab('expiring');
+    } else if (action === 'low-stock') {
+      setMainTab('inventory');
+      setInventorySubTab('low-stock');
+    } else if (action === 'category') {
+      setMainTab('inventory');
+      setCategoryFilter(payload === 'All Categories' ? 'ALL' : payload);
     }
   };
 
@@ -386,6 +399,10 @@ export default function PharmacyPage() {
           onTabChange={setMainTab}
           subTab={inventorySubTab}
           onSubTabChange={setInventorySubTab}
+          counts={{
+            totalMedicines: medicines.length,
+            pendingPrescriptions: (prescriptions || []).filter((p) => p.status === 'Pending').length,
+          }}
         />
 
         {/* Loading Spinner only on cold initial fetch */}
@@ -435,6 +452,17 @@ export default function PharmacyPage() {
                   <PharmacyAlerts
                     medicines={medicines}
                     onQuickAction={handleQuickAction}
+                    onOpenAddMedicine={() => handleQuickAction('add')}
+                    onOpenStockIn={() => handleQuickAction('stock-in')}
+                    onOpenDispense={() => handleQuickAction('dispense')}
+                    onViewExpiryAlerts={() => {
+                      setMainTab('inventory');
+                      setInventorySubTab('expiring');
+                    }}
+                    onSelectCategory={(catName) => {
+                      setMainTab('inventory');
+                      setCategoryFilter(catName === 'All Categories' ? 'ALL' : catName);
+                    }}
                     onStockInMedicine={handleStockInMedicine}
                   />
                 </div>
@@ -451,7 +479,7 @@ export default function PharmacyPage() {
               />
             )}
 
-            {mainTab === 'history' && (
+            {(mainTab === 'history' || mainTab === 'dispensing') && (
               <DispensingHistoryTable dispensingList={dispensingHistory} />
             )}
 
