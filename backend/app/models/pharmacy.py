@@ -94,7 +94,7 @@ class Medicine(Base):
             self.cgst_percent = latest_batch.cgst_percent or 0.0
             self.sgst_percent = latest_batch.sgst_percent or 0.0
             self.igst_percent = latest_batch.igst_percent or 0.0
-            self.gst_percent = float((latest_batch.cgst_percent or 0) + (latest_batch.sgst_percent or 0) + (latest_batch.igst_percent or 0))
+            self.gst_percent = float(float(latest_batch.cgst_percent or 0) + float(latest_batch.sgst_percent or 0) + float(latest_batch.igst_percent or 0))
 
         # Calculate status
         min_lvl = self.min_stock_level or self.reorder_level or 20
