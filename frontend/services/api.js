@@ -1214,9 +1214,9 @@ export async function adjustStock(adjData) {
 export async function dispenseMedicines(dispenseData) {
   try {
     const payload = {
-      patient_id: dispenseData.patientId || dispenseData.patient_id,
-      patient_name: dispenseData.patientName || dispenseData.patient_name,
-      doctor_name: dispenseData.doctorName || dispenseData.doctor_name,
+      patient_id: dispenseData.patientId || dispenseData.patient_id || 'WALK-IN',
+      patient_name: dispenseData.patientName || dispenseData.patient_name || 'Walk-in Patient',
+      doctor_name: dispenseData.doctorName || dispenseData.doctor_name || 'Consulting Doctor',
       items: (dispenseData.items || []).map((item) => ({
         medicine_id: item.medicineId || item.medicine_id,
         quantity: parseInt(item.quantity, 10),
@@ -1238,6 +1238,10 @@ export async function dispenseMedicines(dispenseData) {
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
 
+    invalidateClientCache('invoices');
+    invalidateClientCache('billing');
+    invalidateClientCache('pharmacy');
+
     return await res.json();
   } catch (err) {
     console.error('Error dispensing medicines:', err);
@@ -1257,11 +1261,107 @@ export async function getStockMovements(medicineId = null) {
   }
 }
 
+export function normalizeDispensingRecord(rec) {
+  if (!rec) return null;
+  const items = Array.isArray(rec.items) ? rec.items : [];
+
+  // Extract medicine names, batch numbers, total quantities
+  const medNames = items.map((it) => it.name || it.medicine_name || it.medicineName).filter(Boolean);
+  const medicineName = medNames.length > 0 ? medNames.join(', ') : (rec.medicineName || rec.medicine_name || 'Dispensed Medicine');
+
+  const batchNos = items.map((it) => it.batch_no || it.batchNumber || it.batch).filter(Boolean);
+  const batchNumber = batchNos.length > 0 ? batchNos.join(', ') : (rec.batchNumber || rec.batch_no || 'BT-2026-001');
+
+  const totalQty = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0) || Number(rec.quantity) || 1;
+  const unitPrice = items[0]?.unit_price || items[0]?.unitPrice || rec.unitPrice || rec.unit_price || 0;
+
+  const totalAmount = Number(rec.net_paid ?? rec.total_amount ?? rec.total ?? 0);
+  const grossAmount = Number(rec.total_amount ?? rec.gross_total ?? totalAmount);
+  const discount = Number(rec.discount_amount ?? rec.discount ?? 0);
+
+  // Exact date & time calculation formatted in user's local timezone
+  let formattedDate = '';
+  let formattedTime = '';
+  let exactDateTime = '';
+
+  const timestamp = rec.created_at || rec.createdAt || rec.date;
+  if (timestamp) {
+    const d = new Date(timestamp);
+    if (!isNaN(d.getTime())) {
+      formattedDate = d.toLocaleDateString('en-IN', {
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit',
+      });
+      formattedTime = d.toLocaleTimeString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      });
+      exactDateTime = `${formattedDate} ${formattedTime}`;
+    }
+  }
+
+  if (!formattedDate) {
+    formattedDate = rec.date || new Date().toISOString().slice(0, 10);
+  }
+  if (!formattedTime) {
+    formattedTime = rec.time || new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
+  }
+
+  const patientName = rec.patient_name || rec.patientName || 'Walk-in Patient';
+  const patientId = rec.patient_id || rec.patientId || 'WALK-IN';
+  const doctorName = rec.doctor_name || rec.doctorName || 'Consulting Doctor';
+  const dispensedBy = rec.dispensed_by || rec.dispensedBy || 'Staff Pharmacist';
+
+  return {
+    ...rec,
+    id: rec.id,
+    patientId,
+    patient_id: patientId,
+    patientName,
+    patient_name: patientName,
+    doctorName,
+    doctor_name: doctorName,
+    medicineName,
+    medicine_name: medicineName,
+    batchNumber,
+    batch_no: batchNumber,
+    quantity: totalQty,
+    unitPrice: Number(unitPrice),
+    items: items.map((it) => ({
+      ...it,
+      name: it.name || it.medicine_name || it.medicineName || 'Medicine',
+      quantity: Number(it.quantity) || 1,
+      unitPrice: Number(it.unit_price ?? it.unitPrice ?? 0),
+      totalPrice: Number(it.total_price ?? it.totalPrice ?? (Number(it.quantity || 1) * Number(it.unit_price || 0))),
+      batchNumber: it.batch_no || it.batchNumber || batchNumber,
+    })),
+    total: totalAmount,
+    totalAmount,
+    total_amount: grossAmount,
+    discountAmount: discount,
+    discount_amount: discount,
+    netPaid: totalAmount,
+    net_paid: totalAmount,
+    paymentMode: rec.payment_mode || rec.paymentMode || 'Cash',
+    payment_mode: rec.payment_mode || rec.paymentMode || 'Cash',
+    date: formattedDate,
+    time: formattedTime,
+    exactDateTime: exactDateTime || `${formattedDate} ${formattedTime}`,
+    dispensedBy,
+    dispensed_by: dispensedBy,
+    notes: rec.notes || 'Prescription dispensed at OPD pharmacy counter',
+  };
+}
+
 export async function getDispensingHistory() {
   try {
     const res = await requestApi('/pharmacy/dispensing');
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const data = await res.json();
+    return Array.isArray(data) ? data.map(normalizeDispensingRecord) : [];
   } catch (err) {
     console.error('Error fetching dispensing history:', err);
     return [];

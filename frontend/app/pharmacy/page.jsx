@@ -222,9 +222,9 @@ export default function PharmacyPage() {
   const handleConfirmDispense = async (dispenseData) => {
     try {
       await dispenseMedicines({
-        patientId: dispenseData.patientId,
-        patientName: dispenseData.patientName,
-        doctorName: dispenseData.doctorName,
+        patientId: dispenseData.patientId || 'WALK-IN',
+        patientName: dispenseData.patientName || 'Walk-in Patient',
+        doctorName: dispenseData.doctorName || 'Dr. Abhishek Anand',
         items: [
           {
             medicineId: dispenseData.medicineId,
@@ -237,7 +237,7 @@ export default function PharmacyPage() {
         notes: dispenseData.notes,
       });
 
-      showToast(`Dispensed ${dispenseData.quantity} units to ${dispenseData.patientName}. Stock updated in database.`);
+      showToast(`Dispensed ${dispenseData.quantity} units to ${dispenseData.patientName || 'Patient'}. Stock updated in database.`);
       setIsDispenseOpen(false);
       setDispenseTargetMedId(null);
       setDispensePrescriptionData(null);

@@ -933,8 +933,61 @@ def dispense_medicines(
         notes=payload.notes or "Prescription dispensed at OPD pharmacy counter",
     )
     db.add(record)
+
+    # Automatically create a matching Pharmacy Invoice for Billing & Payment history
+    from app.models.billing import Invoice
+    from datetime import timezone
+    ist = timezone(timedelta(hours=5, minutes=30))
+    now_ist = datetime.now(ist)
+    date_str = now_ist.strftime("%Y-%m-%d")
+    time_str = now_ist.strftime("%I:%M %p")
+
+    invoice_line_items = [
+        {
+            "id": idx + 1,
+            "description": f"{it['name']} {it.get('strength', '')} ({it.get('batch_no', '')})".strip(),
+            "category": "Pharmacy",
+            "quantity": it["quantity"],
+            "unitPrice": it["unit_price"],
+            "discount": 0,
+            "total": it["total_price"],
+        }
+        for idx, it in enumerate(dispensed_items_detail)
+    ]
+    summary_meds = ", ".join([f"{it['name']} ({it['quantity']})" for it in dispensed_items_detail])
+
+    inv = Invoice(
+        id=dispense_id,
+        invoice_number=dispense_id,
+        date=date_str,
+        time=time_str,
+        due_date=date_str,
+        invoice_type="Pharmacy",
+        patient_id=payload.patient_id or "WALK-IN",
+        patient_name=payload.patient_name or "Walk-in Patient",
+        items=invoice_line_items,
+        services=["Pharmacy Dispense / Medicines"],
+        medicines=dispensed_items_detail,
+        subtotal=round(total_bill, 2),
+        discount=round(discount, 2),
+        gross_total=round(total_bill, 2),
+        net_payable=round(net_paid, 2),
+        total=round(net_paid, 2),
+        amount_paid=round(net_paid, 2),
+        balance_due=0.0,
+        payment_mode=payload.payment_mode or "Cash",
+        payment_method=payload.payment_mode or "Cash",
+        payment_status="Paid",
+        summary_service=f"Pharmacy Dispense: {summary_meds}",
+        created_by_role="pharmacist",
+        received_by="Staff Pharmacist",
+        notes=payload.notes or "Prescription dispensed at OPD pharmacy counter",
+    )
+    db.add(inv)
+
     db.commit()
     db.refresh(record)
     fast_cache.invalidate_prefix("pharmacy")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("billing")
     return record

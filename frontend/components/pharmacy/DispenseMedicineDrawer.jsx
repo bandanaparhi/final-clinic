@@ -33,6 +33,16 @@ export default function DispenseMedicineDrawer({
       getPatients().then((pts) => {
         if (Array.isArray(pts) && pts.length > 0) {
           setPatientsList(pts);
+          setFormData((prev) => {
+            if (!prev.patientId && !prev.patientName) {
+              return {
+                ...prev,
+                patientId: pts[0].id,
+                patientName: pts[0].name || pts[0].full_name || '',
+              };
+            }
+            return prev;
+          });
         }
       }).catch(console.error);
     }
@@ -112,12 +122,28 @@ export default function DispenseMedicineDrawer({
 
   const handlePatientSelect = (e) => {
     const patId = e.target.value;
-    const pat = initialClients?.find((p) => p.id === patId);
+    if (patId === 'WALK-IN') {
+      setFormData((prev) => ({
+        ...prev,
+        patientId: 'WALK-IN',
+        patientName: 'Walk-in Patient',
+      }));
+      return;
+    }
+    const pat =
+      patientsList?.find((p) => String(p.id) === String(patId)) ||
+      initialClients?.find((p) => String(p.id) === String(patId));
+
     if (pat) {
       setFormData((prev) => ({
         ...prev,
         patientId: pat.id,
-        patientName: pat.name,
+        patientName: pat.name || pat.full_name || '',
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        patientId: patId,
       }));
     }
   };
@@ -158,8 +184,8 @@ export default function DispenseMedicineDrawer({
     if (!validate()) return;
 
     onSubmitDispense({
-      patientId: formData.patientId,
-      patientName: formData.patientName,
+      patientId: formData.patientId || 'WALK-IN',
+      patientName: formData.patientName?.trim() || 'Walk-in Patient',
       medicineId: formData.medicineId,
       medicineName: currentMedicine?.name || 'Medicine',
       batchNumber: currentMedicine?.batchNumber || 'BT-2026-001',
