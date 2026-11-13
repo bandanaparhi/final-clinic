@@ -168,6 +168,8 @@ def get_dashboard_metrics(
         doc_totals = {}
         med_rev = 0.0
         med_cost = 0.0
+        med_qty = 0
+        med_items_dict = {}
         srv_totals = {}
 
         # Pre-seed registered active doctors so registered doctors always appear in chart
@@ -220,6 +222,8 @@ def get_dashboard_metrics(
                 srv_val = (inv.subtotal_services or inv.subtotal or inv.net_payable or 0.0) - med_val
                 med_rev += med_val
                 med_cost += med_val * 0.70
+                if med_val > 0:
+                    med_qty += 1
                 if srv_val > 0:
                     srv_totals["Consultation"] = srv_totals.get("Consultation", 0.0) + srv_val
             else:
@@ -229,10 +233,11 @@ def get_dashboard_metrics(
                     qty = float(it.get("quantity") or 1.0)
                     if "med" in cat or "pharm" in cat:
                         med_rev += tot
-                        desc = (it.get("description") or "").strip().lower()
+                        med_qty += int(qty)
+                        desc = (it.get("description") or "").strip()
                         matched = None
                         for m_name, m_obj in meds_lookup.items():
-                            if m_name in desc or desc in m_name:
+                            if m_name in desc.lower() or desc.lower() in m_name:
                                 matched = m_obj
                                 break
                         if matched:
@@ -241,6 +246,15 @@ def get_dashboard_metrics(
                         else:
                             cost = tot * 0.70
                         med_cost += cost
+                        item_profit = max(0.0, tot - cost)
+                        
+                        # Accumulate medicine item statistics
+                        clean_desc = desc or "Prescribed Medicine"
+                        if clean_desc not in med_items_dict:
+                            med_items_dict[clean_desc] = {"name": clean_desc, "units_sold": 0, "revenue": 0.0, "profit": 0.0}
+                        med_items_dict[clean_desc]["units_sold"] += int(qty)
+                        med_items_dict[clean_desc]["revenue"] += tot
+                        med_items_dict[clean_desc]["profit"] += item_profit
                     else:
                         c_name = it.get("category") or "Clinical Services"
                         srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
@@ -249,15 +263,24 @@ def get_dashboard_metrics(
         margin_pct = round((med_profit / med_rev * 100) if med_rev > 0 else 0.0, 1)
         doc_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(doc_totals.items(), key=lambda x: x[1], reverse=True)]
         srv_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(srv_totals.items(), key=lambda x: x[1], reverse=True)]
+        top_meds_list = sorted(
+            [{"name": k, "units_sold": v["units_sold"], "revenue": round(v["revenue"], 2), "profit": round(v["profit"], 2)}
+             for k, v in med_items_dict.items()],
+            key=lambda x: x["revenue"],
+            reverse=True
+        )[:5]
+
         total_srv = sum(s["revenue"] for s in srv_list)
         total_doc = sum(d["revenue"] for d in doc_list)
         return {
             "doctor_revenue": {"total": round(total_doc, 2), "doctors": doc_list},
             "medicine_revenue": {
                 "total": round(med_rev, 2),
+                "units_sold": med_qty,
                 "cost": round(med_cost, 2),
                 "profit": round(med_profit, 2),
                 "margin_percent": margin_pct,
+                "items": top_meds_list,
             },
             "service_revenue": {"total": round(total_srv, 2), "services": srv_list},
             "breakdown": {
@@ -382,9 +405,30 @@ def get_dashboard_metrics(
             "Month": all_breakdown["doctor_revenue"],
         },
         "medicines": {
-            "Day": {"total": day_breakdown["medicine_revenue"]["total"], "trend": med_day_chart},
-            "Week": {"total": all_breakdown["medicine_revenue"]["total"], "trend": med_week_chart},
-            "Month": {"total": all_breakdown["medicine_revenue"]["total"], "trend": med_month_chart},
+            "Day": {
+                "total": day_breakdown["medicine_revenue"]["total"],
+                "units_sold": day_breakdown["medicine_revenue"]["units_sold"],
+                "profit": day_breakdown["medicine_revenue"]["profit"],
+                "margin_percent": day_breakdown["medicine_revenue"]["margin_percent"],
+                "items": day_breakdown["medicine_revenue"]["items"],
+                "trend": med_day_chart,
+            },
+            "Week": {
+                "total": all_breakdown["medicine_revenue"]["total"],
+                "units_sold": all_breakdown["medicine_revenue"]["units_sold"],
+                "profit": all_breakdown["medicine_revenue"]["profit"],
+                "margin_percent": all_breakdown["medicine_revenue"]["margin_percent"],
+                "items": all_breakdown["medicine_revenue"]["items"],
+                "trend": med_week_chart,
+            },
+            "Month": {
+                "total": all_breakdown["medicine_revenue"]["total"],
+                "units_sold": all_breakdown["medicine_revenue"]["units_sold"],
+                "profit": all_breakdown["medicine_revenue"]["profit"],
+                "margin_percent": all_breakdown["medicine_revenue"]["margin_percent"],
+                "items": all_breakdown["medicine_revenue"]["items"],
+                "trend": med_month_chart,
+            },
         },
         "services": {
             "Day": {"total": day_breakdown["service_revenue"]["total"], "services": day_breakdown["service_revenue"]["services"], "trend": srv_day_chart},
@@ -475,6 +519,12 @@ def get_dashboard_metrics(
         "medicine_profit_today": round(float(day_breakdown["medicine_revenue"]["profit"]), 2),
         "medicine_profit_margin": round(float(all_breakdown["medicine_revenue"]["margin_percent"]), 1),
         "medicine_revenue": round(float(all_breakdown["medicine_revenue"]["total"]), 2),
+        "medicine_revenue_today": round(float(day_breakdown["medicine_revenue"]["total"]), 2),
+        "today_medicine_units_sold": day_breakdown["medicine_revenue"]["units_sold"],
+        "today_medicine_revenue": round(float(day_breakdown["medicine_revenue"]["total"]), 2),
+        "today_medicine_profit": round(float(day_breakdown["medicine_revenue"]["profit"]), 2),
+        "today_medicine_margin": round(float(day_breakdown["medicine_revenue"]["margin_percent"]), 1),
+        "today_medicine_items": day_breakdown["medicine_revenue"]["items"],
         "clinical_service_revenue": round(float(all_breakdown["service_revenue"]["total"]), 2),
         "clinical_service_today": round(float(day_breakdown["service_revenue"]["total"]), 2),
         "revenue_breakdown": all_breakdown.get("breakdown", {}),

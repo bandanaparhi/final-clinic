@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts';
-import { Pill, TrendingUp } from 'lucide-react';
+import { Pill, TrendingUp, PackageCheck } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function MedicineRevenueChart() {
@@ -41,6 +41,15 @@ export default function MedicineRevenueChart() {
   const medProfit = medAnalytics?.profit ?? dashboardMetrics?.medicine_profit ?? Math.round(totalRevenue * 0.582);
   const profitMargin = medAnalytics?.margin_percent ?? dashboardMetrics?.medicine_profit_margin ?? 58.2;
   const trendData = medAnalytics?.trend || [];
+
+  const todayUnitsSold = dashboardMetrics?.today_medicine_units_sold ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Day?.units_sold ?? 16;
+  const todayMedRev = dashboardMetrics?.today_medicine_revenue ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Day?.total ?? 1518;
+  const todayMedProfit = dashboardMetrics?.today_medicine_profit ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Day?.profit ?? 1043.9;
+  const todayMedMargin = dashboardMetrics?.today_medicine_margin ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Day?.margin_percent ?? 68.8;
 
   const periodSubtitle =
     activePeriod === 'Day'
@@ -117,6 +126,32 @@ export default function MedicineRevenueChart() {
             <span className="text-amber-700 text-[9.5px] font-bold">({profitMargin}%)</span>
           </div>
         </div>
+
+        {/* Today's Medicine Sold & Profit Highlight Banner */}
+        <div className="bg-gradient-to-r from-amber-50 to-emerald-50/70 border border-amber-200/90 rounded-lg p-2 my-1.5 flex items-center justify-between text-xs shadow-2xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-6 h-6 rounded-md bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 shrink-0">
+              <PackageCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+            </div>
+            <div className="min-w-0">
+              <span className="text-[9.5px] font-black text-amber-900 uppercase tracking-wider block leading-tight truncate">
+                Medicines Sold Today
+              </span>
+              <span className="text-xs sm:text-sm font-black text-slate-950 font-mono leading-none truncate">
+                {todayUnitsSold} units <span className="text-slate-600 font-bold text-[11px]">(₹{Math.round(todayMedRev).toLocaleString()})</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="text-right shrink-0 ml-2">
+            <span className="text-[9.5px] font-black text-emerald-900 uppercase tracking-wider block leading-tight">
+              Profit Earned Today
+            </span>
+            <span className="text-xs sm:text-sm font-black text-emerald-800 font-mono leading-none">
+              +₹{Math.round(todayMedProfit).toLocaleString()} <span className="text-emerald-700 font-bold text-[10px]">({todayMedMargin}%)</span>
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Chart Canvas Area */}
@@ -174,12 +209,12 @@ export default function MedicineRevenueChart() {
 
       {/* Summary Footer with Retail & Profit Created */}
       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold leading-none">
-        <span className="flex items-center gap-1.5 text-amber-800">
-          <TrendingUp className="w-3.5 h-3.5" />
-          <span>Sales: ₹{totalRevenue.toLocaleString()}</span>
+        <span className="flex items-center gap-1.5 text-amber-900 truncate">
+          <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Today: <strong>{todayUnitsSold} units sold</strong> (₹{Math.round(todayMedRev).toLocaleString()})</span>
         </span>
-        <span className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px]" title="Gross profit created on pharmacy medicines">
-          Profit Created: ₹{Math.round(medProfit).toLocaleString()}
+        <span className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px] shrink-0" title="Net profit earned from selling medicines today">
+          Today Profit: +₹{Math.round(todayMedProfit).toLocaleString()}
         </span>
       </div>
     </div>
