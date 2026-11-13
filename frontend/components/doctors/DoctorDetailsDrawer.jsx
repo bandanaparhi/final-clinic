@@ -28,6 +28,8 @@ export default function DoctorDetailsDrawer({
   onClose,
   onEditDoctor,
   onDeleteDoctor,
+  canEdit = true,
+  canDelete = true,
 }) {
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -267,16 +269,20 @@ export default function DoctorDetailsDrawer({
 
           {/* Footer Actions */}
           <div className="border-t border-slate-100 bg-white px-5 py-3.5 flex items-center justify-between gap-2 shrink-0">
-            <button
-              onClick={() => {
-                onDeleteDoctor(doctor);
-                onClose();
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold transition-colors"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Doctor</span>
-            </button>
+            {canDelete && onDeleteDoctor ? (
+              <button
+                onClick={() => {
+                  onDeleteDoctor(doctor);
+                  onClose();
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Doctor</span>
+              </button>
+            ) : (
+              <div />
+            )}
 
             <div className="flex items-center gap-2">
               <Link
@@ -294,16 +300,18 @@ export default function DoctorDetailsDrawer({
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 <span>Appointments</span>
               </Link>
-              <button
-                onClick={() => {
-                  onEditDoctor(doctor);
-                  onClose();
-                }}
-                className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors"
-              >
-                <Edit className="w-3.5 h-3.5" />
-                <span>Edit Doctor</span>
-              </button>
+              {canEdit && onEditDoctor && (
+                <button
+                  onClick={() => {
+                    onEditDoctor(doctor);
+                    onClose();
+                  }}
+                  className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
+                >
+                  <Edit className="w-3.5 h-3.5" />
+                  <span>Edit Doctor</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

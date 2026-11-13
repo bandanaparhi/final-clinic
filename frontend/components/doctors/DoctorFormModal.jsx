@@ -25,6 +25,7 @@ import {
   WEEK_DAYS,
   createDefaultDaySlots,
 } from '@/data/doctorSlots';
+import { useApp } from '@/context/AppContext';
 
 export const SPECIALTY_OPTIONS = [
   'Dermatology',
@@ -47,7 +48,11 @@ export default function DoctorFormModal({
   doctorToEdit,
   onSaveDoctor,
 }) {
+  const { user, hasPermission } = useApp() || {};
+  const roleSlug = (user?.role || '').toLowerCase();
   const isEditing = Boolean(doctorToEdit);
+  const canCreate = Boolean(hasPermission && hasPermission('staff:create') && roleSlug !== 'receptionist');
+  const canEdit = Boolean(hasPermission && hasPermission('staff:edit') && roleSlug !== 'receptionist');
 
   const [name, setName] = useState('');
   const [specialization, setSpecialization] = useState('Dermatology');
@@ -141,6 +146,8 @@ export default function DoctorFormModal({
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+  if (!isEditing && !canCreate) return null;
+  if (isEditing && !canEdit) return null;
 
   // Toggle Day Working Status (Active or Off)
   const toggleDayWorking = (dayKey) => {

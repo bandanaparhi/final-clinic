@@ -40,7 +40,12 @@ import { formatDoctorScheduleSummary, WEEK_DAYS } from '@/data/doctorSlots';
 export default function StaffPage() {
   const [doctors, setDoctors] = useState(() => (typeof window !== 'undefined' ? getCachedData('doctors:list') : null) || []);
   const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('doctors:list') : true));
-  const { searchQuery: globalSearchQuery } = useApp();
+  const { searchQuery: globalSearchQuery, user, hasPermission } = useApp();
+  const roleSlug = (user?.role || '').toLowerCase();
+  const canAddDoctor = Boolean(hasPermission('staff:create') && roleSlug !== 'receptionist');
+  const canEditDoctor = Boolean(hasPermission('staff:edit') && roleSlug !== 'receptionist');
+  const canDeleteDoctor = Boolean(hasPermission('staff:delete') && roleSlug !== 'receptionist');
+
   const [localSearch, setLocalSearch] = useState('');
   const [specialtyFilter, setSpecialtyFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -61,6 +66,24 @@ export default function StaffPage() {
     setTimeout(() => {
       setToastMessage(null);
     }, 3500);
+  };
+
+  const handleOpenAddDoctor = () => {
+    if (!canAddDoctor) {
+      showToast('Receptionists do not have permission to add doctors.');
+      return;
+    }
+    setDoctorToEdit(null);
+    setIsFormModalOpen(true);
+  };
+
+  const handleOpenEditDoctor = (doc) => {
+    if (!canEditDoctor) {
+      showToast('Receptionists do not have permission to edit doctors.');
+      return;
+    }
+    setDoctorToEdit(doc);
+    setIsFormModalOpen(true);
   };
 
   // Load doctors from PostgreSQL database on mount
@@ -108,16 +131,6 @@ export default function StaffPage() {
   }, [doctors, searchQuery, specialtyFilter, statusFilter]);
 
   // CRUD Handlers
-  const handleOpenAddDoctor = () => {
-    setDoctorToEdit(null);
-    setIsFormModalOpen(true);
-  };
-
-  const handleOpenEditDoctor = (doctor) => {
-    setDoctorToEdit(doctor);
-    setIsFormModalOpen(true);
-  };
-
   const handleSaveDoctor = async (doctorData) => {
     try {
       if (doctorToEdit) {
@@ -151,15 +164,15 @@ export default function StaffPage() {
     }
   };
 
-  const addDoctorButton = (
+  const addDoctorButton = canAddDoctor ? (
     <button
       onClick={handleOpenAddDoctor}
-      className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
+      className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0 cursor-pointer"
     >
       <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
       <span>+ Add Doctor</span>
     </button>
-  );
+  ) : null;
 
   return (
     <DashboardLayout
@@ -234,13 +247,15 @@ export default function StaffPage() {
               <span className="text-xs font-bold text-slate-800">
                 Showing <strong className="text-black font-black">{filteredDoctors.length}</strong> doctors
               </span>
-              <button
-                onClick={handleOpenAddDoctor}
-                className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                <span>Add Doctor</span>
-              </button>
+              {canAddDoctor && (
+                <button
+                  onClick={handleOpenAddDoctor}
+                  className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                  <span>Add Doctor</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -269,7 +284,9 @@ export default function StaffPage() {
                     <tr>
                       <td colSpan="7" className="py-14 text-center text-black font-bold text-sm">
                         <Stethoscope className="w-8 h-8 mx-auto mb-2 text-slate-400 stroke-[2.5]" />
-                        No doctors registered yet. Click &quot;+ Add Doctor&quot; to set up a doctor and custom daily slots.
+                        {canAddDoctor
+                          ? 'No doctors registered yet. Click "+ Add Doctor" to set up a doctor and custom daily slots.'
+                          : 'No doctors registered in the clinic roster.'}
                       </td>
                     </tr>
                   ) : (
@@ -404,13 +421,15 @@ export default function StaffPage() {
                             </Link>
 
                             {/* Update / Edit */}
-                            <button
-                              onClick={() => handleOpenEditDoctor(doc)}
-                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-md transition-colors"
-                              title="Edit doctor details & slot schedule"
-                            >
-                              <Edit className="w-3.5 h-3.5" />
-                            </button>
+                            {canEditDoctor && (
+                              <button
+                                onClick={() => handleOpenEditDoctor(doc)}
+                                className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-md transition-colors"
+                                title="Edit doctor details & slot schedule"
+                              >
+                                <Edit className="w-3.5 h-3.5" />
+                              </button>
+                            )}
 
                             {/* View in Calendar */}
                             <Link
@@ -422,13 +441,15 @@ export default function StaffPage() {
                             </Link>
 
                             {/* Delete */}
-                            <button
-                              onClick={() => setDoctorToDelete(doc)}
-                              className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
-                              title="Delete doctor"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {canDeleteDoctor && (
+                              <button
+                                onClick={() => setDoctorToDelete(doc)}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                                title="Delete doctor"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -456,8 +477,10 @@ export default function StaffPage() {
         doctor={selectedDoctorForDetails}
         isOpen={Boolean(selectedDoctorForDetails)}
         onClose={() => setSelectedDoctorForDetails(null)}
-        onEditDoctor={handleOpenEditDoctor}
-        onDeleteDoctor={(doc) => setDoctorToDelete(doc)}
+        onEditDoctor={canEditDoctor ? handleOpenEditDoctor : null}
+        onDeleteDoctor={canDeleteDoctor ? (doc) => setDoctorToDelete(doc) : null}
+        canEdit={canEditDoctor}
+        canDelete={canDeleteDoctor}
       />
 
       {/* 3. Delete Confirmation Dialog */}

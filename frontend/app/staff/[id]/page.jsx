@@ -49,11 +49,15 @@ import { WEEK_DAYS, getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/docto
 import DoctorFormModal from '@/components/doctors/DoctorFormModal';
 import NewAppointmentModal from '@/components/appointments/NewAppointmentModal';
 import RescheduleAppointmentModal from '@/components/appointments/RescheduleAppointmentModal';
+import { useApp } from '@/context/AppContext';
 
 export default function DoctorProfilePage() {
   const params = useParams();
   const router = useRouter();
   const doctorId = params?.id ? decodeURIComponent(params.id) : '';
+  const { user, hasPermission } = useApp() || {};
+  const roleSlug = (user?.role || '').toLowerCase();
+  const canEditDoctor = Boolean(hasPermission && hasPermission('staff:edit') && roleSlug !== 'receptionist');
 
   const [doctor, setDoctor] = useState(null);
   const [allDoctors, setAllDoctors] = useState([]);
@@ -336,13 +340,15 @@ export default function DoctorProfilePage() {
         <ArrowLeft className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">All Doctors</span>
       </Link>
-      <button
-        onClick={() => setIsEditModalOpen(true)}
-        className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
-      >
-        <Edit className="w-3.5 h-3.5 text-blue-600" />
-        <span>Edit Profile</span>
-      </button>
+      {canEditDoctor && (
+        <button
+          onClick={() => setIsEditModalOpen(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
+        >
+          <Edit className="w-3.5 h-3.5 text-blue-600" />
+          <span>Edit Profile</span>
+        </button>
+      )}
       <button
         onClick={() => setIsBookModalOpen(true)}
         className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer"
@@ -728,14 +734,16 @@ export default function DoctorProfilePage() {
                     Day-by-day morning &amp; evening OPD slots configured for {doctor.name}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsEditModalOpen(true)}
-                  className="flex items-center gap-1.5 text-xs text-[#087E80] font-semibold hover:underline"
-                >
-                  <Edit className="w-3.5 h-3.5" />
-                  <span>Modify Working Days &amp; Slots</span>
-                </button>
+                {canEditDoctor && (
+                  <button
+                    type="button"
+                    onClick={() => setIsEditModalOpen(true)}
+                    className="flex items-center gap-1.5 text-xs text-[#087E80] font-semibold hover:underline cursor-pointer"
+                  >
+                    <Edit className="w-3.5 h-3.5" />
+                    <span>Modify Working Days &amp; Slots</span>
+                  </button>
+                )}
               </div>
 
               {/* 7 Days Schedule Cards */}
