@@ -81,6 +81,22 @@ def get_dashboard_metrics(
     today_appointments_list = [a for a in all_appointments if a.date == today_str]
     today_appointments_count = len(today_appointments_list)
 
+    # Distinct patients visiting today
+    today_patient_keys = set()
+    for a in today_appointments_list:
+        if a.patient_id:
+            today_patient_keys.add(a.patient_id)
+        elif a.patient_name:
+            today_patient_keys.add(a.patient_name)
+    today_patients_count = len(today_patient_keys) if today_patient_keys else today_appointments_count
+
+    # Follow-ups Left (Pending Follow-up & Review Appointments)
+    pending_followups = len([
+        a for a in all_appointments
+        if ('follow' in (a.appointment_type or '').lower() or 'review' in (a.appointment_type or '').lower())
+        and a.status not in ('Completed', 'Cancelled')
+    ])
+
     completed_appointments = len([a for a in all_appointments if a.status == "Completed"])
     in_progress_appointments = len([a for a in all_appointments if a.status in ("In Progress", "In Consultation")])
     scheduled_appointments = len([a for a in all_appointments if a.status == "Scheduled"])
@@ -360,6 +376,8 @@ def get_dashboard_metrics(
     result = {
         "total_patients": total_patients,
         "new_patients_this_month": new_patients_this_month,
+        "today_patients": today_patients_count,
+        "followups_left": pending_followups,
         "active_patients": active_patients,
         "new_patients_this_week": new_patients_this_week,
         "total_doctors": total_doctors,
