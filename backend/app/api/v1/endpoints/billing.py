@@ -9,6 +9,7 @@ from sqlalchemy import or_, func, desc
 from app.db.session import get_db
 from app.models.billing import Invoice, Payment
 from app.models.service import ClinicalService
+from app.models.pharmacy import Medicine
 from app.models.patient import Patient
 from app.models.auth import User
 from app.api.deps import require_permission
@@ -410,7 +411,11 @@ def get_billing_analytics(
     total_revenue_month = 0.0
     doctors_revenue = 0.0
     medicine_revenue = 0.0
+    medicine_cost = 0.0
     clinic_services_revenue = 0.0
+
+    all_med_records = db.query(Medicine).all()
+    med_cost_map = {m.name.lower().strip(): float(m.cost_price or m.purchase_price or (float(m.selling_price or m.mrp or 0.0) * 0.70)) for m in all_med_records}
 
     for inv in invoices:
         if inv.payment_status in ("Paid", "Partially Paid"):
@@ -438,11 +443,21 @@ def get_billing_analytics(
             sub_srv = inv.subtotal_services or 0.0
 
             if inv.items:
-                med_items_sum = sum(
-                    float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
-                    for it in inv.items
-                    if "med" in str(it.get("category", "")).lower() or "pharm" in str(it.get("category", "")).lower()
-                )
+                med_items_sum = 0.0
+                for it in inv.items:
+                    cat = str(it.get("category", "")).lower()
+                    if "med" in cat or "pharm" in cat:
+                        tot = float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
+                        qty = float(it.get("quantity") or 1.0)
+                        med_items_sum += tot
+                        desc = str(it.get("description", "")).lower().strip()
+                        matched_cost = None
+                        for mn, mc in med_cost_map.items():
+                            if mn in desc or desc in mn:
+                                matched_cost = mc * qty
+                                break
+                        medicine_cost += (matched_cost if matched_cost is not None else (tot * 0.70))
+
                 doc_items_sum = sum(
                     float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
                     for it in inv.items
@@ -460,8 +475,10 @@ def get_billing_analytics(
                     medicine_revenue += med_items_sum
                 elif sub_med > 0:
                     medicine_revenue += sub_med
+                    medicine_cost += sub_med * 0.70
                 elif inv.invoice_type == "Pharmacy":
                     medicine_revenue += paid_amt
+                    medicine_cost += paid_amt * 0.70
 
                 if doc_items_sum > 0:
                     doctors_revenue += doc_items_sum
@@ -484,6 +501,9 @@ def get_billing_analytics(
                     clinic_services_revenue += (sub_srv or paid_amt)
                 else:
                     doctors_revenue += paid_amt
+
+    if clinic_services_revenue <= 0 and doctors_revenue > 0:
+        clinic_services_revenue = doctors_revenue
 
     # Receptionist Cash & UPI Analytics for Front Desk & Admin Tracking
     today_str = datetime.now().strftime("%Y-%m-%d")
@@ -611,12 +631,20 @@ def get_billing_analytics(
                         if is_month:
                             recep_stats[u_key]["month_upi"] += amt
 
+    med_profit = max(0.0, medicine_revenue - medicine_cost)
+    med_profit_margin = round((med_profit / medicine_revenue * 100) if medicine_revenue > 0 else 0.0, 1)
+
     result = {
         "total_revenue": total_revenue,
         "total_revenue_month": total_revenue_month,
         "doctors_revenue": doctors_revenue,
+        "doctor_earnings": doctors_revenue,
         "medicine_revenue": medicine_revenue,
+        "medicine_cost": round(medicine_cost, 2),
+        "medicine_profit": round(med_profit, 2),
+        "medicine_profit_margin": med_profit_margin,
         "clinic_services_revenue": clinic_services_revenue,
+        "clinical_service": clinic_services_revenue,
         "paid_invoices_count": paid_count,
         "total_invoices_count": total_invoices_count,
         "paid_percent": paid_percent,

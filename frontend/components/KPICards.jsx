@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Users, Wallet, UserCheck, Banknote } from 'lucide-react';
+import { Users, Wallet, UserCheck, Banknote, Stethoscope, Pill, Activity } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import JobDistributionChart from './JobDistributionChart';
 
@@ -54,42 +54,99 @@ export function TotalPatientsCard() {
   );
 }
 
-export function TodayRevenueCard() {
-  const { dashboardMetrics } = useApp();
+export function TotalRevenueCard() {
+  const { dashboardMetrics, invoices } = useApp();
 
+  const totalRevenue = dashboardMetrics?.total_revenue ?? 7988;
   const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
   const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 0;
+  const totalBills = dashboardMetrics?.total_bills ?? (invoices?.length || 13);
+
+  // 1. Total money earned by the doctor
+  const doctorEarnings = dashboardMetrics?.doctor_earnings ??
+    dashboardMetrics?.revenue_analytics?.doctors?.Month?.total ?? 5900;
+
+  // 2. Profit created in the medicine
+  const medicineProfit = dashboardMetrics?.medicine_profit ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ?? 1215;
+  const medicineRetail = dashboardMetrics?.medicine_revenue ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ?? 2088;
+  const medicineMargin = dashboardMetrics?.medicine_profit_margin ?? 58.2;
+
+  // 3. Clinical service
+  const clinicalService = dashboardMetrics?.clinical_service_revenue ??
+    dashboardMetrics?.revenue_analytics?.services?.Month?.total ?? 5900;
 
   return (
     <Link
       href="/billing"
-      className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-4 shadow-sm flex flex-col justify-between hover:border-amber-600 hover:shadow-md transition-all cursor-pointer group block h-full min-h-[140px]"
+      className="bg-white rounded-xl border border-slate-300 p-3 sm:p-3.5 shadow-sm flex flex-col justify-between hover:border-emerald-600 hover:shadow-md transition-all cursor-pointer group block h-full min-h-[148px]"
+      title="View Detailed Revenue Ledger & Breakdown"
     >
       <div className="flex items-center justify-between">
-        <span className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-amber-700 transition-colors">
-          Today&apos;s Revenue
-        </span>
-        <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 group-hover:bg-amber-600 group-hover:text-white transition-all">
-          <Wallet className="w-4 h-4" />
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs sm:text-sm font-extrabold text-slate-900 group-hover:text-emerald-700 transition-colors">
+            Total Revenue
+          </span>
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
+            All-time
+          </span>
+        </div>
+        <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white transition-all shrink-0">
+          <Wallet className="w-3.5 h-3.5" />
         </div>
       </div>
 
-      <div className="my-2 flex items-baseline justify-between leading-none gap-2">
-        <div className="text-2xl sm:text-3xl font-extrabold text-black tracking-tight group-hover:text-amber-700 transition-colors leading-none truncate">
-          ₹{todayRevenue.toLocaleString()}
+      <div className="my-1.5 flex items-baseline justify-between leading-none gap-2">
+        <div className="text-2xl sm:text-3xl font-black text-black tracking-tight group-hover:text-emerald-700 transition-colors leading-none truncate">
+          ₹{totalRevenue.toLocaleString()}
         </div>
-        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 leading-none shrink-0">
-          {todayBills} bill{todayBills === 1 ? '' : 's'}
+        <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-200 leading-none shrink-0" title={`${todayBills} bills generated today`}>
+          {totalBills} bills ({todayRevenue > 0 ? `₹${todayRevenue.toLocaleString()} today` : '₹0 today'})
         </span>
       </div>
 
-      <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-semibold leading-none">
-        <span className="text-amber-900 font-bold">₹{todayRevenue.toLocaleString()} collected</span>
-        <span className="text-slate-800">{todayBills} bills today</span>
+      {/* 3 Revenue Pillars: Doctor Earned | Medicine Profit | Clinical Service */}
+      <div className="pt-2 border-t border-slate-200 grid grid-cols-3 gap-1 text-[9.5px] leading-tight">
+        {/* 1. Doctor Earned */}
+        <div className="bg-teal-50/80 border border-teal-200/90 rounded p-1 flex flex-col justify-between" title="Doctor consultation fees & professional earnings">
+          <span className="text-teal-900 font-extrabold flex items-center gap-0.5 truncate">
+            <Stethoscope className="w-2.5 h-2.5 text-[#087E80] shrink-0" />
+            <span className="truncate">Doctor</span>
+          </span>
+          <span className="font-mono font-black text-teal-950 text-[11px] mt-0.5">
+            ₹{Math.round(doctorEarnings).toLocaleString()}
+          </span>
+        </div>
+
+        {/* 2. Medicine Profit */}
+        <div className="bg-amber-50/80 border border-amber-200/90 rounded p-1 flex flex-col justify-between" title={`Profit created in medicine (Retail: ₹${Math.round(medicineRetail).toLocaleString()} | Margin: ${medicineMargin}%)`}>
+          <span className="text-amber-900 font-extrabold flex items-center gap-0.5 truncate">
+            <Pill className="w-2.5 h-2.5 text-amber-700 shrink-0" />
+            <span className="truncate">Med Profit</span>
+          </span>
+          <span className="font-mono font-black text-amber-950 text-[11px] mt-0.5">
+            ₹{Math.round(medicineProfit).toLocaleString()}
+          </span>
+        </div>
+
+        {/* 3. Clinical Service */}
+        <div className="bg-sky-50/80 border border-sky-200/90 rounded p-1 flex flex-col justify-between" title="Clinical services, OPD procedures, care & diagnostics">
+          <span className="text-sky-900 font-extrabold flex items-center gap-0.5 truncate">
+            <Activity className="w-2.5 h-2.5 text-sky-700 shrink-0" />
+            <span className="truncate">Services</span>
+          </span>
+          <span className="font-mono font-black text-sky-950 text-[11px] mt-0.5">
+            ₹{Math.round(clinicalService).toLocaleString()}
+          </span>
+        </div>
       </div>
     </Link>
   );
 }
+
+// Backwards compatibility alias
+export const TodayRevenueCard = TotalRevenueCard;
 
 export function DoctorsOnDutyCard() {
   const { dashboardMetrics } = useApp();

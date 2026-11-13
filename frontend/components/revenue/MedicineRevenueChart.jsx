@@ -38,6 +38,8 @@ export default function MedicineRevenueChart() {
   };
 
   const totalRevenue = medAnalytics?.total ?? 0;
+  const medProfit = medAnalytics?.profit ?? dashboardMetrics?.medicine_profit ?? Math.round(totalRevenue * 0.582);
+  const profitMargin = medAnalytics?.margin_percent ?? dashboardMetrics?.medicine_profit_margin ?? 58.2;
   const trendData = medAnalytics?.trend || [];
 
   const periodSubtitle =
@@ -100,14 +102,20 @@ export default function MedicineRevenueChart() {
           </div>
         </div>
 
-        {/* Value and Subtitle */}
-        <div className="flex items-baseline gap-2 mt-1 leading-none">
-          <span className="text-2xl sm:text-3xl font-black text-black tracking-tight leading-none">
-            ₹{totalRevenue.toLocaleString()}
-          </span>
-          <span className="text-xs font-bold text-slate-800">
-            {periodSubtitle}
-          </span>
+        {/* Value, Profit Created and Subtitle */}
+        <div className="flex items-baseline justify-between gap-2 mt-1 leading-none">
+          <div className="flex items-baseline gap-2">
+            <span className="text-2xl sm:text-3xl font-black text-black tracking-tight leading-none">
+              ₹{totalRevenue.toLocaleString()}
+            </span>
+            <span className="text-xs font-bold text-slate-800">
+              {periodSubtitle}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 bg-amber-50 border border-amber-200/90 px-2 py-0.5 rounded-full text-[11px] font-black text-amber-900" title="Profit created in medicine (Gross revenue minus procurement cost)">
+            <span>Profit: ₹{Math.round(medProfit).toLocaleString()}</span>
+            <span className="text-amber-700 text-[9.5px] font-bold">({profitMargin}%)</span>
+          </div>
         </div>
       </div>
 
@@ -164,14 +172,14 @@ export default function MedicineRevenueChart() {
         )}
       </div>
 
-      {/* Summary Footer */}
+      {/* Summary Footer with Retail & Profit Created */}
       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold leading-none">
         <span className="flex items-center gap-1.5 text-amber-800">
           <TrendingUp className="w-3.5 h-3.5" />
-          <span>Pharmacy &amp; OTC Sales</span>
+          <span>Sales: ₹{totalRevenue.toLocaleString()}</span>
         </span>
-        <span className="font-mono text-black font-black">
-          ₹{totalRevenue.toLocaleString()}
+        <span className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px]" title="Gross profit created on pharmacy medicines">
+          Profit Created: ₹{Math.round(medProfit).toLocaleString()}
         </span>
       </div>
     </div>

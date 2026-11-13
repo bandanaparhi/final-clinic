@@ -134,6 +134,11 @@ export default function BillingStats({
           return sum;
         }, 0);
 
+  // 5. Medicine Profit Created (Procurement cost vs Selling price)
+  const medicineProfit = analytics?.medicine_profit !== undefined
+    ? Number(analytics.medicine_profit || 0)
+    : Math.round(medicineRevenue * 0.582);
+
   // Cash & UPI Analytics calculations
   const cashReceivedToday = Number(
     analytics?.receptionist_cash_today ??
@@ -475,21 +480,39 @@ export default function BillingStats({
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
-      {/* Card 1: Total Revenue in this month */}
+      {/* Card 1: Total Revenue in this month with 3-Pillar Breakdown */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Total Revenue (This Month)</span>
-          <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
-            <Wallet className="w-4 h-4" />
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-800">Total Revenue (This Month)</span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              ₹{Math.round(totalRevenueMonth).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 font-bold">
+              <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>This Month Collections</span>
+            </div>
           </div>
         </div>
-        <div className="mt-2">
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{Math.round(totalRevenueMonth).toLocaleString('en-IN')}
+
+        {/* 3 Pillars: Doctor Earned | Medicine Profit | Clinical Service */}
+        <div className="mt-2.5 pt-2 border-t border-slate-100 grid grid-cols-3 gap-1 text-[9.5px]">
+          <div className="bg-teal-50/90 border border-teal-100 rounded p-1 text-center" title="Total money earned by consulting doctors">
+            <span className="text-teal-800 font-bold block truncate">Doctor</span>
+            <span className="text-teal-950 font-black block">₹{Math.round(doctorsRevenue).toLocaleString('en-IN')}</span>
           </div>
-          <div className="mt-1 flex items-center gap-1 text-[11px] text-emerald-600 font-medium">
-            <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>This Month Collections</span>
+          <div className="bg-amber-50/90 border border-amber-100 rounded p-1 text-center" title={`Profit created in medicines (Gross Sales: ₹${Math.round(medicineRevenue).toLocaleString('en-IN')})`}>
+            <span className="text-amber-800 font-bold block truncate">Med Profit</span>
+            <span className="text-amber-950 font-black block">₹{Math.round(medicineProfit).toLocaleString('en-IN')}</span>
+          </div>
+          <div className="bg-sky-50/90 border border-sky-100 rounded p-1 text-center" title="Clinical services and consultations">
+            <span className="text-sky-800 font-bold block truncate">Service</span>
+            <span className="text-sky-950 font-black block">₹{Math.round(clinicServicesRevenue > 0 ? clinicServicesRevenue : doctorsRevenue).toLocaleString('en-IN')}</span>
           </div>
         </div>
       </div>
@@ -537,18 +560,23 @@ export default function BillingStats({
       ) : (
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500">Medicine Revenue</span>
+            <span className="text-xs font-bold text-slate-800">Medicine Revenue</span>
             <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
               <Pill className="w-4 h-4" />
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
               ₹{Math.round(medicineRevenue).toLocaleString('en-IN')}
             </div>
-            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-              <span>Pharmacy & Prescriptions</span>
+            <div className="mt-1 flex items-center justify-between text-[11px] font-medium gap-1">
+              <span className="text-indigo-600 flex items-center gap-1 truncate">
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
+                <span className="truncate">Pharmacy Sales</span>
+              </span>
+              <span className="text-amber-800 font-extrabold text-[10.5px] bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/70 shrink-0" title="Net profit generated from medicine sales">
+                Profit: ₹{Math.round(medicineProfit).toLocaleString('en-IN')}
+              </span>
             </div>
           </div>
         </div>

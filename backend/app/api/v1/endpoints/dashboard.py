@@ -161,9 +161,13 @@ def get_dashboard_metrics(
     )
 
     # 6. Detailed Revenue Analytics (Doctors, Medicines, Clinic Services)
+    all_meds = db.query(Medicine).all()
+    meds_lookup = {m.name.lower().strip(): m for m in all_meds}
+
     def compute_revenue_breakdown(inv_list):
         doc_totals = {}
         med_rev = 0.0
+        med_cost = 0.0
         srv_totals = {}
 
         # Pre-seed registered active doctors so registered doctors always appear in chart
@@ -215,26 +219,54 @@ def get_dashboard_metrics(
                 med_val = inv.subtotal_medicines or 0.0
                 srv_val = (inv.subtotal_services or inv.subtotal or inv.net_payable or 0.0) - med_val
                 med_rev += med_val
+                med_cost += med_val * 0.70
                 if srv_val > 0:
                     srv_totals["Consultation"] = srv_totals.get("Consultation", 0.0) + srv_val
             else:
                 for it in items:
-                    cat = (it.get("category") or "").strip()
+                    cat = (it.get("category") or "").strip().lower()
                     tot = float(it.get("total") or 0.0)
-                    if "med" in cat.lower() or "pharm" in cat.lower():
+                    qty = float(it.get("quantity") or 1.0)
+                    if "med" in cat or "pharm" in cat:
                         med_rev += tot
+                        desc = (it.get("description") or "").strip().lower()
+                        matched = None
+                        for m_name, m_obj in meds_lookup.items():
+                            if m_name in desc or desc in m_name:
+                                matched = m_obj
+                                break
+                        if matched:
+                            unit_cost = float(matched.cost_price or matched.purchase_price or (float(matched.selling_price or matched.mrp or 0.0) * 0.70))
+                            cost = unit_cost * qty
+                        else:
+                            cost = tot * 0.70
+                        med_cost += cost
                     else:
-                        c_name = cat if cat else "Clinical Services"
+                        c_name = it.get("category") or "Clinical Services"
                         srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
 
+        med_profit = max(0.0, med_rev - med_cost)
+        margin_pct = round((med_profit / med_rev * 100) if med_rev > 0 else 0.0, 1)
         doc_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(doc_totals.items(), key=lambda x: x[1], reverse=True)]
         srv_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(srv_totals.items(), key=lambda x: x[1], reverse=True)]
         total_srv = sum(s["revenue"] for s in srv_list)
         total_doc = sum(d["revenue"] for d in doc_list)
         return {
             "doctor_revenue": {"total": round(total_doc, 2), "doctors": doc_list},
-            "medicine_revenue": {"total": round(med_rev, 2)},
+            "medicine_revenue": {
+                "total": round(med_rev, 2),
+                "cost": round(med_cost, 2),
+                "profit": round(med_profit, 2),
+                "margin_percent": margin_pct,
+            },
             "service_revenue": {"total": round(total_srv, 2), "services": srv_list},
+            "breakdown": {
+                "doctor_earnings": round(total_doc, 2),
+                "medicine_profit": round(med_profit, 2),
+                "medicine_revenue": round(med_rev, 2),
+                "clinical_service": round(total_srv, 2),
+                "total_revenue": round(total_doc + med_rev, 2),
+            },
         }
 
     day_breakdown = compute_revenue_breakdown(today_invoices)
@@ -436,6 +468,17 @@ def get_dashboard_metrics(
         "total_revenue": round(float(total_revenue), 2),
         "today_transactions": today_transactions,
         "today_bills": today_transactions,
+        "total_bills": len(all_invoices),
+        "doctor_earnings": round(float(all_breakdown["doctor_revenue"]["total"]), 2),
+        "doctor_earnings_today": round(float(day_breakdown["doctor_revenue"]["total"]), 2),
+        "medicine_profit": round(float(all_breakdown["medicine_revenue"]["profit"]), 2),
+        "medicine_profit_today": round(float(day_breakdown["medicine_revenue"]["profit"]), 2),
+        "medicine_profit_margin": round(float(all_breakdown["medicine_revenue"]["margin_percent"]), 1),
+        "medicine_revenue": round(float(all_breakdown["medicine_revenue"]["total"]), 2),
+        "clinical_service_revenue": round(float(all_breakdown["service_revenue"]["total"]), 2),
+        "clinical_service_today": round(float(day_breakdown["service_revenue"]["total"]), 2),
+        "revenue_breakdown": all_breakdown.get("breakdown", {}),
+        "revenue_breakdown_today": day_breakdown.get("breakdown", {}),
         "receptionist_cash_today": round(float(receptionist_cash_today), 2),
         "receptionist_cash_today_bills": receptionist_cash_today_bills,
         "receptionist_cash_total": round(float(receptionist_cash_total), 2),

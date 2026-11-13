@@ -233,8 +233,13 @@ class BillingAnalyticsResponse(BaseModel):
     total_revenue: float
     total_revenue_month: Optional[float] = 0.0
     doctors_revenue: Optional[float] = 0.0
+    doctor_earnings: Optional[float] = 0.0
     medicine_revenue: Optional[float] = 0.0
+    medicine_cost: Optional[float] = 0.0
+    medicine_profit: Optional[float] = 0.0
+    medicine_profit_margin: Optional[float] = 0.0
     clinic_services_revenue: Optional[float] = 0.0
+    clinical_service: Optional[float] = 0.0
     paid_invoices_count: int
     total_invoices_count: int
     paid_percent: int
