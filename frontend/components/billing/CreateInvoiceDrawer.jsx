@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { invoiceCategories } from '@/data/mockInvoices';
 import { getPatients, getDoctors, createAppointment, getLocalTodayDate } from '@/services/api';
+import { useApp } from '@/context/AppContext';
 import SelectMedicineModal from './SelectMedicineModal';
 import SelectServiceModal from './SelectServiceModal';
 import MedicineDiscountModal from './MedicineDiscountModal';
@@ -32,6 +33,8 @@ export default function CreateInvoiceDrawer({
   onSaveInvoice,
   initialData = null, // object for edit, null for create
 }) {
+  const { user } = useApp() || {};
+  const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
   const isEdit = Boolean(initialData);
   const [isNewPatient, setIsNewPatient] = useState(false);
   const [patients, setPatients] = useState([]);
@@ -669,24 +672,28 @@ export default function CreateInvoiceDrawer({
                     <Stethoscope className="w-3.5 h-3.5" />
                     <span>+ Add Services</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsMedicineModalOpen(true)}
-                    className="px-3 py-1 text-xs font-bold text-[#087E80] hover:text-white bg-teal-50 hover:bg-[#087E80] border border-teal-200 rounded-lg transition-all flex items-center gap-1.5 shadow-2xs"
-                  >
-                    <Pill className="w-3.5 h-3.5" />
-                    <span>+ Add Medicine</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsDiscountModalOpen(true)}
-                    className="px-2.5 py-1 text-xs font-bold text-emerald-700 hover:text-white bg-emerald-50 hover:bg-emerald-600 border border-emerald-300 rounded-lg transition-all flex items-center gap-1.5 shadow-2xs"
-                    title="Add specific % discount on medicine"
-                    id="btn-medicine-discount"
-                  >
-                    <Percent className="w-3.5 h-3.5" />
-                    <span>% Medicine Discount</span>
-                  </button>
+                  {!isReceptionist && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setIsMedicineModalOpen(true)}
+                        className="px-3 py-1 text-xs font-bold text-[#087E80] hover:text-white bg-teal-50 hover:bg-[#087E80] border border-teal-200 rounded-lg transition-all flex items-center gap-1.5 shadow-2xs"
+                      >
+                        <Pill className="w-3.5 h-3.5" />
+                        <span>+ Add Medicine</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsDiscountModalOpen(true)}
+                        className="px-2.5 py-1 text-xs font-bold text-emerald-700 hover:text-white bg-emerald-50 hover:bg-emerald-600 border border-emerald-300 rounded-lg transition-all flex items-center gap-1.5 shadow-2xs"
+                        title="Add specific % discount on medicine"
+                        id="btn-medicine-discount"
+                      >
+                        <Percent className="w-3.5 h-3.5" />
+                        <span>% Medicine Discount</span>
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={handleAddItem}
@@ -782,57 +789,59 @@ export default function CreateInvoiceDrawer({
               </div>
 
               {/* Quick Common Medicines Presets */}
-              <div className="p-2.5 bg-gradient-to-r from-teal-50/60 to-slate-50 border border-teal-100/80 rounded-xl space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-600 font-semibold">
-                  <span className="flex items-center gap-1 text-[#087E80]">
-                    <Pill className="w-3 h-3" /> Quick Add Common Medicines:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsMedicineModalOpen(true)}
-                    className="text-[#087E80] hover:underline text-[10px] font-bold"
-                  >
-                    Browse Pharmacy Stock →
-                  </button>
+              {!isReceptionist && (
+                <div className="p-2.5 bg-gradient-to-r from-teal-50/60 to-slate-50 border border-teal-100/80 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 font-semibold">
+                    <span className="flex items-center gap-1 text-[#087E80]">
+                      <Pill className="w-3 h-3" /> Quick Add Common Medicines:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setIsMedicineModalOpen(true)}
+                      className="text-[#087E80] hover:underline text-[10px] font-bold"
+                    >
+                      Browse Pharmacy Stock →
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => quickPrescribeMedicine('Crocin (Paracetamol)', '500mg', '15 tabs', 45)}
+                      className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                    >
+                      + Crocin 500mg (₹45)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrescribeMedicine('Azithral (Azithromycin)', '500mg', '3 tabs', 180)}
+                      className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                    >
+                      + Azithral 500mg (₹180)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrescribeMedicine('Cetzine (Cetirizine)', '10mg', '10 tabs', 65)}
+                      className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                    >
+                      + Cetzine 10mg (₹65)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrescribeMedicine('Pantodac (Pantoprazole)', '40mg', '15 tabs', 140)}
+                      className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                    >
+                      + Pantodac 40mg (₹140)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => quickPrescribeMedicine('Augmentin (Amox-Clav)', '625mg', '10 tabs', 240)}
+                      className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
+                    >
+                      + Augmentin 625mg (₹240)
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => quickPrescribeMedicine('Crocin (Paracetamol)', '500mg', '15 tabs', 45)}
-                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
-                  >
-                    + Crocin 500mg (₹45)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickPrescribeMedicine('Azithral (Azithromycin)', '500mg', '3 tabs', 180)}
-                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
-                  >
-                    + Azithral 500mg (₹180)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickPrescribeMedicine('Cetzine (Cetirizine)', '10mg', '10 tabs', 65)}
-                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
-                  >
-                    + Cetzine 10mg (₹65)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickPrescribeMedicine('Pantodac (Pantoprazole)', '40mg', '15 tabs', 140)}
-                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
-                  >
-                    + Pantodac 40mg (₹140)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => quickPrescribeMedicine('Augmentin (Amox-Clav)', '625mg', '10 tabs', 240)}
-                    className="px-2 py-0.5 rounded-md text-[10px] bg-white border border-teal-200 hover:border-[#087E80] text-slate-700 hover:text-[#087E80] font-medium transition-colors shadow-2xs"
-                  >
-                    + Augmentin 625mg (₹240)
-                  </button>
-                </div>
-              </div>
+              )}
 
               {errors.items && (
                 <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 flex items-center gap-1.5">

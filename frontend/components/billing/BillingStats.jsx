@@ -1,16 +1,21 @@
 'use client';
 
 import React from 'react';
-import { Wallet, Stethoscope, Pill, Activity, ArrowUpRight, Banknote } from 'lucide-react';
+import { Wallet, Stethoscope, Pill, Activity, ArrowUpRight, Banknote, QrCode } from 'lucide-react';
+import { useApp } from '@/context/AppContext';
 
 export default function BillingStats({
   invoices = [],
   analytics = null,
 }) {
+  const { user } = useApp() || {};
+  const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
+
   // Current month & year for fallback calculations
   const now = new Date();
   const curYear = now.getFullYear();
   const curMonth = now.getMonth() + 1;
+  const todayStr = `${curYear}-${String(curMonth).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   // 1. Total Revenue in this month
   const totalRevenueMonth = analytics?.total_revenue_month !== undefined
@@ -126,24 +131,68 @@ export default function BillingStats({
           return sum;
         }, 0);
 
-  // 5. Receptionist Cash Received Today (Admin tracking)
-  const todayStr = `${curYear}-${String(curMonth).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const receptionistCashToday = analytics?.receptionist_cash_today !== undefined
-    ? Number(analytics.receptionist_cash_today || 0)
-    : invoices
-        .filter((inv) => {
-          const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
-          if (!isCash || (inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0)) return false;
-          return inv.date === todayStr;
-        })
-        .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
-
-  const receptionistCashCount = analytics?.receptionist_cash_count !== undefined
-    ? analytics.receptionist_cash_count
-    : invoices.filter((inv) => {
+  // Cash & UPI Analytics calculations
+  const cashReceivedToday = Number(
+    analytics?.receptionist_cash_today ??
+    analytics?.cash_received_today ??
+    invoices
+      .filter((inv) => {
         const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
         return isCash && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0) && inv.date === todayStr;
-      }).length;
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0)
+  );
+
+  const cashReceivedMonth = Number(
+    analytics?.receptionist_cash_month ??
+    analytics?.cash_received_month ??
+    invoices
+      .filter((inv) => {
+        const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
+        return isCash && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0);
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0)
+  );
+
+  const cashReceivedCount = Number(
+    analytics?.receptionist_cash_count ??
+    analytics?.cash_received_count ??
+    invoices.filter((inv) => {
+      const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
+      return isCash && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0) && inv.date === todayStr;
+    }).length
+  );
+
+  const upiReceivedToday = Number(
+    analytics?.receptionist_upi_today ??
+    analytics?.upi_received_today ??
+    invoices
+      .filter((inv) => {
+        const isUpi = (inv.paymentMethod || inv.payment_method || '').toLowerCase().includes('upi');
+        return isUpi && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0) && inv.date === todayStr;
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0)
+  );
+
+  const upiReceivedMonth = Number(
+    analytics?.receptionist_upi_month ??
+    analytics?.upi_received_month ??
+    invoices
+      .filter((inv) => {
+        const isUpi = (inv.paymentMethod || inv.payment_method || '').toLowerCase().includes('upi');
+        return isUpi && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0);
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0)
+  );
+
+  const upiReceivedCount = Number(
+    analytics?.receptionist_upi_count ??
+    analytics?.upi_received_count ??
+    invoices.filter((inv) => {
+      const isUpi = (inv.paymentMethod || inv.payment_method || '').toLowerCase().includes('upi');
+      return isUpi && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0) && inv.date === todayStr;
+    }).length
+  );
 
   const receptionistName = analytics?.receptionist_name || 'Kavita Sen';
 
@@ -187,64 +236,130 @@ export default function BillingStats({
         </div>
       </div>
 
-      {/* Card 3: Medicine Revenue */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Medicine Revenue</span>
-          <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-            <Pill className="w-4 h-4" />
+      {/* Card 3: For Receptionist -> Cash Received (replaces Medicine) | For Admin -> Medicine Revenue */}
+      {isReceptionist ? (
+        <div className="bg-white rounded-xl border border-amber-300 bg-amber-50/20 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-950">Cash Received</span>
+            <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800">
+              <Banknote className="w-4 h-4 stroke-[2.5]" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              ₹{Math.round(cashReceivedToday).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-950 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
+              <span className="truncate">
+                Today ({cashReceivedCount} cash bill{cashReceivedCount === 1 ? '' : 's'})
+              </span>
+            </div>
           </div>
         </div>
-        <div className="mt-2">
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{Math.round(medicineRevenue).toLocaleString('en-IN')}
+      ) : (
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Medicine Revenue</span>
+            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
+              <Pill className="w-4 h-4" />
+            </div>
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-            <span>Pharmacy & Prescriptions</span>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              ₹{Math.round(medicineRevenue).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-indigo-600 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+              <span>Pharmacy & Prescriptions</span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Card 4: Clinic Services */}
-      <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Clinic Services</span>
-          <div className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600">
-            <Activity className="w-4 h-4" />
+      {/* Card 4: For Receptionist -> UPI Received (replaces Medicine) | For Admin -> Cash Received */}
+      {isReceptionist ? (
+        <div className="bg-white rounded-xl border border-blue-300 bg-blue-50/20 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-blue-950">UPI Received</span>
+            <div className="w-8 h-8 rounded-lg bg-blue-100 border border-blue-300 flex items-center justify-center text-blue-800">
+              <QrCode className="w-4 h-4 stroke-[2.5]" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              ₹{Math.round(upiReceivedToday).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-blue-950 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+              <span className="truncate">
+                Today ({upiReceivedCount} UPI receipt{upiReceivedCount === 1 ? '' : 's'})
+              </span>
+            </div>
           </div>
         </div>
-        <div className="mt-2">
-          <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{Math.round(clinicServicesRevenue).toLocaleString('en-IN')}
+      ) : (
+        <div className="bg-white rounded-xl border border-amber-300 bg-amber-50/30 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-950">Cash Received</span>
+            <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900">
+              <Banknote className="w-4 h-4 stroke-[2.5]" />
+            </div>
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-sky-600 font-medium">
-            <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
-            <span>Treatments & Procedures</span>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              ₹{Math.round(cashReceivedToday).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-950 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
+              <span className="truncate" title={`Today's cash received by ${receptionistName}`}>
+                Today by {receptionistName} ({cashReceivedCount} bill{cashReceivedCount === 1 ? '' : 's'})
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Card 5: Receptionist Cash (Front Desk) */}
-      <div className="bg-white rounded-xl border border-amber-300 bg-amber-50/30 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-amber-950">Receptionist Cash</span>
-          <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900">
-            <Banknote className="w-4 h-4 stroke-[2.5]" />
+      {/* Card 5: For Receptionist -> Clinic Services | For Admin -> UPI Received */}
+      {isReceptionist ? (
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-500">Clinic Services</span>
+            <div className="w-8 h-8 rounded-lg bg-sky-50 border border-sky-100 flex items-center justify-center text-sky-600">
+              <Activity className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+              ₹{Math.round(clinicServicesRevenue).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-sky-600 font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+              <span>Treatments & Procedures</span>
+            </div>
           </div>
         </div>
-        <div className="mt-2">
-          <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
-            ₹{Math.round(receptionistCashToday).toLocaleString('en-IN')}
+      ) : (
+        <div className="bg-white rounded-xl border border-blue-300 bg-blue-50/20 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-blue-950">UPI Received</span>
+            <div className="w-8 h-8 rounded-lg bg-blue-100 border border-blue-300 flex items-center justify-center text-blue-800">
+              <QrCode className="w-4 h-4 stroke-[2.5]" />
+            </div>
           </div>
-          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-950 font-bold truncate">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
-            <span className="truncate" title={`Today's cash received by ${receptionistName}`}>
-              Today by {receptionistName} ({receptionistCashCount} bill{receptionistCashCount === 1 ? '' : 's'})
-            </span>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              ₹{Math.round(upiReceivedToday).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-blue-950 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+              <span className="truncate">
+                Today ({upiReceivedCount} UPI receipt{upiReceivedCount === 1 ? '' : 's'})
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

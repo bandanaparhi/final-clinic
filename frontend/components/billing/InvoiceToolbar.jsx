@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Search, Calendar, Download, X, RotateCcw } from 'lucide-react';
+import { useApp } from '@/context/AppContext';
 
 export default function InvoiceToolbar({
   searchQuery = '',
@@ -12,6 +13,8 @@ export default function InvoiceToolbar({
   onToDateChange,
   typeFilter = 'ALL',
   onTypeChange,
+  paymentMethodFilter = 'ALL',
+  onPaymentMethodChange,
   serviceFilter = 'ALL',
   onServiceChange,
   services = [],
@@ -19,11 +22,15 @@ export default function InvoiceToolbar({
   onExport,
   resultCount = 0,
 }) {
+  const { user } = useApp() || {};
+  const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
+
   const hasActiveFilters =
     Boolean(searchQuery) ||
     Boolean(fromDate) ||
     Boolean(toDate) ||
     typeFilter !== 'ALL' ||
+    paymentMethodFilter !== 'ALL' ||
     serviceFilter !== 'ALL';
 
   return (
@@ -94,7 +101,20 @@ export default function InvoiceToolbar({
           >
             <option value="ALL">All Invoice Types</option>
             <option value="Consultation">Doctor Consultation</option>
-            <option value="Medicines">Medicine</option>
+            {!isReceptionist && <option value="Medicines">Medicine</option>}
+          </select>
+        </div>
+
+        {/* Payment Method Dropdown (Cash / UPI Received) */}
+        <div>
+          <select
+            value={paymentMethodFilter}
+            onChange={(e) => onPaymentMethodChange && onPaymentMethodChange(e.target.value)}
+            className="text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] text-slate-700 font-semibold"
+          >
+            <option value="ALL">All Payment Methods</option>
+            <option value="Cash">Cash Received</option>
+            <option value="UPI">UPI Received</option>
           </select>
         </div>
 

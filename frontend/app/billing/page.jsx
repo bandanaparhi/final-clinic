@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus, Banknote } from 'lucide-react';
+import { Plus, Banknote, QrCode } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
@@ -50,6 +50,7 @@ export default function BillingPage() {
   const [toDate, setToDate] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState('ALL');
   const [serviceFilter, setServiceFilter] = useState('ALL');
 
   // Drawers and Modals
@@ -74,8 +75,10 @@ export default function BillingPage() {
         setActiveTab('paid');
       } else if (tab === 'pending') {
         setActiveTab('pending');
-      } else if (tab === 'receptionist_cash' || tab === 'receptionist-cash') {
+      } else if (tab === 'receptionist_cash' || tab === 'receptionist-cash' || tab === 'cash') {
         setActiveTab('receptionist_cash');
+      } else if (tab === 'receptionist_upi' || tab === 'receptionist-upi' || tab === 'upi') {
+        setActiveTab('receptionist_upi');
       }
     }
   }, []);
@@ -117,23 +120,20 @@ export default function BillingPage() {
 
   // Compute counts for tab badges
   const counts = useMemo(() => {
-    const isRecepCash = (i) => {
+    const isCashInv = (i) => {
       const mode = (i.paymentMethod || i.payment_method || '').toLowerCase();
-      if (mode !== 'cash') return false;
-      const role = (i.createdByRole || i.created_by_role || '').toLowerCase();
-      const rec = (i.receivedBy || i.received_by || '').toLowerCase();
-      const name = (i.createdByName || i.created_by_name || '').toLowerCase();
-      return (
-        role === 'receptionist' ||
-        rec.includes('reception') ||
-        name.includes('kavita') ||
-        (!role && (i.invoiceType === 'Consultation' || i.invoice_type === 'Consultation'))
-      );
+      return mode.includes('cash') && (i.status === 'Paid' || (i.amountPaid || 0) > 0);
+    };
+
+    const isUpiInv = (i) => {
+      const mode = (i.paymentMethod || i.payment_method || '').toLowerCase();
+      return mode.includes('upi') && (i.status === 'Paid' || (i.amountPaid || 0) > 0);
     };
 
     return {
       all: invoices.length,
-      receptionistCash: invoices.filter(isRecepCash).length,
+      receptionistCash: invoices.filter(isCashInv).length,
+      receptionistUpi: invoices.filter(isUpiInv).length,
       receipts: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
       pending: invoices.filter((i) => i.status === 'Pending' || i.status === 'Partially Paid').length,
       paid: invoices.filter((i) => i.status === 'Paid').length,
@@ -177,17 +177,13 @@ export default function BillingPage() {
       // 1. Tab filter
       if (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') {
         const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
-        if (mode !== 'cash') return false;
-        const role = (inv.createdByRole || inv.created_by_role || '').toLowerCase();
-        const rec = (inv.receivedBy || inv.received_by || '').toLowerCase();
-        const name = (inv.createdByName || inv.created_by_name || '').toLowerCase();
-        const isRecep = (
-          role === 'receptionist' ||
-          rec.includes('reception') ||
-          name.includes('kavita') ||
-          (!role && (inv.invoiceType === 'Consultation' || inv.invoice_type === 'Consultation'))
-        );
-        if (!isRecep) return false;
+        if (!mode.includes('cash')) return false;
+        if (inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
+      }
+      if (activeTab === 'receptionist_upi' || activeTab === 'receptionist-upi') {
+        const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
+        if (!mode.includes('upi')) return false;
+        if (inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
       }
       if (activeTab === 'receipts' && inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
       if (activeTab === 'pending' && inv.status !== 'Pending' && inv.status !== 'Partially Paid') return false;
@@ -247,7 +243,14 @@ export default function BillingPage() {
         }
       }
 
-      // 5. Service Paid filter (matches the exact clinical service patient paid for)
+      // 5. Payment Method filter
+      if (paymentMethodFilter !== 'ALL') {
+        const mode = (inv.paymentMethod || inv.payment_mode || '').toLowerCase();
+        if (paymentMethodFilter === 'Cash' && !mode.includes('cash')) return false;
+        if (paymentMethodFilter === 'UPI' && !mode.includes('upi')) return false;
+      }
+
+      // 6. Service Paid filter (matches the exact clinical service patient paid for)
       if (serviceFilter !== 'ALL') {
         const sf = serviceFilter.toLowerCase();
         const matchesSummary =
@@ -279,7 +282,7 @@ export default function BillingPage() {
 
       return true;
     });
-  }, [invoices, activeTab, searchQuery, statusFilter, typeFilter, serviceFilter, fromDate, toDate]);
+  }, [invoices, activeTab, searchQuery, statusFilter, typeFilter, paymentMethodFilter, serviceFilter, fromDate, toDate]);
 
   // Create / Update Invoice handler (persists to PostgreSQL)
   const handleSaveInvoice = async (invoiceRecord) => {
@@ -372,6 +375,7 @@ export default function BillingPage() {
     setToDate('');
     setStatusFilter('ALL');
     setTypeFilter('ALL');
+    setPaymentMethodFilter('ALL');
     setServiceFilter('ALL');
   };
 
@@ -477,6 +481,55 @@ export default function BillingPage() {
           </div>
         )}
 
+        {/* Receptionist UPI Reconciliation Banner */}
+        {(activeTab === 'receptionist_upi' || activeTab === 'receptionist-upi') && (
+          <div className="bg-blue-50 border border-blue-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-blue-200 text-blue-900 flex items-center justify-center shrink-0 border border-blue-300">
+                <QrCode className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-blue-950 flex items-center gap-2">
+                  <span>Front Desk UPI &amp; Digital Collections</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-200 text-blue-950 border border-blue-400">
+                    UPI / QR Register
+                  </span>
+                </p>
+                <p className="text-[11px] font-bold text-blue-900 mt-0.5">
+                  Showing all UPI / online payments received at the front desk.
+                  Total UPI received:{' '}
+                  <span className="underline font-black text-slate-950">
+                    ₹{filteredInvoices.reduce((s, i) => s + Number(i.amountPaid || i.total || 0), 0).toLocaleString()}
+                  </span>{' '}
+                  across {filteredInvoices.length} receipt{filteredInvoices.length === 1 ? '' : 's'}.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const headers = ['Invoice No,Patient,Date,Amount,Payment Method,Received By'];
+                  const rows = filteredInvoices.map(
+                    (i) =>
+                      `"${i.invoiceNumber}","${i.patientName}","${i.date}",${i.amountPaid || i.total},"UPI","${
+                        i.receivedBy || i.createdByName || 'Front Desk (Receptionist)'
+                      }"`
+                  );
+                  const csv = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
+                  const a = document.createElement('a');
+                  a.href = encodeURI(csv);
+                  a.download = `receptionist_upi_register_${Date.now()}.csv`;
+                  a.click();
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-black transition-colors cursor-pointer shadow-xs"
+              >
+                Export UPI Ledger (CSV)
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* 3. Main Full-Width Table & Toolbar */}
         <div className="space-y-3.5 min-w-0 w-full">
           {/* Toolbar */}
@@ -489,6 +542,8 @@ export default function BillingPage() {
             onToDateChange={setToDate}
             typeFilter={typeFilter}
             onTypeChange={setTypeFilter}
+            paymentMethodFilter={paymentMethodFilter}
+            onPaymentMethodChange={setPaymentMethodFilter}
             serviceFilter={serviceFilter}
             onServiceChange={setServiceFilter}
             services={serviceOptions}

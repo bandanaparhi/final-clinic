@@ -247,5 +247,17 @@ class BillingAnalyticsResponse(BaseModel):
     receptionist_cash_month: Optional[float] = 0.0
     receptionist_cash_total: Optional[float] = 0.0
     receptionist_cash_count: Optional[int] = 0
+    receptionist_upi_today: Optional[float] = 0.0
+    receptionist_upi_month: Optional[float] = 0.0
+    receptionist_upi_total: Optional[float] = 0.0
+    receptionist_upi_count: Optional[int] = 0
+    cash_received_today: Optional[float] = 0.0
+    cash_received_month: Optional[float] = 0.0
+    cash_received_total: Optional[float] = 0.0
+    cash_received_count: Optional[int] = 0
+    upi_received_today: Optional[float] = 0.0
+    upi_received_month: Optional[float] = 0.0
+    upi_received_total: Optional[float] = 0.0
+    upi_received_count: Optional[int] = 0
     receptionist_name: Optional[str] = "Kavita Sen"
     receptionist_breakdown: Optional[List[Dict[str, Any]]] = []

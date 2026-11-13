@@ -381,12 +381,28 @@ def get_billing_analytics(
                 else:
                     doctors_revenue += paid_amt
 
-    # Receptionist Cash Analytics for Admin Tracking
+    # Receptionist Cash & UPI Analytics for Front Desk & Admin Tracking
     today_str = datetime.now().strftime("%Y-%m-%d")
     receptionist_cash_today = 0.0
     receptionist_cash_month = 0.0
     receptionist_cash_total = 0.0
     receptionist_cash_count = 0
+
+    receptionist_upi_today = 0.0
+    receptionist_upi_month = 0.0
+    receptionist_upi_total = 0.0
+    receptionist_upi_count = 0
+
+    cash_received_today = 0.0
+    cash_received_month = 0.0
+    cash_received_total = 0.0
+    cash_received_count = 0
+
+    upi_received_today = 0.0
+    upi_received_month = 0.0
+    upi_received_total = 0.0
+    upi_received_count = 0
+
     receptionist_users = db.query(User).filter(User.role == "receptionist").all()
     default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
 
@@ -399,13 +415,38 @@ def get_billing_analytics(
             "today_cash": 0.0,
             "month_cash": 0.0,
             "total_cash": 0.0,
+            "today_upi": 0.0,
+            "month_upi": 0.0,
+            "total_upi": 0.0,
             "count": 0,
         }
 
     for inv in invoices:
-        is_cash = (inv.payment_method or inv.payment_mode or "").lower() == "cash"
-        if is_cash and inv.payment_status in ("Paid", "Partially Paid"):
+        pm = (inv.payment_method or inv.payment_mode or "").lower()
+        is_cash = "cash" in pm
+        is_upi = "upi" in pm or "qr" in pm or "online" in pm or "gpay" in pm or "phonepe" in pm or "paytm" in pm
+
+        if (is_cash or is_upi) and inv.payment_status in ("Paid", "Partially Paid"):
             amt = inv.amount_paid or inv.total or 0.0
+            is_today = (inv.date == today_str)
+            is_month = bool(inv.date and inv.date.startswith(f"{cur_year}-{cur_month:02d}"))
+
+            if is_cash:
+                cash_received_total += amt
+                cash_received_count += 1
+                if is_today:
+                    cash_received_today += amt
+                if is_month:
+                    cash_received_month += amt
+
+            if is_upi:
+                upi_received_total += amt
+                upi_received_count += 1
+                if is_today:
+                    upi_received_today += amt
+                if is_month:
+                    upi_received_month += amt
+
             is_recep = (
                 (inv.created_by_role or "").lower() == "receptionist"
                 or "reception" in (inv.received_by or "").lower()
@@ -413,12 +454,21 @@ def get_billing_analytics(
                 or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
             )
             if is_recep:
-                receptionist_cash_total += amt
-                receptionist_cash_count += 1
-                if inv.date == today_str:
-                    receptionist_cash_today += amt
-                if inv.date and inv.date.startswith(f"{cur_year}-{cur_month:02d}"):
-                    receptionist_cash_month += amt
+                if is_cash:
+                    receptionist_cash_total += amt
+                    receptionist_cash_count += 1
+                    if is_today:
+                        receptionist_cash_today += amt
+                    if is_month:
+                        receptionist_cash_month += amt
+
+                if is_upi:
+                    receptionist_upi_total += amt
+                    receptionist_upi_count += 1
+                    if is_today:
+                        receptionist_upi_today += amt
+                    if is_month:
+                        receptionist_upi_month += amt
 
                 matched_user = None
                 for r in receptionist_users:
@@ -438,14 +488,24 @@ def get_billing_analytics(
                             "today_cash": 0.0,
                             "month_cash": 0.0,
                             "total_cash": 0.0,
+                            "today_upi": 0.0,
+                            "month_upi": 0.0,
+                            "total_upi": 0.0,
                             "count": 0,
                         }
-                    recep_stats[u_key]["total_cash"] += amt
                     recep_stats[u_key]["count"] += 1
-                    if inv.date == today_str:
-                        recep_stats[u_key]["today_cash"] += amt
-                    if inv.date and inv.date.startswith(f"{cur_year}-{cur_month:02d}"):
-                        recep_stats[u_key]["month_cash"] += amt
+                    if is_cash:
+                        recep_stats[u_key]["total_cash"] += amt
+                        if is_today:
+                            recep_stats[u_key]["today_cash"] += amt
+                        if is_month:
+                            recep_stats[u_key]["month_cash"] += amt
+                    if is_upi:
+                        recep_stats[u_key]["total_upi"] += amt
+                        if is_today:
+                            recep_stats[u_key]["today_upi"] += amt
+                        if is_month:
+                            recep_stats[u_key]["month_upi"] += amt
 
     result = {
         "total_revenue": total_revenue,
@@ -465,6 +525,18 @@ def get_billing_analytics(
         "receptionist_cash_month": round(receptionist_cash_month, 2),
         "receptionist_cash_total": round(receptionist_cash_total, 2),
         "receptionist_cash_count": receptionist_cash_count,
+        "receptionist_upi_today": round(receptionist_upi_today, 2),
+        "receptionist_upi_month": round(receptionist_upi_month, 2),
+        "receptionist_upi_total": round(receptionist_upi_total, 2),
+        "receptionist_upi_count": receptionist_upi_count,
+        "cash_received_today": round(cash_received_today, 2),
+        "cash_received_month": round(cash_received_month, 2),
+        "cash_received_total": round(cash_received_total, 2),
+        "cash_received_count": cash_received_count,
+        "upi_received_today": round(upi_received_today, 2),
+        "upi_received_month": round(upi_received_month, 2),
+        "upi_received_total": round(upi_received_total, 2),
+        "upi_received_count": upi_received_count,
         "receptionist_name": default_recep_name,
         "receptionist_breakdown": list(recep_stats.values()),
     }
