@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   Menu,
   Search,
-  Headphones,
   CalendarCheck,
   Maximize2,
   Bell,
@@ -48,7 +47,6 @@ export default function Header({
   } = useApp();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showHelpModal, setShowHelpModal] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
@@ -112,7 +110,7 @@ export default function Header({
   };
 
   const getRoleBadge = (role) => {
-    switch (role) {
+    switch (role?.toLowerCase()) {
       case 'super_admin':
         return 'bg-rose-100 text-rose-950 border-rose-300 font-black';
       case 'clinic_admin':
@@ -128,6 +126,39 @@ export default function Header({
       default:
         return 'bg-slate-200 text-black border-slate-300 font-black';
     }
+  };
+
+  const formatRoleName = (role, roleName) => {
+    if (roleName) return roleName;
+    if (!role) return 'Staff';
+    switch (role.toLowerCase()) {
+      case 'super_admin':
+        return 'Super Admin';
+      case 'clinic_admin':
+        return 'Clinic Admin';
+      case 'billing_staff':
+        return 'Billing Staff';
+      case 'doctor':
+        return 'Doctor';
+      case 'receptionist':
+        return 'Receptionist';
+      case 'pharmacist':
+        return 'Pharmacist';
+      default:
+        return role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+    }
+  };
+
+  const getInitials = (name) => {
+    if (!name) return 'U';
+    const cleaned = name.replace(/\(.*?\)/g, '').trim();
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'U';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    if (/^(dr\.?|mr\.?|mrs\.?|ms\.?)$/i.test(parts[0]) && parts.length > 2) {
+      return (parts[1][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   };
 
   const toggleFullscreen = () => {
@@ -207,15 +238,6 @@ export default function Header({
           </kbd>
         </div>
 
-        {/* Help button */}
-        <button
-          type="button"
-          onClick={() => setShowHelpModal(true)}
-          className="hidden sm:flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-300 text-black hover:bg-slate-100 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-        >
-          <Headphones className="w-4 h-4 text-black stroke-[2.5]" />
-          <span>Help</span>
-        </button>
 
         {/* Fullscreen icon */}
         <button
@@ -321,62 +343,96 @@ export default function Header({
           <button
             type="button"
             onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-            className="flex items-center gap-3 px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 transition-colors cursor-pointer shadow-2xs"
+            className={`flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer shadow-2xs ${
+              isUserMenuOpen
+                ? 'bg-slate-100 border-[#087E80] ring-2 ring-[#087E80]/15'
+                : 'bg-white border-slate-300 hover:bg-slate-50 hover:border-slate-400'
+            }`}
+            title="Open user profile menu"
+            aria-expanded={isUserMenuOpen}
           >
-            <div className="w-8 h-8 rounded-full bg-[#087E80] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-2xs">
-              {(user?.full_name || user?.username || 'U').slice(0, 2).toUpperCase()}
+            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-2xs ring-1 ring-white">
+              {getInitials(user?.full_name || user?.username)}
             </div>
-            <div className="hidden md:flex flex-col text-left">
-              <span className="text-xs font-black text-black leading-tight truncate max-w-[120px]">
-                {user?.full_name?.split(' ')[0] || user?.username || 'Account'}
+            <div className="hidden sm:flex flex-col text-left min-w-0">
+              <span className="text-xs font-black text-black leading-tight truncate max-w-[150px] lg:max-w-[200px]">
+                {user?.full_name || user?.username || 'My Profile'}
               </span>
               <span className={`text-[10px] font-black mt-0.5 px-1.5 py-0.5 rounded border inline-block leading-tight capitalize ${getRoleBadge(user?.role)}`}>
-                {user?.role_name || user?.role || 'Staff'}
+                {formatRoleName(user?.role, user?.role_name)}
               </span>
             </div>
-            <ChevronDown className="w-3.5 h-3.5 text-black stroke-[2.5]" />
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-black stroke-[2.5] transition-transform duration-200 shrink-0 ${
+                isUserMenuOpen ? 'rotate-180 text-[#087E80]' : ''
+              }`}
+            />
           </button>
 
           {isUserMenuOpen && (
-            <div className="absolute right-0 mt-3 w-64 bg-white rounded-xl shadow-xl border border-slate-300 py-1.5 z-50 animate-in fade-in duration-150">
-              <div className="px-4 py-3 border-b border-slate-200">
-                <p className="text-sm font-black text-black truncate">
-                  {user?.full_name || user?.username}
-                </p>
-                <p className="text-xs font-bold text-slate-800 truncate mt-0.5">{user?.email || 'Active User'}</p>
-                <div className="mt-2">
-                  <span className={`text-xs font-black px-2 py-0.5 rounded border inline-block ${getRoleBadge(user?.role)}`}>
-                    {user?.role_name || user?.role}
-                  </span>
+            <div className="absolute right-0 mt-3 w-72 bg-white rounded-2xl shadow-xl border border-slate-300 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              {/* Profile Card Header */}
+              <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/80 rounded-t-2xl">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-sm font-black shrink-0 shadow-xs ring-2 ring-white">
+                    {getInitials(user?.full_name || user?.username)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-black text-black truncate leading-snug">
+                      {user?.full_name || user?.username || 'Active User'}
+                    </p>
+                    <p className="text-xs font-bold text-slate-700 truncate mt-0.5">
+                      {user?.email || (user?.username ? `@${user.username}` : 'Active Account')}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span className={`text-[10px] font-black px-2 py-0.5 rounded border inline-block leading-tight ${getRoleBadge(user?.role)}`}>
+                        {formatRoleName(user?.role, user?.role_name)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="py-1">
+              {/* Menu Navigation Items */}
+              <div className="py-1.5">
+                <Link
+                  href="/profile"
+                  onClick={() => setIsUserMenuOpen(false)}
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-black hover:bg-slate-100 flex items-center gap-3 cursor-pointer transition-colors"
+                >
+                  <UserIcon className="w-4 h-4 text-black stroke-[2.2]" />
+                  <span>My Profile & Settings</span>
+                </Link>
+
                 {hasPermission('users:view') && (
                   <Link
                     href="/users"
                     onClick={() => setIsUserMenuOpen(false)}
-                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-black hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer transition-colors"
+                    className="w-full px-4 py-2.5 text-left text-xs font-bold text-black hover:bg-slate-100 flex items-center gap-3 cursor-pointer transition-colors"
                   >
                     <UserCog className="w-4 h-4 text-black stroke-[2.2]" />
                     <span>User Management</span>
                   </Link>
                 )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setIsUserMenuOpen(false);
                     setShowPasswordModal(true);
                   }}
-                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-black hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer transition-colors"
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-black hover:bg-slate-100 flex items-center gap-3 cursor-pointer transition-colors"
                 >
                   <KeyRound className="w-4 h-4 text-black stroke-[2.2]" />
                   <span>Change Password</span>
                 </button>
+
+                <div className="my-1 border-t border-slate-200" />
+
                 <button
                   type="button"
                   onClick={logout}
-                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-rose-700 hover:bg-rose-50 flex items-center gap-2.5 cursor-pointer transition-colors"
+                  className="w-full px-4 py-2.5 text-left text-xs font-bold text-rose-700 hover:bg-rose-50 flex items-center gap-3 cursor-pointer transition-colors"
                 >
                   <LogOut className="w-4 h-4 text-rose-700 stroke-[2.2]" />
                   <span>Sign Out</span>
@@ -492,61 +548,7 @@ export default function Header({
       )}
 
 
-      {/* Goclinicbox Help & Support Desk Modal */}
-      {showHelpModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150">
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-md p-6 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
-                  <Headphones className="w-4 h-4 stroke-[2.5]" />
-                </div>
-                <h3 className="font-black text-black text-base">Goclinicbox Clinic Support Desk</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:text-black hover:bg-slate-100 cursor-pointer font-bold"
-              >
-                ✕
-              </button>
-            </div>
 
-            <div className="py-4 space-y-3.5 text-xs text-slate-800 font-semibold">
-              <p>
-                Need assistance with doctor rosters, drug inventory replenishment, or patient billing ledger?
-              </p>
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-300 space-y-2.5">
-                <div>
-                  <span className="text-slate-600 block text-xs uppercase font-black">Priority Clinic Hotline</span>
-                  <span className="text-black font-black text-sm sm:text-base">+91 (800) 246-CLINIC</span>
-                </div>
-                <div>
-                  <span className="text-slate-600 block text-xs uppercase font-black">Medical IT Dispatch</span>
-                  <span className="text-[#087E80] font-black text-xs sm:text-sm">support@goclinicbox.in</span>
-                </div>
-                <div>
-                  <span className="text-slate-600 block text-xs uppercase font-black">Operational Hours</span>
-                  <span className="text-black font-extrabold text-xs">24/7 Clinical Systems Operations</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(false)}
-                className="px-5 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black cursor-pointer shadow-xs"
-              >
-                Close Support
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </header>
   );
 }
