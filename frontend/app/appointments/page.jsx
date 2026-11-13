@@ -463,6 +463,9 @@ function AppointmentsContent() {
               <AppointmentListView
                 appointments={filteredAppointments}
                 selectedDate={selectedDate}
+                doctors={doctors}
+                doctorFilter={doctorFilter}
+                setDoctorFilter={setDoctorFilter}
                 onSelectAppointment={setSelectedAppointmentForDetails}
                 onReschedule={(apt) => setSelectedAppointmentForReschedule(apt)}
                 onCancel={(apt) => setSelectedAppointmentForCancel(apt)}

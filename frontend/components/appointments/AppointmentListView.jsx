@@ -24,6 +24,9 @@ import { useApp } from '@/context/AppContext';
 export default function AppointmentListView({
   appointments = [],
   selectedDate,
+  doctors = [],
+  doctorFilter = 'All Doctors',
+  setDoctorFilter,
   onSelectAppointment,
   onReschedule,
   onCancel,
@@ -174,6 +177,23 @@ export default function AppointmentListView({
               </button>
             )}
           </div>
+
+          {/* Doctor Filter */}
+          {doctors && doctors.length > 0 && setDoctorFilter && (
+            <select
+              value={doctorFilter || 'All Doctors'}
+              onChange={(e) => setDoctorFilter(e.target.value)}
+              title="Filter by doctor"
+              className="text-xs px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80] cursor-pointer"
+            >
+              <option value="All Doctors">All Doctors</option>
+              {doctors.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             value={statusFilter}
