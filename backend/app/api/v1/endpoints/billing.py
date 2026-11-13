@@ -203,13 +203,23 @@ def get_invoices(
             or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "receptionist"),
             Invoice.invoice_type != "Consultation",
         )
-    elif not is_super:
-        # Non-super-admin (Receptionist, general staff) CANNOT see pharmacist/pharmacy invoices.
-        # Only Pharmacist and Super Admin can see Pharmacist invoices.
+    elif user_role == "receptionist":
+        # Receptionist ONLY sees Receptionist / Front Desk / Consultation bills.
+        # Pharmacist bills and invoices are strictly excluded.
         query = query.filter(
             Invoice.invoice_type.notin_(["Pharmacy", "Medicines"]),
             or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "pharmacist"),
             ~Invoice.received_by.ilike("%Pharmacist%"),
+        )
+    elif not is_super:
+        # Other non-super-admin roles cannot see receptionist or pharmacist bills.
+        # Receptionist bills are only seen by Receptionist and Super Admin.
+        # Pharmacist bills are only seen by Pharmacist and Super Admin.
+        query = query.filter(
+            Invoice.invoice_type.notin_(["Pharmacy", "Medicines", "Consultation"]),
+            or_(Invoice.created_by_role.is_(None), Invoice.created_by_role.notin_(["pharmacist", "receptionist"])),
+            ~Invoice.received_by.ilike("%Pharmacist%"),
+            ~Invoice.received_by.ilike("%Receptionist%"),
         )
 
     if date:
@@ -275,12 +285,20 @@ def get_billing_analytics(
             and i.created_by_role != "receptionist"
             and i.invoice_type != "Consultation"
         ]
-    elif not is_super:
+    elif user_role == "receptionist":
         invoices = [
             i for i in invoices
             if i.invoice_type not in ("Pharmacy", "Medicines")
             and i.created_by_role != "pharmacist"
             and "Pharmacist" not in (i.received_by or "")
+        ]
+    elif not is_super:
+        invoices = [
+            i for i in invoices
+            if i.invoice_type not in ("Pharmacy", "Medicines", "Consultation")
+            and i.created_by_role not in ("pharmacist", "receptionist")
+            and "Pharmacist" not in (i.received_by or "")
+            and "Receptionist" not in (i.received_by or "")
         ]
 
     allowed_inv_ids = {i.id for i in invoices}
@@ -608,7 +626,16 @@ def get_receptionist_cash_ledger(
 ):
     """
     Detailed Cash Ledger received by receptionist(s) for admin tracking & daily reconciliation.
+    Restricted: Only Receptionist and Super Admin can access receptionist cash ledger.
     """
+    user_role = (current_user.role or "").lower() if current_user else ""
+    is_super = getattr(current_user, "is_super_admin", False) or user_role in ("super_admin", "admin")
+    if not is_super and user_role != "receptionist":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Receptionist cash ledger can only be accessed by Receptionist and Super Admin.",
+        )
+
     today_str = datetime.now().strftime("%Y-%m-%d")
     receptionist_users = db.query(User).filter(User.role == "receptionist").all()
     default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
@@ -757,17 +784,17 @@ def get_payments(
             ).all()
         }
         pays = [p for p in pays if p.invoice_id in pharmacy_inv_ids or p.created_by_role == "pharmacist" or "Pharmacist" in (p.received_by or "")]
-    elif not is_super:
-        pharmacy_inv_ids = {
+    elif user_role == "receptionist":
+        receptionist_inv_ids = {
             row[0] for row in db.query(Invoice.id).filter(
-                or_(
-                    Invoice.invoice_type.in_(["Pharmacy", "Medicines"]),
-                    Invoice.created_by_role == "pharmacist",
-                    Invoice.received_by.ilike("%Pharmacist%"),
-                )
+                Invoice.invoice_type.notin_(["Pharmacy", "Medicines"]),
+                or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "pharmacist"),
+                ~Invoice.received_by.ilike("%Pharmacist%"),
             ).all()
         }
-        pays = [p for p in pays if p.invoice_id not in pharmacy_inv_ids and p.created_by_role != "pharmacist" and "Pharmacist" not in (p.received_by or "")]
+        pays = [p for p in pays if p.invoice_id in receptionist_inv_ids and p.created_by_role != "pharmacist" and "Pharmacist" not in (p.received_by or "")]
+    elif not is_super:
+        pays = []
 
     return [format_payment(p) for p in pays]
 
@@ -826,18 +853,24 @@ def get_invoice_by_id(
         or inv.created_by_role == "pharmacist"
         or "Pharmacist" in (inv.received_by or "")
     )
+    is_receptionist_invoice = (
+        (inv.created_by_role or "").lower() == "receptionist"
+        or "receptionist" in (inv.received_by or "").lower()
+        or inv.invoice_type == "Consultation"
+        or not is_pharmacy_invoice
+    )
 
-    if user_role == "pharmacist" and not is_pharmacy_invoice:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. Pharmacists cannot access receptionist invoices.",
-        )
-
-    if not is_super and user_role != "pharmacist" and is_pharmacy_invoice:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied. Pharmacy invoices can only be accessed by Pharmacists and Super Admins.",
-        )
+    if not is_super:
+        if is_receptionist_invoice and user_role != "receptionist":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Receptionist bills and invoices can only be accessed by Receptionist and Super Admin.",
+            )
+        if is_pharmacy_invoice and user_role != "pharmacist":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Pharmacy invoices can only be accessed by Pharmacists and Super Admins.",
+            )
 
     return format_invoice(inv)
 

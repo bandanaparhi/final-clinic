@@ -79,9 +79,8 @@ export default function BillingPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Strict role scoping of invoices:
-  // - Pharmacist is separate: ONLY sees Pharmacy / Medicines bills; NEVER receptionist bills.
-  // - Receptionist NEVER sees Pharmacy / Medicines bills.
-  // - Super Admin sees all bills.
+  // - Receptionist bills and invoices can ONLY be seen by Receptionist and Super Admin.
+  // - Pharmacist bills and invoices can ONLY be seen by Pharmacist and Super Admin.
   const scopedInvoices = useMemo(() => {
     if (isPharmacist) {
       return invoices.filter((inv) => isPharmacyInvoice(inv));
@@ -89,10 +88,10 @@ export default function BillingPage() {
     if (isReceptionist) {
       return invoices.filter((inv) => !isPharmacyInvoice(inv));
     }
-    if (!isSuperAdmin) {
-      return invoices.filter((inv) => !isPharmacyInvoice(inv));
+    if (isSuperAdmin) {
+      return invoices;
     }
-    return invoices;
+    return [];
   }, [invoices, isPharmacist, isReceptionist, isSuperAdmin, isPharmacyInvoice]);
 
   // Tabs & Filters
@@ -554,6 +553,8 @@ export default function BillingPage() {
       title={
         isPharmacist
           ? 'Pharmacy Dispensing & Billing'
+          : isReceptionist
+          ? 'Receptionist Billing & Cash Desk'
           : isInvoicePage
           ? 'Invoices & Receipts'
           : 'Billing & Invoicing'
@@ -561,6 +562,8 @@ export default function BillingPage() {
       subtitle={
         isPharmacist
           ? 'Independent pharmacy register for prescription medicines, batch dispensing sales, and payment collections.'
+          : isReceptionist
+          ? 'Front desk billing register for patient consultations, OPD fees, and payments received.'
           : isInvoicePage
           ? 'Comprehensive register of all patient invoices, consultation fees, medicines, and clinical services.'
           : 'Comprehensive clinical OPD billing, itemized invoices, payment collections, and receipts.'
@@ -581,10 +584,12 @@ export default function BillingPage() {
           onTabChange={setActiveTab}
           counts={counts}
           isPharmacist={isPharmacist}
+          isReceptionist={isReceptionist}
+          isSuperAdmin={isSuperAdmin}
         />
 
-        {/* Receptionist Cash Reconciliation Banner (Hidden for Pharmacist) */}
-        {!isPharmacist && (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') && (
+        {/* Receptionist Cash Reconciliation Banner (Strictly Receptionist & Super Admin Only) */}
+        {(isReceptionist || isSuperAdmin) && (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') && (
           <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-amber-200 text-amber-900 flex items-center justify-center shrink-0 border border-amber-300">
@@ -632,8 +637,8 @@ export default function BillingPage() {
           </div>
         )}
 
-        {/* Receptionist UPI Reconciliation Banner (Hidden for Pharmacist) */}
-        {!isPharmacist && (activeTab === 'receptionist_upi' || activeTab === 'receptionist-upi') && (
+        {/* Receptionist UPI Reconciliation Banner (Strictly Receptionist & Super Admin Only) */}
+        {(isReceptionist || isSuperAdmin) && (activeTab === 'receptionist_upi' || activeTab === 'receptionist-upi') && (
           <div className="bg-blue-50 border border-blue-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-blue-200 text-blue-900 flex items-center justify-center shrink-0 border border-blue-300">
