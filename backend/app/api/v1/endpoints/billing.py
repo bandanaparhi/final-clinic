@@ -1098,7 +1098,7 @@ def create_invoice(
     p_phone = (payload.patientPhone or payload.patient_phone or "").strip()
     p_id = payload.patientId or payload.patient_id
     doc_id = payload.doctorId or payload.doctor_id
-    doc_name = (payload.doctorName or payload.doctor_name or "Dr. Abhishek Sharma").strip()
+    doc_name = (payload.doctorName or payload.doctor_name or "Dr. Abhishek Anand").strip()
     doc_specialty = payload.doctorSpecialty or payload.doctor_specialty or "General OPD"
 
     existing_patient = None
@@ -1393,7 +1393,7 @@ def record_payment(
                 avatar=initials,
                 avatar_bg="bg-teal-600",
                 mobile=inv.patient_phone or "+91 98000 00000",
-                doctor=inv.doctor_name or "Dr. Abhishek Sharma",
+                doctor=inv.doctor_name or "Dr. Abhishek Anand",
                 type=inv.doctor_specialty or "General OPD",
                 created_at=datetime.utcnow(),
             )

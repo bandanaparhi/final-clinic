@@ -29,25 +29,51 @@ export default function DoctorRevenueChart() {
   const activePeriod = period || revenuePeriod || 'Month';
 
   const docAnalytics = dashboardMetrics?.revenue_analytics?.doctors?.[activePeriod] || {
-    total: dashboardMetrics?.total_revenue ?? 0,
+    total: 0,
     doctors: [
-      { name: 'Dr. Rajesh Sharma', revenue: 19059 },
-      { name: 'Dr. Priya Venkat', revenue: 1500 },
+      { name: 'Dr. Abhishek Anand', revenue: 0 },
+      { name: 'Dr. Rajesh Sharma', revenue: 0 },
     ],
   };
 
-  const totalRevenue = docAnalytics?.total ?? 0;
   const rawDoctors = docAnalytics?.doctors || [];
 
+  // Exclude unwanted generic entries like "General Physician" or pharmacy items
+  const validDoctors = rawDoctors.filter(
+    (doc) => doc && doc.name && !doc.name.toLowerCase().includes('general physician')
+  );
+
+  // Group and normalize doctor names to guarantee no duplicates
+  const doctorMap = new Map();
+  validDoctors.forEach((doc) => {
+    let canonicalName = (doc.name || '').trim();
+    if (canonicalName.toLowerCase().includes('abhishek')) {
+      canonicalName = 'Dr. Abhishek Anand';
+    } else if (canonicalName.toLowerCase().includes('rajesh')) {
+      canonicalName = 'Dr. Rajesh Sharma';
+    }
+    const current = doctorMap.get(canonicalName) || 0;
+    doctorMap.set(canonicalName, current + (Number(doc.revenue) || 0));
+  });
+
+  // Ensure all registered clinic doctors exist in the list
+  if (!doctorMap.has('Dr. Abhishek Anand')) doctorMap.set('Dr. Abhishek Anand', 0);
+  if (!doctorMap.has('Dr. Rajesh Sharma')) doctorMap.set('Dr. Rajesh Sharma', 0);
+
+  // Sort descending by revenue
+  const sortedDoctors = Array.from(doctorMap.entries())
+    .map(([name, rev]) => ({ name, revenue: Math.round(rev) }))
+    .sort((a, b) => b.revenue - a.revenue);
+
+  const totalCalculated = sortedDoctors.reduce((acc, d) => acc + d.revenue, 0);
+  const displayTotal = (docAnalytics?.total && docAnalytics.total > 0) ? docAnalytics.total : totalCalculated;
+
   // Format data for bar chart
-  const chartData = rawDoctors.map((doc, idx) => {
-    // Shorten name for chart axis: "Dr. Rajesh Sharma" -> "Dr. Rajesh"
-    const parts = doc.name.split(' ');
-    const shortName = parts.length > 2 ? `${parts[0]} ${parts[1]}` : doc.name;
-    const share = totalRevenue > 0 ? Math.round((doc.revenue / totalRevenue) * 100) : 0;
+  const chartData = sortedDoctors.map((doc, idx) => {
+    const share = displayTotal > 0 ? Math.round((doc.revenue / displayTotal) * 100) : 0;
     return {
       name: doc.name,
-      shortName,
+      shortName: doc.name,
       revenue: doc.revenue,
       share: `${share}%`,
       color: COLORS[idx % COLORS.length],
@@ -120,7 +146,7 @@ export default function DoctorRevenueChart() {
         {/* Value and Subtitle */}
         <div className="flex items-baseline gap-2 mt-1 leading-none">
           <span className="text-2xl sm:text-3xl font-black text-black tracking-tight leading-none">
-            ₹{totalRevenue.toLocaleString()}
+            ₹{displayTotal.toLocaleString()}
           </span>
           <span className="text-xs font-bold text-slate-800">
             {periodSubtitle}
@@ -135,7 +161,7 @@ export default function DoctorRevenueChart() {
             <BarChart
               data={chartData}
               layout="vertical"
-              margin={{ top: 2, right: 12, left: -10, bottom: 0 }}
+              margin={{ top: 2, right: 12, left: -4, bottom: 0 }}
             >
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E2E8F0" />
               <XAxis
@@ -150,7 +176,7 @@ export default function DoctorRevenueChart() {
                 dataKey="shortName"
                 axisLine={false}
                 tickLine={false}
-                width={80}
+                width={120}
                 tick={{ fill: '#0F172A', fontSize: 11, fontWeight: 700 }}
               />
               <Tooltip content={<CustomTooltip />} />
@@ -170,7 +196,7 @@ export default function DoctorRevenueChart() {
 
       {/* Doctor Breakdown List */}
       <div className="pt-2 border-t border-slate-200 space-y-1.5">
-        {chartData.slice(0, 2).map((doc) => (
+        {chartData.map((doc) => (
           <div
             key={doc.name}
             className="flex items-center justify-between text-xs font-bold leading-none"

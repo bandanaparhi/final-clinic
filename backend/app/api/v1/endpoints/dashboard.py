@@ -165,9 +165,48 @@ def get_dashboard_metrics(
         doc_totals = {}
         med_rev = 0.0
         srv_totals = {}
+
+        # Pre-seed registered active doctors so registered doctors always appear in chart
+        try:
+            active_doctors = db.query(Doctor).filter(Doctor.status != "Inactive").all()
+            for d in active_doctors:
+                doc_totals[d.name] = 0.0
+        except Exception:
+            doc_totals["Dr. Abhishek Anand"] = 0.0
+            doc_totals["Dr. Rajesh Sharma"] = 0.0
+
         for inv in inv_list:
-            doc = inv.doctor_name or "General Physician"
-            doc_totals[doc] = doc_totals.get(doc, 0.0) + (inv.net_payable or 0.0)
+            is_pharmacy_invoice = (
+                inv.invoice_type in ("Pharmacy", "Medicines")
+                or (inv.id and inv.id.startswith("DSP-"))
+                or ("pharmacist" in (inv.received_by or "").lower())
+                or ((inv.created_by_role or "").lower() == "pharmacist")
+            )
+
+            # Compute doctor revenue ONLY from clinical consultation / OPD invoices
+            if not is_pharmacy_invoice and inv.doctor_name:
+                doc_name = inv.doctor_name.strip()
+                if "abhishek" in doc_name.lower():
+                    doc_name = "Dr. Abhishek Anand"
+                elif "rajesh" in doc_name.lower():
+                    doc_name = "Dr. Rajesh Sharma"
+
+                # Doctor consultation / professional fee amount
+                consult_amt = 0.0
+                if inv.items:
+                    for it in inv.items:
+                        cat = (it.get("category") or "").strip().lower()
+                        if "med" not in cat and "pharm" not in cat:
+                            consult_amt += float(it.get("total") or 0.0)
+                else:
+                    med_val = inv.subtotal_medicines or 0.0
+                    srv_val = (inv.subtotal_services or inv.subtotal or inv.net_payable or 0.0) - med_val
+                    consult_amt = srv_val if srv_val > 0 else (inv.net_payable or 0.0)
+
+                if consult_amt <= 0 and inv.net_payable:
+                    consult_amt = float(inv.net_payable)
+
+                doc_totals[doc_name] = doc_totals.get(doc_name, 0.0) + consult_amt
             
             # Line items breakdown
             items = inv.items or []

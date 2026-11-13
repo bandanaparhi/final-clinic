@@ -416,11 +416,23 @@ def get_reports_overview(
     # Top Doctors by Revenue
     doc_rev: Dict[str, Dict[str, Any]] = {}
     for inv in curr_invoices:
-        d_name = inv.doctor_name or "General Physician"
+        is_pharm = (
+            inv.invoice_type in ("Pharmacy", "Medicines")
+            or (inv.id and inv.id.startswith("DSP-"))
+            or ("pharmacist" in (inv.received_by or "").lower())
+        )
+        if is_pharm or not inv.doctor_name:
+            continue
+        d_name = inv.doctor_name.strip()
+        if "abhishek" in d_name.lower():
+            d_name = "Dr. Abhishek Anand"
+        elif "rajesh" in d_name.lower():
+            d_name = "Dr. Rajesh Sharma"
+
         if d_name not in doc_rev:
             doc_rev[d_name] = {
                 "doctor_name": d_name,
-                "specialty": inv.doctor_specialty or "OPD",
+                "specialty": inv.doctor_specialty or ("Dermatology" if "Abhishek" in d_name else "Cardiology"),
                 "consultations": 0,
                 "revenue": 0.0,
             }
@@ -560,11 +572,23 @@ def get_financial_reports(
     # 1. Doctor-wise Revenue
     doc_stats: Dict[str, Dict[str, Any]] = {}
     for inv in invoices:
-        d_name = inv.doctor_name or "General Physician"
+        is_pharm = (
+            inv.invoice_type in ("Pharmacy", "Medicines")
+            or (inv.id and inv.id.startswith("DSP-"))
+            or ("pharmacist" in (inv.received_by or "").lower())
+        )
+        if is_pharm or not inv.doctor_name:
+            continue
+        d_name = inv.doctor_name.strip()
+        if "abhishek" in d_name.lower():
+            d_name = "Dr. Abhishek Anand"
+        elif "rajesh" in d_name.lower():
+            d_name = "Dr. Rajesh Sharma"
+
         if d_name not in doc_stats:
             doc_stats[d_name] = {
                 "doctor_name": d_name,
-                "specialty": inv.doctor_specialty or "General OPD",
+                "specialty": inv.doctor_specialty or ("Dermatology" if "Abhishek" in d_name else "Cardiology"),
                 "consultations_count": 0,
                 "consultation_fees": 0.0,
                 "procedure_fees": 0.0,
