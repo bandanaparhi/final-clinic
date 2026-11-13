@@ -32,6 +32,7 @@ export default function CreateInvoiceDrawer({
   initialData = null, // object for edit, null for create
 }) {
   const isEdit = Boolean(initialData);
+  const [isNewPatient, setIsNewPatient] = useState(false);
   const [patients, setPatients] = useState([]);
   const [doctors, setDoctors] = useState([]);
   const [isMedicineModalOpen, setIsMedicineModalOpen] = useState(false);
@@ -361,9 +362,9 @@ export default function CreateInvoiceDrawer({
     const newInvoice = {
       id: formData.invoiceNumber,
       invoiceNumber: formData.invoiceNumber,
-      patientId: formData.patientId,
-      patientName: formData.patientName,
-      patientPhone: formData.patientPhone,
+      patientId: isNewPatient ? '' : formData.patientId,
+      patientName: formData.patientName.trim(),
+      patientPhone: formData.patientPhone.trim(),
       patientAvatar: patients.find((c) => c.id === formData.patientId)?.avatar || null,
       doctorId: formData.doctorId,
       doctorName: formData.doctorName,
@@ -491,24 +492,52 @@ export default function CreateInvoiceDrawer({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Select Patient <span className="text-rose-500">*</span>
-                  </label>
-                  <select
-                    value={formData.patientId}
-                    onChange={handlePatientSelect}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                  >
-                    {patients.length === 0 ? (
-                      <option value="">No registered patients found</option>
-                    ) : (
-                      patients.map((client) => (
-                        <option key={client.id} value={client.id}>
-                          {client.name} ({client.id})
-                        </option>
-                      ))
-                    )}
-                  </select>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
+                      {isNewPatient ? 'New Patient Name' : 'Select Patient'} <span className="text-rose-500">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNewPatient(!isNewPatient);
+                        if (!isNewPatient) {
+                          setFormData((prev) => ({ ...prev, patientId: '', patientName: '', patientPhone: '' }));
+                        } else if (patients.length > 0) {
+                          const p = patients[0];
+                          setFormData((prev) => ({ ...prev, patientId: p.id, patientName: p.name, patientPhone: p.phone || '' }));
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-[#087E80] hover:underline"
+                    >
+                      {isNewPatient ? '← Select Existing' : '+ Add New Patient'}
+                    </button>
+                  </div>
+                  {isNewPatient ? (
+                    <input
+                      type="text"
+                      placeholder="e.g. Ramesh Patel"
+                      value={formData.patientName}
+                      onChange={(e) => setFormData({ ...formData, patientName: e.target.value })}
+                      className="w-full text-xs px-3 py-2 border border-teal-300 rounded-lg bg-teal-50/30 focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                      required
+                    />
+                  ) : (
+                    <select
+                      value={formData.patientId}
+                      onChange={handlePatientSelect}
+                      className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    >
+                      {patients.length === 0 ? (
+                        <option value="">No registered patients found</option>
+                      ) : (
+                        patients.map((client) => (
+                          <option key={client.id} value={client.id}>
+                            {client.name} ({client.id})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  )}
                 </div>
 
                 <div>

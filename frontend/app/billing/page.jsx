@@ -17,6 +17,7 @@ import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
 import ExportInvoicesModal from '@/components/billing/ExportInvoicesModal';
 import ReceiptModal from '@/components/billing/ReceiptModal';
+import { useApp } from '@/context/AppContext';
 
 import {
   getInvoices,
@@ -32,6 +33,7 @@ import {
 
 export default function BillingPage() {
   const router = useRouter();
+  const { refreshDashboardData } = useApp() || {};
   // Main Database State
   const [invoices, setInvoices] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -260,6 +262,11 @@ export default function BillingPage() {
       }
       setEditingInvoice(null);
       await loadBillingData();
+      if (typeof refreshDashboardData === 'function') {
+        try {
+          await refreshDashboardData();
+        } catch (_) {}
+      }
     } catch (err) {
       console.error('Error saving invoice to database:', err);
       alert(`Failed to save invoice: ${err.message || 'Server error'}`);
@@ -276,6 +283,11 @@ export default function BillingPage() {
       }
       setPaymentTargetInvoice(null);
       await loadBillingData();
+      if (typeof refreshDashboardData === 'function') {
+        try {
+          await refreshDashboardData();
+        } catch (_) {}
+      }
     } catch (err) {
       console.error('Error recording payment in database:', err);
       alert(`Failed to record payment: ${err.message || 'Server error'}`);

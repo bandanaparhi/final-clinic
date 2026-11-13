@@ -1389,6 +1389,8 @@ export async function createInvoice(invoiceData) {
     const created = await res.json();
     invalidateClientCache('invoices');
     invalidateClientCache('dashboard');
+    invalidateClientCache('patients');
+    invalidateClientCache('appointments');
     return normalizeInvoice(created);
   } catch (err) {
     console.error('Error creating invoice:', err);
@@ -1425,6 +1427,8 @@ export async function updateInvoice(invoiceId, invoiceData) {
     const updated = await res.json();
     invalidateClientCache('invoices');
     invalidateClientCache('dashboard');
+    invalidateClientCache('patients');
+    invalidateClientCache('appointments');
     return normalizeInvoice(updated);
   } catch (err) {
     console.error('Error updating invoice:', err);
@@ -1457,6 +1461,8 @@ export async function recordInvoicePayment(invoiceId, paymentData) {
     const updated = await res.json();
     invalidateClientCache('invoices');
     invalidateClientCache('dashboard');
+    invalidateClientCache('patients');
+    invalidateClientCache('appointments');
     return normalizeInvoice(updated);
   } catch (err) {
     console.error('Error recording payment:', err);
@@ -1476,6 +1482,8 @@ export async function cancelInvoice(invoiceId, reason) {
     const updated = await res.json();
     invalidateClientCache('invoices');
     invalidateClientCache('dashboard');
+    invalidateClientCache('patients');
+    invalidateClientCache('appointments');
     return normalizeInvoice(updated);
   } catch (err) {
     console.error('Error cancelling invoice:', err);
@@ -1501,6 +1509,8 @@ export async function refundInvoice(invoiceId, refundData) {
     const updated = await res.json();
     invalidateClientCache('invoices');
     invalidateClientCache('dashboard');
+    invalidateClientCache('patients');
+    invalidateClientCache('appointments');
     return normalizeInvoice(updated);
   } catch (err) {
     console.error('Error refunding invoice:', err);

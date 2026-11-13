@@ -35,6 +35,7 @@ import {
   CalendarClock,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
+import { useApp } from '@/context/AppContext';
 import {
   getPatients,
   getDoctors,
@@ -83,6 +84,7 @@ export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
 function NewInvoiceForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { refreshDashboardData } = useApp() || {};
 
   const queryPatientId = searchParams?.get('patientId') || searchParams?.get('patient');
   const queryPatientName = searchParams?.get('patientName') || searchParams?.get('name');
@@ -642,6 +644,11 @@ function NewInvoiceForm() {
       }
 
       const created = await createInvoice(payload);
+      if (typeof refreshDashboardData === 'function') {
+        try {
+          await refreshDashboardData();
+        } catch (_) {}
+      }
 
       // Schedule Optional Follow-up Appointment if enabled
       let followUpMsg = '';
@@ -652,7 +659,7 @@ function NewInvoiceForm() {
             const folApt = await createAppointment({
               patient_name: payload.patientName,
               patient_phone: payload.patientPhone || undefined,
-              patient_id: payload.patientId || undefined,
+              patient_id: payload.patientId || created.patientId || created.patient_id || undefined,
               doctor_id: payload.doctorId || undefined,
               doctor_name: payload.doctorName || undefined,
               specialization: payload.doctorSpecialty || 'General OPD',
@@ -669,7 +676,7 @@ function NewInvoiceForm() {
                 existingF.unshift({
                   id: `FOL-${Date.now()}`,
                   patientName: payload.patientName,
-                  patientId: payload.patientId || folApt.patientId || folApt.patient_id || '',
+                  patientId: payload.patientId || folApt.patientId || folApt.patient_id || created.patientId || '',
                   patientPhone: payload.patientPhone || '',
                   doctorName: payload.doctorName,
                   specialization: payload.doctorSpecialty,
@@ -688,8 +695,9 @@ function NewInvoiceForm() {
         }
       }
 
+      const assignedUhid = created.patientId || created.patient_id || payload.patientId || '';
       setSuccessMessage(
-        `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} ${!patientId ? `New patient "${patientName}" added to hospital database.` : ''}`
+        `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} Patient "${created.patientName || patientName}" (${assignedUhid}) added to database.`
       );
       setTimeout(() => {
         const dest = `/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`;

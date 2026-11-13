@@ -9,8 +9,10 @@ from sqlalchemy import or_, func, desc
 from app.db.session import get_db
 from app.models.billing import Invoice, Payment
 from app.models.service import ClinicalService
+from app.models.patient import Patient
 from app.models.auth import User
 from app.api.deps import require_permission
+from app.api.v1.endpoints.patients import generate_daily_patient_id
 from app.core.cache import fast_cache
 from app.schemas.billing import (
     InvoiceCreate,
@@ -588,6 +590,71 @@ def create_invoice(
         med_suffix = " (incl. Medicines)" if has_meds else ""
         summary_items = f"{len(items)} items{med_suffix}"
 
+    # 1. Resolve or register patient in PostgreSQL database
+    p_name = (payload.patientName or payload.patient_name or "").strip()
+    p_phone = (payload.patientPhone or payload.patient_phone or "").strip()
+    p_id = payload.patientId or payload.patient_id
+    doc_id = payload.doctorId or payload.doctor_id
+    doc_name = (payload.doctorName or payload.doctor_name or "Dr. Abhishek Sharma").strip()
+    doc_specialty = payload.doctorSpecialty or payload.doctor_specialty or "General OPD"
+
+    existing_patient = None
+    if p_id:
+        existing_patient = db.query(Patient).filter(Patient.id == p_id).first()
+
+    if not existing_patient and p_phone:
+        clean_digits = re.sub(r'\D', '', p_phone)
+        if len(clean_digits) >= 10:
+            existing_patient = db.query(Patient).filter(
+                Patient.mobile.ilike(f"%{clean_digits[-10:]}%")
+            ).order_by(Patient.created_at.desc()).first()
+
+    if not existing_patient and p_name:
+        existing_patient = db.query(Patient).filter(
+            Patient.name.ilike(p_name)
+        ).order_by(Patient.created_at.desc()).first()
+
+    if existing_patient:
+        p_id = existing_patient.id
+        p_name = existing_patient.name or p_name
+        # Update mobile/doctor on existing record if missing or placeholder
+        if p_phone and (not existing_patient.mobile or existing_patient.mobile in ("+91 98000 00000", "+91 9800000000")):
+            existing_patient.mobile = p_phone
+        if doc_name and not existing_patient.doctor:
+            existing_patient.doctor = doc_name
+    elif p_name:
+        # Generate meaningful daily sequential UHID (e.g. UHID-YYYYMMDD-001) and add new patient
+        p_id = generate_daily_patient_id(db, payload.date)
+        name_parts = p_name.split()
+        initials = "".join([p[0].upper() for p in name_parts[:2]]) if name_parts else "PT"
+        new_patient = Patient(
+            id=p_id,
+            name=p_name,
+            avatar=initials,
+            avatar_bg="bg-teal-600",
+            mobile=p_phone or "+91 98000 00000",
+            doctor=doc_name,
+            type=doc_specialty or summary_service or "General OPD",
+            created_at=datetime.utcnow(),
+        )
+        db.add(new_patient)
+        db.flush()
+    elif not p_id:
+        p_id = generate_daily_patient_id(db, payload.date)
+        p_name = "Walk-in Patient"
+        new_patient = Patient(
+            id=p_id,
+            name=p_name,
+            avatar="WP",
+            avatar_bg="bg-teal-600",
+            mobile=p_phone or "+91 98000 00000",
+            doctor=doc_name,
+            type=doc_specialty or summary_service or "General OPD",
+            created_at=datetime.utcnow(),
+        )
+        db.add(new_patient)
+        db.flush()
+
     invoice = Invoice(
         id=inv_id,
         invoice_number=inv_number,
@@ -595,12 +662,12 @@ def create_invoice(
         time=payload.time or "10:30 AM",
         due_date=payload.dueDate or payload.due_date or payload.date,
         invoice_type=payload.invoiceType or payload.invoice_type or "Consultation",
-        patient_id=payload.patientId or payload.patient_id,
-        patient_name=payload.patientName or payload.patient_name,
-        patient_phone=payload.patientPhone or payload.patient_phone,
-        doctor_id=payload.doctorId or payload.doctor_id,
-        doctor_name=payload.doctorName or payload.doctor_name,
-        doctor_specialty=payload.doctorSpecialty or payload.doctor_specialty or "General OPD",
+        patient_id=p_id,
+        patient_name=p_name,
+        patient_phone=p_phone,
+        doctor_id=doc_id,
+        doctor_name=doc_name,
+        doctor_specialty=doc_specialty,
         items=items,
         services=payload.services or [],
         medicines=payload.medicines or [],
@@ -633,8 +700,8 @@ def create_invoice(
             id=pay_id,
             invoice_id=inv_id,
             invoice_number=inv_number,
-            patient_id=payload.patientId or payload.patient_id,
-            patient_name=payload.patientName or payload.patient_name,
+            patient_id=p_id,
+            patient_name=p_name,
             amount=amt_paid,
             method=p_method,
             transaction_reference=p_ref or f"REC-{inv_number}",
@@ -647,8 +714,10 @@ def create_invoice(
 
     db.commit()
     db.refresh(invoice)
+    fast_cache.invalidate_prefix("patients")
     fast_cache.invalidate_prefix("billing")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
     return format_invoice(invoice)
 
 
@@ -774,6 +843,40 @@ def record_payment(
     else:
         inv.payment_status = "Partially Paid"
 
+    # Ensure patient is linked or registered in PostgreSQL database
+    if not inv.patient_id or not db.query(Patient).filter(Patient.id == inv.patient_id).first():
+        pat = None
+        if inv.patient_phone:
+            clean_digits = re.sub(r'\D', '', inv.patient_phone)
+            if len(clean_digits) >= 10:
+                pat = db.query(Patient).filter(
+                    Patient.mobile.ilike(f"%{clean_digits[-10:]}%")
+                ).order_by(Patient.created_at.desc()).first()
+        if not pat and inv.patient_name:
+            pat = db.query(Patient).filter(
+                Patient.name.ilike(inv.patient_name.strip())
+            ).order_by(Patient.created_at.desc()).first()
+
+        if pat:
+            inv.patient_id = pat.id
+        elif inv.patient_name:
+            new_uhid = generate_daily_patient_id(db, payload.date or inv.date)
+            name_parts = inv.patient_name.strip().split()
+            initials = "".join([p[0].upper() for p in name_parts[:2]]) if name_parts else "PT"
+            new_pat = Patient(
+                id=new_uhid,
+                name=inv.patient_name.strip(),
+                avatar=initials,
+                avatar_bg="bg-teal-600",
+                mobile=inv.patient_phone or "+91 98000 00000",
+                doctor=inv.doctor_name or "Dr. Abhishek Sharma",
+                type=inv.doctor_specialty or "General OPD",
+                created_at=datetime.utcnow(),
+            )
+            db.add(new_pat)
+            db.flush()
+            inv.patient_id = new_pat.id
+
     pay_id = f"PAY-{datetime.utcnow().strftime('%Y%m%d')}-{int(time.time()*1000) % 10000:04d}"
     payment_record = Payment(
         id=pay_id,
@@ -793,8 +896,10 @@ def record_payment(
 
     db.commit()
     db.refresh(inv)
+    fast_cache.invalidate_prefix("patients")
     fast_cache.invalidate_prefix("billing")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
     return format_invoice(inv)
 
 
