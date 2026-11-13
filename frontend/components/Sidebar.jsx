@@ -113,7 +113,6 @@ export default function Sidebar() {
       { name: 'Appointments', href: '/appointments', icon: Calendar },
       { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
       { name: 'Patients', href: '/clients', icon: Users },
-      { name: 'Doctors', href: '/staff', icon: UserCheck },
       { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
       { name: 'Consultations', href: '/consultation', icon: Stethoscope },
       { name: 'Prescriptions', href: '/prescriptions', icon: Pill },

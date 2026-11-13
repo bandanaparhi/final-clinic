@@ -176,8 +176,8 @@ export default function StaffPage() {
 
   return (
     <DashboardLayout
-      title="Doctors & Medical Staff"
-      subtitle="Doctor registry, OPD cabin allocations and customizable daily slot schedules"
+      title="Doctor Availability & Staff"
+      subtitle="Doctor availability rosters, OPD room allocations and daily consultation schedules"
       actionButton={addDoctorButton}
     >
       <div className="w-full min-w-0 space-y-4">
