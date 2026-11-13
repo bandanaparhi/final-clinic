@@ -367,30 +367,48 @@ function NewAppointmentForm() {
     // Appointment booking time defaults to the selected OPD session's startTime
     const actualBookingTime = activeSlot?.startTime || startTime || getActualCurrentTime();
 
+    const activeDocFee = consultationFee || currentDoctor?.consultationFee || currentDoctor?.consultation_fee || 500;
+    const cleanFeeNum = parseInt(String(activeDocFee).replace(/[^\d]/g, ''), 10) || 500;
+
     const payload = {
       patientId: isNewPatient ? undefined : (patientId || undefined),
       patient_id: isNewPatient ? undefined : (patientId || undefined),
       isNewPatient: Boolean(isNewPatient || !patientId),
+      is_new_patient: Boolean(isNewPatient || !patientId),
       forceNewUhid: Boolean(isNewPatient || !patientId),
       patientName: patientName.trim(),
+      patient_name: patientName.trim(),
       patientPhone: patientPhone.trim() || undefined,
+      patient_phone: patientPhone.trim() || undefined,
       patientDob: dob || undefined,
+      patient_dob: dob || undefined,
       patientBloodGroup: bloodGroup || undefined,
+      patient_blood_group: bloodGroup || undefined,
       patientGender: gender || undefined,
+      patient_gender: gender || undefined,
       patientAge: age ? parseInt(age, 10) : undefined,
+      patient_age: age ? parseInt(age, 10) : undefined,
       patientEmail: email.trim() || undefined,
+      patient_email: email.trim() || undefined,
       patientAddress: address.trim() || undefined,
+      patient_address: address.trim() || undefined,
       doctorId: currentDoctor.id,
+      doctor_id: currentDoctor.id,
       doctorName: currentDoctor.name,
+      doctor_name: currentDoctor.name,
       specialization: currentDoctor.specialization || 'General OPD',
       date: date,
       startTime: actualBookingTime,
+      start_time: actualBookingTime,
       preferredTimeSlot: actualBookingTime,
       preferred_time_slot: actualBookingTime,
       endTime: activeSlot.endTime,
+      end_time: activeSlot.endTime,
       appointmentType: appointmentType,
+      appointment_type: appointmentType,
       status: 'Scheduled',
       notes: notes.trim() || undefined,
+      consultationFee: cleanFeeNum,
       bookedAt: new Date().toLocaleString('en-IN', {
         day: 'numeric',
         month: 'short',
@@ -401,27 +419,34 @@ function NewAppointmentForm() {
     };
 
     try {
-      const result = await createAppointment(payload);
-      const pId = result.patientId || result.patient_id || payload.patient_id;
-      const pName = result.patientName || result.patient_name || payload.patientName || patientName.trim();
-      const pPhone = result.patientPhone || result.patient_phone || payload.patientPhone || patientPhone.trim();
-      const dId = result.doctorId || result.doctor_id || currentDoctor?.id;
-      const dName = result.doctorName || result.doctor_name || currentDoctor?.name || '';
-      const dSpec = result.specialization || currentDoctor?.specialization || '';
+      // Do NOT insert in DB yet! The appointment is saved to DB only after payment is completed.
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('pending_appointment_booking', JSON.stringify(payload));
+      }
+
+      const pId = payload.patientId || '';
+      const pName = payload.patientName;
+      const pPhone = payload.patientPhone || '';
+      const dId = payload.doctorId;
+      const dName = payload.doctorName;
+      const dSpec = payload.specialization;
+      const fee = payload.consultationFee;
+
       setSuccessMessage(
-        `Appointment booked successfully! Daily Queue Token: ${result.token || '#1'} (Patient: ${pName}). Redirecting to billing for doctor fees...`
+        `Appointment details saved! Redirecting to collect doctor consultation fee of ₹${fee}. The appointment will be saved in the database once payment is complete.`
       );
+
       setTimeout(() => {
-        const dest = `/invoices/new?patientId=${encodeURIComponent(pId || '')}&patientName=${encodeURIComponent(pName || '')}&patientPhone=${encodeURIComponent(pPhone || '')}&doctorId=${encodeURIComponent(dId || '')}&doctorName=${encodeURIComponent(dName || '')}&doctorSpecialty=${encodeURIComponent(dSpec || '')}&appointmentId=${encodeURIComponent(result.id || '')}&type=Consultation`;
+        const dest = `/invoices/new?patientId=${encodeURIComponent(pId)}&patientName=${encodeURIComponent(pName)}&patientPhone=${encodeURIComponent(pPhone)}&doctorId=${encodeURIComponent(dId)}&doctorName=${encodeURIComponent(dName)}&doctorSpecialty=${encodeURIComponent(dSpec)}&fee=${encodeURIComponent(fee)}&pendingAppointment=true&type=Consultation`;
         if (typeof window !== 'undefined') {
           window.location.assign(dest);
         } else {
           router.push(dest);
         }
-      }, 800);
+      }, 700);
     } catch (err) {
-      console.error('Failed to create appointment:', err);
-      setErrorMessage(err.message || 'Failed to persist appointment to database.');
+      console.error('Failed to prepare appointment for payment:', err);
+      setErrorMessage(err.message || 'Failed to prepare appointment for payment.');
       setIsSubmitting(false);
     }
   };
@@ -1099,12 +1124,12 @@ function NewAppointmentForm() {
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Booking in Database...</span>
+                  <span>Preparing Billing &amp; Payment...</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Save Changes &amp; Confirm Booking</span>
+                  <span>Save Changes &amp; Proceed to Payment</span>
                 </>
               )}
             </button>

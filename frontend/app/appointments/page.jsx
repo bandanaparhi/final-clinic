@@ -201,22 +201,25 @@ function AppointmentsContent() {
     return maxSerial > 0 ? maxSerial + 1 : appointments.length + 1;
   }, [appointments]);
 
-  // Permanently save new appointment to PostgreSQL database
-  const handleSaveNewAppointment = async (newRecord) => {
+  // Prepares appointment for billing; permanently saves in DB only after payment is complete
+  const handleSaveNewAppointment = (newRecord) => {
     try {
-      const savedRecord = await createAppointment(newRecord);
-      setAppointments((prev) => [...prev, savedRecord]);
-      showToast(`Appointment ${savedRecord.token || ''} saved! Redirecting to billing for doctor fees...`);
-      refreshAppointmentsFromDb();
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('pending_appointment_booking', JSON.stringify(newRecord));
+      }
       setIsNewAppointmentModalOpen(false);
-      const pId = savedRecord.patientId || savedRecord.patient_id || newRecord.patientId || newRecord.patient_id;
-      const pName = savedRecord.patientName || savedRecord.patient_name || newRecord.patientName || newRecord.patient_name || '';
-      const pPhone = savedRecord.patientPhone || savedRecord.patient_phone || newRecord.patientPhone || newRecord.patient_phone || '';
-      const dId = savedRecord.doctorId || savedRecord.doctor_id || newRecord.doctorId || newRecord.doctor_id;
-      const dName = savedRecord.doctorName || savedRecord.doctor_name || newRecord.doctorName || newRecord.doctor_name || '';
-      const dSpec = savedRecord.specialization || newRecord.specialization || '';
+      showToast('Appointment details saved! Redirecting to collect consultation fee...');
+
+      const pId = newRecord.patientId || newRecord.patient_id || '';
+      const pName = newRecord.patientName || newRecord.patient_name || '';
+      const pPhone = newRecord.patientPhone || newRecord.patient_phone || '';
+      const dId = newRecord.doctorId || newRecord.doctor_id || '';
+      const dName = newRecord.doctorName || newRecord.doctor_name || '';
+      const dSpec = newRecord.specialization || '';
+      const fee = newRecord.consultationFee || 500;
+
       setTimeout(() => {
-        const dest = `/invoices/new?patientId=${encodeURIComponent(pId || '')}&patientName=${encodeURIComponent(pName || '')}&patientPhone=${encodeURIComponent(pPhone || '')}&doctorId=${encodeURIComponent(dId || '')}&doctorName=${encodeURIComponent(dName || '')}&doctorSpecialty=${encodeURIComponent(dSpec || '')}&appointmentId=${encodeURIComponent(savedRecord.id || '')}&type=Consultation`;
+        const dest = `/invoices/new?patientId=${encodeURIComponent(pId)}&patientName=${encodeURIComponent(pName)}&patientPhone=${encodeURIComponent(pPhone)}&doctorId=${encodeURIComponent(dId)}&doctorName=${encodeURIComponent(dName)}&doctorSpecialty=${encodeURIComponent(dSpec)}&fee=${encodeURIComponent(fee)}&pendingAppointment=true&type=Consultation`;
         if (typeof window !== 'undefined') {
           window.location.assign(dest);
         } else {
@@ -224,8 +227,8 @@ function AppointmentsContent() {
         }
       }, 700);
     } catch (err) {
-      console.error('Failed to save appointment to database:', err);
-      showToast(err.message || 'Failed to save appointment to database.');
+      console.error('Failed to prepare appointment for payment:', err);
+      showToast(err.message || 'Failed to prepare appointment.');
     }
   };
 

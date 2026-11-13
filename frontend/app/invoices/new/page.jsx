@@ -49,6 +49,7 @@ import SelectMedicineModal from '@/components/billing/SelectMedicineModal';
 import SelectServiceModal from '@/components/billing/SelectServiceModal';
 import MedicineDiscountModal from '@/components/billing/MedicineDiscountModal';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import { handleEnterKeyNavigation } from '@/services/formNavigation';
 
 // Helper to auto-assign invoice number format: INV-YYYY-MMDD (e.g. INV-2026-1026 for 2026-10-26)
 export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
@@ -94,8 +95,42 @@ function NewInvoiceForm() {
   const queryDoctorSpecialty = searchParams?.get('doctorSpecialty') || searchParams?.get('specialization');
   const queryAppointmentId = searchParams?.get('appointmentId');
   const queryType = searchParams?.get('type') || 'Consultation';
+  const queryFee = searchParams?.get('fee');
+  const isPendingAppointment = searchParams?.get('pendingAppointment') === 'true';
 
-  const isFromAppointment = Boolean(queryAppointmentId || queryDoctorId || queryPatientId);
+  const [pendingAppointmentData, setPendingAppointmentData] = useState(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = sessionStorage.getItem('pending_appointment_booking');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          setPendingAppointmentData(parsed);
+          const fee = queryFee || parsed.consultationFee;
+          if (fee) {
+            const numFee = parseInt(String(fee).replace(/[^\d]/g, ''), 10) || 500;
+            setItems([
+              {
+                id: 1,
+                description: `${parsed.doctorName || queryDoctorName || 'Doctor'} - Consultation Fee`,
+                category: 'Consultation',
+                quantity: 1,
+                unitPrice: numFee,
+                discount: 0,
+                discountPercent: 0,
+                total: numFee,
+              },
+            ]);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not read pending appointment:', err);
+      }
+    }
+  }, [queryFee, queryDoctorName]);
+
+  const isFromAppointment = Boolean(queryAppointmentId || queryDoctorId || queryPatientId || isPendingAppointment);
   const isReceptionist = currentUser?.role === 'receptionist';
   const shouldReturnToDashboard = isFromAppointment || isReceptionist;
 
@@ -639,7 +674,54 @@ function NewInvoiceForm() {
     };
 
     try {
-      if ((isNewPatient || !patientId) && patientName.trim()) {
+      // 1. If completing a pending appointment booking: save appointment to DB ONLY AFTER payment is recorded
+      let createdAppointment = null;
+      if (pendingAppointmentData || isPendingAppointment) {
+        try {
+          const appointmentPayload = {
+            ...(pendingAppointmentData || {}),
+            patient_id: payload.patientId || pendingAppointmentData?.patientId || undefined,
+            patientId: payload.patientId || pendingAppointmentData?.patientId || undefined,
+            patient_name: payload.patientName || pendingAppointmentData?.patientName,
+            patientName: payload.patientName || pendingAppointmentData?.patientName,
+            patient_phone: payload.patientPhone || pendingAppointmentData?.patientPhone,
+            patientPhone: payload.patientPhone || pendingAppointmentData?.patientPhone,
+            doctor_id: payload.doctorId || pendingAppointmentData?.doctorId,
+            doctorId: payload.doctorId || pendingAppointmentData?.doctorId,
+            doctor_name: payload.doctorName || pendingAppointmentData?.doctorName,
+            doctorName: payload.doctorName || pendingAppointmentData?.doctorName,
+            specialization: payload.doctorSpecialty || pendingAppointmentData?.specialization || 'General OPD',
+            date: pendingAppointmentData?.date || payload.date,
+            start_time: pendingAppointmentData?.startTime || pendingAppointmentData?.start_time || payload.time || '10:00 AM',
+            startTime: pendingAppointmentData?.startTime || pendingAppointmentData?.start_time || payload.time || '10:00 AM',
+            preferred_time_slot: pendingAppointmentData?.startTime || pendingAppointmentData?.start_time || payload.time || '10:00 AM',
+            appointment_type: pendingAppointmentData?.appointmentType || pendingAppointmentData?.appointment_type || 'General Consultation',
+            appointmentType: pendingAppointmentData?.appointmentType || pendingAppointmentData?.appointment_type || 'General Consultation',
+            status: 'Scheduled',
+            notes: pendingAppointmentData?.notes || `Booked via invoice ${cleanInvoiceNumber}`,
+            payment_status: 'Paid',
+            paymentStatus: 'Paid',
+            payment_method: paymentMethod,
+            paymentMethod: paymentMethod,
+            invoice_id: cleanInvoiceNumber,
+            invoiceId: cleanInvoiceNumber,
+            fee_paid: grandTotal,
+          };
+
+          createdAppointment = await createAppointment(appointmentPayload);
+          if (createdAppointment) {
+            payload.appointmentId = createdAppointment.id;
+            payload.appointment_id = createdAppointment.id;
+            const assignedPatId = createdAppointment.patientId || createdAppointment.patient_id;
+            if (assignedPatId) {
+              payload.patientId = assignedPatId;
+            }
+          }
+        } catch (aptErr) {
+          console.error('Failed to create appointment after payment:', aptErr);
+          throw new Error(`Payment could not complete appointment booking: ${aptErr.message || 'Database error'}`);
+        }
+      } else if ((isNewPatient || !patientId) && patientName.trim()) {
         try {
           const newPat = await createPatient({
             name: patientName.trim(),
@@ -657,6 +739,9 @@ function NewInvoiceForm() {
       }
 
       const created = await createInvoice(payload);
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('pending_appointment_booking');
+      }
       if (typeof refreshDashboardData === 'function') {
         try {
           await refreshDashboardData();
@@ -708,11 +793,12 @@ function NewInvoiceForm() {
         }
       }
 
-      const assignedUhid = created.patientId || created.patient_id || payload.patientId || '';
+      const assignedUhid = createdAppointment?.patientId || createdAppointment?.patient_id || created.patientId || created.patient_id || payload.patientId || '';
+      const tokenMsg = createdAppointment?.token ? ` · Daily Queue Token: ${createdAppointment.token}` : '';
       setSuccessMessage(
         shouldReturnToDashboard
-          ? `Payment recorded & Invoice ${created.invoiceNumber || created.id} generated! Patient "${created.patientName || patientName}" (${assignedUhid}) booked successfully. Returning to dashboard...`
-          : `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} Patient "${created.patientName || patientName}" (${assignedUhid}) added to database.`
+          ? `Payment of ₹${grandTotal} recorded via ${paymentMethod}! Appointment for "${created.patientName || patientName}" (${assignedUhid}) officially booked in database${tokenMsg}. Returning to dashboard...`
+          : `Invoice ${created.invoiceNumber || created.id} generated!${tokenMsg}${followUpMsg} Patient "${created.patientName || patientName}" (${assignedUhid}) booked successfully in database.`
       );
       setTimeout(() => {
         const dest = shouldReturnToDashboard
@@ -790,7 +876,38 @@ function NewInvoiceForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Pending Appointment Booking Alert */}
+        {(isPendingAppointment || pendingAppointmentData) && (
+          <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl flex items-center justify-between gap-3 text-xs text-teal-900 shadow-2xs">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold shrink-0 shadow-xs">
+                <Calendar className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-teal-950 text-sm">
+                    Consultation Booking · Payment Pending
+                  </span>
+                  <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Saves to DB on Payment
+                  </span>
+                </div>
+                <p className="text-xs text-teal-800 mt-0.5 truncate sm:whitespace-normal">
+                  Appointment for <strong>{patientName || pendingAppointmentData?.patientName}</strong> with{' '}
+                  <strong>{doctorName || pendingAppointmentData?.doctorName}</strong> on{' '}
+                  <strong>{pendingAppointmentData?.date || date}</strong> (
+                  {pendingAppointmentData?.startTime || time || 'OPD'}). The appointment and daily token will be officially created in the database upon collecting payment.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={handleEnterKeyNavigation}
+          className="space-y-6"
+        >
           {/* Compact Invoice Metadata Bar */}
           <div className="bg-white rounded-xl border border-slate-200/80 px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
             {/* Invoice Number */}

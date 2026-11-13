@@ -839,7 +839,7 @@ export default function NewAppointmentModal({
               className="flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] disabled:opacity-40 disabled:cursor-not-allowed text-white px-4 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors"
             >
               <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-              <span>Save Changes &amp; Confirm Booking</span>
+              <span>Save Changes &amp; Proceed to Payment</span>
             </button>
           </div>
         </div>
