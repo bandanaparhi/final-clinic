@@ -174,13 +174,43 @@ def get_invoices(
 ):
     """
     List billing invoices with rich date, patient, status, and text search filters.
+    Strict role isolation:
+    - Pharmacist ONLY sees Pharmacy/Medicines invoices; receptionist bills/invoices are NEVER returned.
+    - Receptionist and non-super-admin staff NEVER see Pharmacy invoices.
+    - Super Admin can see all invoices.
     """
-    cache_key = f"billing:invoices:{date}:{from_date}:{to_date}:{patient_name}:{payment_status}:{invoice_type}:{search}"
+    user_role = (current_user.role or "").lower() if current_user else ""
+    is_super = getattr(current_user, "is_super_admin", False) or user_role in ("super_admin", "admin")
+
+    cache_key = f"billing:invoices:{current_user.id}:{user_role}:{date}:{from_date}:{to_date}:{patient_name}:{payment_status}:{invoice_type}:{search}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
         return cached
 
     query = db.query(Invoice)
+
+    # Role-based separation
+    if user_role == "pharmacist":
+        # Pharmacist ONLY sees Pharmacy/Medicines and invoices created by pharmacist.
+        # Receptionist bills and doctor consultation invoices are strictly excluded.
+        query = query.filter(
+            or_(
+                Invoice.invoice_type.in_(["Pharmacy", "Medicines"]),
+                Invoice.created_by_role == "pharmacist",
+                Invoice.received_by.ilike("%Pharmacist%"),
+            )
+        ).filter(
+            or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "receptionist"),
+            Invoice.invoice_type != "Consultation",
+        )
+    elif not is_super:
+        # Non-super-admin (Receptionist, general staff) CANNOT see pharmacist/pharmacy invoices.
+        # Only Pharmacist and Super Admin can see Pharmacist invoices.
+        query = query.filter(
+            Invoice.invoice_type.notin_(["Pharmacy", "Medicines"]),
+            or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "pharmacist"),
+            ~Invoice.received_by.ilike("%Pharmacist%"),
+        )
 
     if date:
         query = query.filter(Invoice.date == date)
@@ -224,14 +254,37 @@ def get_billing_analytics(
 ):
     """
     Compute live billing metrics and payment method distributions directly from PostgreSQL.
+    Strict role isolation:
+    - Pharmacist metrics strictly scoped to Pharmacy/Medicines invoices.
+    - Receptionist metrics strictly scoped to Receptionist/Consultation invoices.
+    - Super Admin metrics aggregated across the whole clinic.
     """
-    cache_key = "billing:analytics"
+    user_role = (current_user.role or "").lower() if current_user else ""
+    is_super = getattr(current_user, "is_super_admin", False) or user_role in ("super_admin", "admin")
+
+    cache_key = f"billing:analytics:{current_user.id}:{user_role}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
         return cached
 
     invoices = db.query(Invoice).all()
-    payments = db.query(Payment).all()
+    if user_role == "pharmacist":
+        invoices = [
+            i for i in invoices
+            if (i.invoice_type in ("Pharmacy", "Medicines") or i.created_by_role == "pharmacist" or "Pharmacist" in (i.received_by or ""))
+            and i.created_by_role != "receptionist"
+            and i.invoice_type != "Consultation"
+        ]
+    elif not is_super:
+        invoices = [
+            i for i in invoices
+            if i.invoice_type not in ("Pharmacy", "Medicines")
+            and i.created_by_role != "pharmacist"
+            and "Pharmacist" not in (i.received_by or "")
+        ]
+
+    allowed_inv_ids = {i.id for i in invoices}
+    payments = [p for p in db.query(Payment).all() if p.invoice_id in allowed_inv_ids]
 
     total_invoices_count = len(invoices)
     paid_invoices = [i for i in invoices if i.payment_status == "Paid"]
@@ -680,8 +733,42 @@ def get_payments(
 ):
     """
     Retrieve real-time transaction ledger of all payments.
+    Strict role isolation:
+    - Pharmacist only sees payments for Pharmacy/Medicines invoices.
+    - Receptionist / non-super-admin only sees payments for Receptionist/Consultation invoices.
+    - Super Admin sees all payments.
     """
+    user_role = (current_user.role or "").lower() if current_user else ""
+    is_super = getattr(current_user, "is_super_admin", False) or user_role in ("super_admin", "admin")
+
     pays = db.query(Payment).order_by(Payment.created_at.desc()).all()
+
+    if user_role == "pharmacist":
+        pharmacy_inv_ids = {
+            row[0] for row in db.query(Invoice.id).filter(
+                or_(
+                    Invoice.invoice_type.in_(["Pharmacy", "Medicines"]),
+                    Invoice.created_by_role == "pharmacist",
+                    Invoice.received_by.ilike("%Pharmacist%"),
+                )
+            ).filter(
+                or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "receptionist"),
+                Invoice.invoice_type != "Consultation",
+            ).all()
+        }
+        pays = [p for p in pays if p.invoice_id in pharmacy_inv_ids or p.created_by_role == "pharmacist" or "Pharmacist" in (p.received_by or "")]
+    elif not is_super:
+        pharmacy_inv_ids = {
+            row[0] for row in db.query(Invoice.id).filter(
+                or_(
+                    Invoice.invoice_type.in_(["Pharmacy", "Medicines"]),
+                    Invoice.created_by_role == "pharmacist",
+                    Invoice.received_by.ilike("%Pharmacist%"),
+                )
+            ).all()
+        }
+        pays = [p for p in pays if p.invoice_id not in pharmacy_inv_ids and p.created_by_role != "pharmacist" and "Pharmacist" not in (p.received_by or "")]
+
     return [format_payment(p) for p in pays]
 
 
@@ -720,6 +807,7 @@ def get_invoice_by_id(
 ):
     """
     Retrieve single invoice details by ID or Invoice Number.
+    Enforces privacy: Pharmacist cannot view receptionist bills, non-super-admin cannot view pharmacy bills.
     """
     inv = db.query(Invoice).filter(
         or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
@@ -729,6 +817,28 @@ def get_invoice_by_id(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Invoice '{invoice_id}' not found",
         )
+
+    user_role = (current_user.role or "").lower() if current_user else ""
+    is_super = getattr(current_user, "is_super_admin", False) or user_role in ("super_admin", "admin")
+
+    is_pharmacy_invoice = (
+        inv.invoice_type in ("Pharmacy", "Medicines")
+        or inv.created_by_role == "pharmacist"
+        or "Pharmacist" in (inv.received_by or "")
+    )
+
+    if user_role == "pharmacist" and not is_pharmacy_invoice:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Pharmacists cannot access receptionist invoices.",
+        )
+
+    if not is_super and user_role != "pharmacist" and is_pharmacy_invoice:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. Pharmacy invoices can only be accessed by Pharmacists and Super Admins.",
+        )
+
     return format_invoice(inv)
 
 
@@ -937,9 +1047,17 @@ def create_invoice(
         db.add(new_patient)
         db.flush()
 
-    staff_name = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or getattr(payload, "created_by_name", None) or (current_user.full_name if current_user else "Kavita Sen")
-    staff_role = getattr(payload, "created_by_role", None) or (current_user.role if current_user else "receptionist")
+    is_pharm_user = (current_user.role or "").lower() == "pharmacist" if current_user else False
+
+    staff_name = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or getattr(payload, "created_by_name", None) or (current_user.full_name if current_user else ("Suresh Verma" if is_pharm_user else "Kavita Sen"))
+    staff_role = "pharmacist" if is_pharm_user else (getattr(payload, "created_by_role", None) or (current_user.role if current_user else "receptionist"))
     received_by_str = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or f"{staff_name} ({staff_role.replace('_', ' ').capitalize()})"
+
+    resolved_inv_type = payload.invoiceType or payload.invoice_type
+    if is_pharm_user and (not resolved_inv_type or resolved_inv_type == "Consultation"):
+        resolved_inv_type = "Pharmacy"
+    elif not resolved_inv_type:
+        resolved_inv_type = "Consultation"
 
     invoice = Invoice(
         id=inv_id,
@@ -947,7 +1065,7 @@ def create_invoice(
         date=payload.date,
         time=payload.time or "10:30 AM",
         due_date=payload.dueDate or payload.due_date or payload.date,
-        invoice_type=payload.invoiceType or payload.invoice_type or "Consultation",
+        invoice_type=resolved_inv_type,
         patient_id=p_id,
         patient_name=p_name,
         patient_phone=p_phone,

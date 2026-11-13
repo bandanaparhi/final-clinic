@@ -7,15 +7,23 @@ export default function InvoiceTabs({
   activeTab = 'all',
   onTabChange,
   counts = {},
+  isPharmacist = false,
 }) {
-  const tabs = [
-    { id: 'all', label: 'All Invoices & Bills', icon: FileText, count: counts.all },
-    { id: 'payments', label: 'Payment History', icon: Receipt, count: counts.payments !== undefined ? counts.payments : (counts.receipts !== undefined ? counts.receipts : counts.paid) },
-    { id: 'receptionist_cash', label: 'Cash Received', icon: Banknote, count: counts.receptionistCash },
-    { id: 'receptionist_upi', label: 'UPI Received', icon: QrCode, count: counts.receptionistUpi },
-    { id: 'paid', label: 'Paid Invoices', icon: CheckCircle, count: counts.paid },
-    { id: 'pending', label: 'Pending Bills', icon: Clock, count: counts.pending },
-  ];
+  const tabs = isPharmacist
+    ? [
+        { id: 'all', label: 'All Pharmacy Bills', icon: FileText, count: counts.all },
+        { id: 'payments', label: 'Payment History', icon: Receipt, count: counts.payments !== undefined ? counts.payments : (counts.receipts !== undefined ? counts.receipts : counts.paid) },
+        { id: 'paid', label: 'Paid Bills', icon: CheckCircle, count: counts.paid },
+        { id: 'pending', label: 'Pending Dispensing', icon: Clock, count: counts.pending },
+      ]
+    : [
+        { id: 'all', label: 'All Invoices & Bills', icon: FileText, count: counts.all },
+        { id: 'payments', label: 'Payment History', icon: Receipt, count: counts.payments !== undefined ? counts.payments : (counts.receipts !== undefined ? counts.receipts : counts.paid) },
+        { id: 'receptionist_cash', label: 'Cash Received', icon: Banknote, count: counts.receptionistCash },
+        { id: 'receptionist_upi', label: 'UPI Received', icon: QrCode, count: counts.receptionistUpi },
+        { id: 'paid', label: 'Paid Invoices', icon: CheckCircle, count: counts.paid },
+        { id: 'pending', label: 'Pending Bills', icon: Clock, count: counts.pending },
+      ];
 
   return (
     <div className="border-b border-slate-200">

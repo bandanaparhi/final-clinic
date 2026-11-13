@@ -37,8 +37,39 @@ export default function BillingPage() {
   const pathname = usePathname();
   const isInvoicePage = Boolean(pathname && pathname.startsWith('/invoices'));
   const { user, refreshDashboardData } = useApp() || {};
-  const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
+  const roleSlug = (user?.role || '').toLowerCase();
+  const isPharmacist = roleSlug === 'pharmacist';
+  const isReceptionist = roleSlug === 'receptionist';
+  const isSuperAdmin = Boolean(user?.is_super_admin || roleSlug === 'super_admin' || roleSlug === 'admin');
   const todayStr = useMemo(() => getLocalTodayDate(), []);
+
+  // Classification helper for pharmacy vs receptionist bills
+  const isPharmacyInvoice = useCallback((inv) => {
+    if (!inv) return false;
+    const type = (inv.invoiceType || inv.invoice_type || '').toLowerCase();
+    const role = (inv.created_by_role || inv.createdByRole || '').toLowerCase();
+    const name = (inv.created_by_name || inv.createdByName || '').toLowerCase();
+    const received = (inv.received_by || inv.receivedBy || '').toLowerCase();
+
+    if (type === 'pharmacy' || type === 'medicines') return true;
+    if (role === 'pharmacist') return true;
+    if (name.includes('pharmacist') || name.includes('suresh')) return true;
+    if (received.includes('pharmacist')) return true;
+
+    if (Array.isArray(inv.items) && inv.items.length > 0) {
+      const hasMed = inv.items.some((it) => {
+        const c = String(it.category || '').toLowerCase();
+        return c.includes('pharm') || c.includes('med');
+      });
+      const hasConsult = inv.items.some((it) => {
+        const c = String(it.category || '').toLowerCase();
+        const d = String(it.description || '').toLowerCase();
+        return c.includes('consult') || c.includes('doctor') || d.includes('consult');
+      });
+      if (hasMed && !hasConsult) return true;
+    }
+    return false;
+  }, []);
 
   // Main Database State
   const [invoices, setInvoices] = useState([]);
@@ -46,6 +77,23 @@ export default function BillingPage() {
   const [clinicalServices, setClinicalServices] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Strict role scoping of invoices:
+  // - Pharmacist is separate: ONLY sees Pharmacy / Medicines bills; NEVER receptionist bills.
+  // - Receptionist NEVER sees Pharmacy / Medicines bills.
+  // - Super Admin sees all bills.
+  const scopedInvoices = useMemo(() => {
+    if (isPharmacist) {
+      return invoices.filter((inv) => isPharmacyInvoice(inv));
+    }
+    if (isReceptionist) {
+      return invoices.filter((inv) => !isPharmacyInvoice(inv));
+    }
+    if (!isSuperAdmin) {
+      return invoices.filter((inv) => !isPharmacyInvoice(inv));
+    }
+    return invoices;
+  }, [invoices, isPharmacist, isReceptionist, isSuperAdmin, isPharmacyInvoice]);
 
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'pending' | 'paid' | 'cancelled' | 'refunded'
@@ -143,17 +191,17 @@ export default function BillingPage() {
     };
 
     return {
-      all: invoices.length,
-      payments: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
-      receptionistCash: invoices.filter(isCashInv).length,
-      receptionistUpi: invoices.filter(isUpiInv).length,
-      receipts: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
-      pending: invoices.filter((i) => i.status === 'Pending' || i.status === 'Partially Paid').length,
-      paid: invoices.filter((i) => i.status === 'Paid').length,
-      cancelled: invoices.filter((i) => i.status === 'Cancelled').length,
-      refunded: invoices.filter((i) => i.status === 'Refunded').length,
+      all: scopedInvoices.length,
+      payments: scopedInvoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
+      receptionistCash: scopedInvoices.filter(isCashInv).length,
+      receptionistUpi: scopedInvoices.filter(isUpiInv).length,
+      receipts: scopedInvoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
+      pending: scopedInvoices.filter((i) => i.status === 'Pending' || i.status === 'Partially Paid').length,
+      paid: scopedInvoices.filter((i) => i.status === 'Paid').length,
+      cancelled: scopedInvoices.filter((i) => i.status === 'Cancelled').length,
+      refunded: scopedInvoices.filter((i) => i.status === 'Refunded').length,
     };
-  }, [invoices]);
+  }, [scopedInvoices]);
 
   // Available unique clinical services that patients pay for
   const serviceOptions = useMemo(() => {
@@ -163,7 +211,7 @@ export default function BillingPage() {
       if (s.name) set.add(s.name.trim());
     });
     // 2. From actual invoices and invoice items
-    (invoices || []).forEach((inv) => {
+    (scopedInvoices || []).forEach((inv) => {
       if (inv.summaryService) set.add(inv.summaryService.trim());
       if (inv.summary_service) set.add(inv.summary_service.trim());
       if (Array.isArray(inv.items)) {
@@ -182,11 +230,11 @@ export default function BillingPage() {
       }
     });
     return Array.from(set).sort();
-  }, [clinicalServices, invoices]);
+  }, [clinicalServices, scopedInvoices]);
 
   // Combined Filters Logic
   const filteredInvoices = useMemo(() => {
-    return invoices.filter((inv) => {
+    return scopedInvoices.filter((inv) => {
       // 1. Tab filter
       if (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') {
         const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
@@ -305,7 +353,7 @@ export default function BillingPage() {
 
       return true;
     });
-  }, [invoices, activeTab, searchQuery, statusFilter, typeFilter, paymentMethodFilter, serviceFilter, fromDate, toDate]);
+  }, [scopedInvoices, activeTab, searchQuery, statusFilter, typeFilter, paymentMethodFilter, serviceFilter, fromDate, toDate]);
 
   // Create / Update Invoice handler (persists to PostgreSQL)
   const handleSaveInvoice = async (invoiceRecord) => {
@@ -503,19 +551,27 @@ export default function BillingPage() {
 
   return (
     <DashboardLayout
-      title={isInvoicePage ? 'Invoices & Receipts' : 'Billing & Invoicing'}
+      title={
+        isPharmacist
+          ? 'Pharmacy Dispensing & Billing'
+          : isInvoicePage
+          ? 'Invoices & Receipts'
+          : 'Billing & Invoicing'
+      }
       subtitle={
-        isInvoicePage
+        isPharmacist
+          ? 'Independent pharmacy register for prescription medicines, batch dispensing sales, and payment collections.'
+          : isInvoicePage
           ? 'Comprehensive register of all patient invoices, consultation fees, medicines, and clinical services.'
           : 'Comprehensive clinical OPD billing, itemized invoices, payment collections, and receipts.'
       }
-      searchPlaceholder="Search patients by name, mobile, doctor or UHID..."
+      searchPlaceholder={isPharmacist ? "Search pharmacy bills by invoice, patient name, UHID or medicine..." : "Search patients by name, mobile, doctor or UHID..."}
       actionButton={createInvoiceButton}
     >
       <div className="w-full min-w-0 space-y-4">
-        {/* 1. Summary Cards (4 Revenue categories) */}
+        {/* 1. Summary Cards (4/5 Revenue categories) */}
         <BillingStats
-          invoices={invoices}
+          invoices={scopedInvoices}
           analytics={analytics}
         />
 
@@ -524,10 +580,11 @@ export default function BillingPage() {
           activeTab={activeTab}
           onTabChange={setActiveTab}
           counts={counts}
+          isPharmacist={isPharmacist}
         />
 
-        {/* Receptionist Cash Reconciliation Banner */}
-        {(activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') && (
+        {/* Receptionist Cash Reconciliation Banner (Hidden for Pharmacist) */}
+        {!isPharmacist && (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') && (
           <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-amber-200 text-amber-900 flex items-center justify-center shrink-0 border border-amber-300">
@@ -575,8 +632,8 @@ export default function BillingPage() {
           </div>
         )}
 
-        {/* Receptionist UPI Reconciliation Banner */}
-        {(activeTab === 'receptionist_upi' || activeTab === 'receptionist-upi') && (
+        {/* Receptionist UPI Reconciliation Banner (Hidden for Pharmacist) */}
+        {!isPharmacist && (activeTab === 'receptionist_upi' || activeTab === 'receptionist-upi') && (
           <div className="bg-blue-50 border border-blue-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-blue-200 text-blue-900 flex items-center justify-center shrink-0 border border-blue-300">

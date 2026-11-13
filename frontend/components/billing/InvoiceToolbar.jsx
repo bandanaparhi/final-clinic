@@ -39,6 +39,7 @@ export default function InvoiceToolbar({
 }) {
   const { user } = useApp() || {};
   const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
+  const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
   const specificDateInputRef = useRef(null);
 
   // Period ranges calculation
@@ -282,9 +283,26 @@ export default function InvoiceToolbar({
             onChange={(e) => onTypeChange(e.target.value)}
             className="text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] text-slate-900 font-bold cursor-pointer"
           >
-            <option value="ALL">All Invoice Types</option>
-            <option value="Consultation">Doctor Consultation</option>
-            {!isReceptionist && <option value="Medicines">Medicine</option>}
+            {isPharmacist ? (
+              <>
+                <option value="ALL">All Pharmacy Invoices</option>
+                <option value="Medicines">Medicine Dispensing</option>
+                <option value="Pharmacy">Pharmacy Counter</option>
+              </>
+            ) : isReceptionist ? (
+              <>
+                <option value="ALL">All Consultation Bills</option>
+                <option value="Consultation">Doctor Consultation</option>
+                <option value="Procedure">Procedure & Clinical Services</option>
+              </>
+            ) : (
+              <>
+                <option value="ALL">All Invoice Types</option>
+                <option value="Consultation">Doctor Consultation (Receptionist)</option>
+                <option value="Medicines">Medicine Dispensing (Pharmacist)</option>
+                <option value="Pharmacy">Pharmacy Counter</option>
+              </>
+            )}
           </select>
         </div>
 

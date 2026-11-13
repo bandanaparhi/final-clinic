@@ -34,6 +34,7 @@ export default function CreateInvoiceDrawer({
   initialData = null, // object for edit, null for create
 }) {
   const { user } = useApp() || {};
+  const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
   const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
   const isEdit = Boolean(initialData);
   const [isNewPatient, setIsNewPatient] = useState(false);
@@ -143,18 +144,30 @@ export default function CreateInvoiceDrawer({
             date: today,
             time: '11:00 AM',
             dueDate: today,
-            invoiceType: 'Consultation',
-            items: [
-              {
-                id: 1,
-                description: 'Consultation (OPD)',
-                category: 'Consultation',
-                quantity: 1,
-                unitPrice: 750,
-                discount: 0,
-                total: 750,
-              },
-            ],
+            invoiceType: isPharmacist ? 'Pharmacy' : 'Consultation',
+            items: isPharmacist
+              ? [
+                  {
+                    id: 1,
+                    description: 'Prescription Medicine Dispensing',
+                    category: 'Medicines',
+                    quantity: 1,
+                    unitPrice: 150,
+                    discount: 0,
+                    total: 150,
+                  },
+                ]
+              : [
+                  {
+                    id: 1,
+                    description: 'Consultation (OPD)',
+                    category: 'Consultation',
+                    quantity: 1,
+                    unitPrice: 750,
+                    discount: 0,
+                    total: 750,
+                  },
+                ],
             taxPercentage: 0,
             amountPaid: 750,
             paymentStatus: 'Paid',
@@ -376,7 +389,11 @@ export default function CreateInvoiceDrawer({
       date: formData.date,
       time: formData.time || '11:00 AM',
       dueDate: formData.dueDate,
-      invoiceType: formData.invoiceType,
+      invoiceType: isPharmacist ? 'Pharmacy' : (formData.invoiceType || 'Consultation'),
+      invoice_type: isPharmacist ? 'Pharmacy' : (formData.invoiceType || 'Consultation'),
+      created_by_role: isPharmacist ? 'pharmacist' : (user?.role || 'receptionist'),
+      created_by_name: user?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen'),
+      received_by: `${user?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen')} (${isPharmacist ? 'Pharmacist' : 'Receptionist'})`,
       items: formData.items,
       summaryService,
       summaryItems,

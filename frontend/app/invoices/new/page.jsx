@@ -86,6 +86,7 @@ function NewInvoiceForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user: currentUser, refreshDashboardData } = useApp() || {};
+  const isPharmacist = (currentUser?.role || '').toLowerCase() === 'pharmacist';
 
   const queryPatientId = searchParams?.get('patientId') || searchParams?.get('patient');
   const queryPatientName = searchParams?.get('patientName') || searchParams?.get('name');
@@ -158,7 +159,7 @@ function NewInvoiceForm() {
     const now = new Date();
     setTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }));
   }, []);
-  const [invoiceType] = useState('Consultation');
+  const [invoiceType, setInvoiceType] = useState(() => (isPharmacist ? 'Pharmacy' : 'Consultation'));
 
   // Patient & Doctor State
   const [patientId, setPatientId] = useState(() => queryPatientId || '');
@@ -194,18 +195,33 @@ function NewInvoiceForm() {
   }, []);
 
   // Line items
-  const [items, setItems] = useState([
-    {
-      id: 1,
-      description: 'General Consultation (OPD)',
-      category: 'Consultation',
-      quantity: 1,
-      unitPrice: 500,
-      discount: 0,
-      discountPercent: 0,
-      total: 500,
-    },
-  ]);
+  const [items, setItems] = useState(() =>
+    isPharmacist
+      ? [
+          {
+            id: 1,
+            description: 'Prescription Medicine Dispensing',
+            category: 'Medicines',
+            quantity: 1,
+            unitPrice: 150,
+            discount: 0,
+            discountPercent: 0,
+            total: 150,
+          },
+        ]
+      : [
+          {
+            id: 1,
+            description: 'General Consultation (OPD)',
+            category: 'Consultation',
+            quantity: 1,
+            unitPrice: 500,
+            discount: 0,
+            discountPercent: 0,
+            total: 500,
+          },
+        ]
+  );
 
   // Tax & Totals
   const [taxPercentage, setTaxPercentage] = useState(0);
@@ -656,7 +672,11 @@ function NewInvoiceForm() {
       time: time || '10:30 AM',
       dueDate: date,
       due_date: date,
-      invoiceType: invoiceType,
+      invoiceType: isPharmacist ? 'Pharmacy' : (invoiceType || 'Consultation'),
+      invoice_type: isPharmacist ? 'Pharmacy' : (invoiceType || 'Consultation'),
+      created_by_role: isPharmacist ? 'pharmacist' : (currentUser?.role || 'receptionist'),
+      created_by_name: currentUser?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen'),
+      received_by: `${currentUser?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen')} (${isPharmacist ? 'Pharmacist' : 'Receptionist'})`,
       items: items,
       summaryService,
       summaryItems,
