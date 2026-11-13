@@ -10,9 +10,9 @@ export default function InvoiceTabs({
 }) {
   const tabs = [
     { id: 'all', label: 'All Invoices & Bills', icon: FileText, count: counts.all },
+    { id: 'payments', label: 'Payment History', icon: Receipt, count: counts.payments !== undefined ? counts.payments : (counts.receipts !== undefined ? counts.receipts : counts.paid) },
     { id: 'receptionist_cash', label: 'Cash Received', icon: Banknote, count: counts.receptionistCash },
     { id: 'receptionist_upi', label: 'UPI Received', icon: QrCode, count: counts.receptionistUpi },
-    { id: 'receipts', label: 'Payment Receipts', icon: Receipt, count: counts.receipts !== undefined ? counts.receipts : counts.paid },
     { id: 'paid', label: 'Paid Invoices', icon: CheckCircle, count: counts.paid },
     { id: 'pending', label: 'Pending Bills', icon: Clock, count: counts.pending },
   ];
@@ -21,7 +21,9 @@ export default function InvoiceTabs({
     <div className="border-b border-slate-200">
       <div className="flex items-center gap-4 sm:gap-6 overflow-x-auto no-scrollbar">
         {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
+          const isActive =
+            activeTab === tab.id ||
+            (tab.id === 'payments' && (activeTab === 'receipts' || activeTab === 'payments'));
           const Icon = tab.icon;
           return (
             <button

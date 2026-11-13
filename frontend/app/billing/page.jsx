@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus, Banknote, QrCode, Receipt } from 'lucide-react';
+import { Plus, Banknote, QrCode, Receipt, CalendarDays, History, Download } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
@@ -81,9 +81,9 @@ export default function BillingPage() {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const tab = params.get('tab');
-      if (tab === 'receipts') {
-        setActiveTab('receipts');
-      } else if (tab === 'payments' || tab === 'paid') {
+      if (tab === 'payments' || tab === 'receipts' || tab === 'payment-history') {
+        setActiveTab('payments');
+      } else if (tab === 'paid') {
         setActiveTab('paid');
       } else if (tab === 'pending') {
         setActiveTab('pending');
@@ -144,6 +144,7 @@ export default function BillingPage() {
 
     return {
       all: invoices.length,
+      payments: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
       receptionistCash: invoices.filter(isCashInv).length,
       receptionistUpi: invoices.filter(isUpiInv).length,
       receipts: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
@@ -197,7 +198,7 @@ export default function BillingPage() {
         if (!mode.includes('upi')) return false;
         if (inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
       }
-      if (activeTab === 'receipts' && inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
+      if ((activeTab === 'payments' || activeTab === 'receipts') && inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
       if (activeTab === 'pending' && inv.status !== 'Pending' && inv.status !== 'Partially Paid') return false;
       if (activeTab === 'paid' && inv.status !== 'Paid') return false;
       if (activeTab === 'cancelled' && inv.status !== 'Cancelled') return false;
@@ -391,6 +392,77 @@ export default function BillingPage() {
   };
 
   // Clear filters
+  // Calculation of date ranges for Period breakdown (Per Day, Per Week, Per Month, Specific Date, All)
+  const periodRanges = useMemo(() => {
+    const now = new Date();
+    const today = todayStr;
+
+    // Monday to Sunday of current week
+    const dayOfWeek = now.getDay();
+    const diffToMonday = (dayOfWeek === 0 ? -6 : 1) - dayOfWeek;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() + diffToMonday);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+
+    // 1st to last day of current month
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+    const fmt = (d) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+
+    return {
+      today,
+      weekFrom: fmt(monday),
+      weekTo: fmt(sunday),
+      monthFrom: fmt(firstDay),
+      monthTo: fmt(lastDay),
+    };
+  }, [todayStr]);
+
+  const activePeriod = useMemo(() => {
+    if (!fromDate && !toDate) return 'all';
+    if (fromDate === periodRanges.today && toDate === periodRanges.today) return 'day';
+    if (fromDate === periodRanges.weekFrom && toDate === periodRanges.weekTo) return 'week';
+    if (fromDate === periodRanges.monthFrom && toDate === periodRanges.monthTo) return 'month';
+    if (fromDate === toDate && fromDate) return 'specific';
+    return 'custom';
+  }, [fromDate, toDate, periodRanges]);
+
+  // Summary aggregation for Payment History
+  const paymentHistorySummary = useMemo(() => {
+    let totalCollected = 0;
+    let cashCollected = 0;
+    let upiCollected = 0;
+    let otherCollected = 0;
+
+    filteredInvoices.forEach((inv) => {
+      const amt = Number(inv.amountPaid || inv.total || inv.net_payable || 0);
+      totalCollected += amt;
+      const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
+      if (mode.includes('cash')) {
+        cashCollected += amt;
+      } else if (mode.includes('upi')) {
+        upiCollected += amt;
+      } else {
+        otherCollected += amt;
+      }
+    });
+
+    return {
+      totalCollected,
+      cashCollected,
+      upiCollected,
+      otherCollected,
+      count: filteredInvoices.length,
+    };
+  }, [filteredInvoices]);
+
   const handleClearFilters = () => {
     setSearchQuery('');
     setFromDate(isPharmacist ? todayStr : '');
@@ -552,8 +624,158 @@ export default function BillingPage() {
           </div>
         )}
 
+        {/* Payment History Period Breakdown & Collections Ledger Banner */}
+        {(activeTab === 'payments' || activeTab === 'receipts') && (
+          <div className="bg-gradient-to-r from-slate-900 via-teal-950 to-slate-900 text-white rounded-xl p-4 shadow-sm border border-teal-800/40 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-lg bg-teal-500/20 text-teal-300 flex items-center justify-center shrink-0 border border-teal-500/30">
+                  <History className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-sm font-black text-white tracking-wide">
+                      Payment History &amp; Collections Ledger
+                    </h3>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-500/20 text-teal-300 border border-teal-400/30 uppercase tracking-wider">
+                      {activePeriod === 'day' && `Per Day (Today: ${periodRanges.today})`}
+                      {activePeriod === 'week' && `Per Week (${periodRanges.weekFrom} to ${periodRanges.weekTo})`}
+                      {activePeriod === 'month' && `Per Month (${periodRanges.monthFrom} to ${periodRanges.monthTo})`}
+                      {activePeriod === 'specific' && `Specific Date: ${fromDate}`}
+                      {activePeriod === 'all' && 'All Historical Dates'}
+                      {activePeriod === 'custom' && `Custom Range: ${fromDate} to ${toDate}`}
+                    </span>
+                  </div>
+                  <p className="text-[11px] font-medium text-slate-300 mt-0.5">
+                    Showing all settled patient payments &amp; billings filtered by your chosen period.
+                  </p>
+                </div>
+              </div>
+
+              {/* Period Quick Select Pills & Export */}
+              <div className="flex items-center gap-1.5 flex-wrap self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate(periodRanges.today);
+                    setToDate(periodRanges.today);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activePeriod === 'day'
+                      ? 'bg-teal-500 text-white shadow-xs'
+                      : 'bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10'
+                  }`}
+                  title="Filter to today's payments only"
+                >
+                  Per Day
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate(periodRanges.weekFrom);
+                    setToDate(periodRanges.weekTo);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activePeriod === 'week'
+                      ? 'bg-teal-500 text-white shadow-xs'
+                      : 'bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10'
+                  }`}
+                  title="Filter to this week's payments"
+                >
+                  Per Week
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate(periodRanges.monthFrom);
+                    setToDate(periodRanges.monthTo);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activePeriod === 'month'
+                      ? 'bg-teal-500 text-white shadow-xs'
+                      : 'bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10'
+                  }`}
+                  title="Filter to this month's payments"
+                >
+                  Per Month
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activePeriod === 'all'
+                      ? 'bg-teal-500 text-white shadow-xs'
+                      : 'bg-white/10 hover:bg-white/20 text-slate-200 border border-white/10'
+                  }`}
+                  title="View all payments across all dates"
+                >
+                  All Dates
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const headers = ['Invoice No,Patient Name,Date,Time,Payment Method,Total Amount,Paid Amount,Status,Doctor'];
+                    const rows = filteredInvoices.map(
+                      (i) =>
+                        `"${i.invoiceNumber}","${i.patientName}","${i.date}","${i.time || ''}","${i.paymentMethod || ''}",${i.total},${i.amountPaid || i.total},"${i.status}","${i.doctorName || ''}"`
+                    );
+                    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
+                    const link = document.createElement('a');
+                    link.href = encodeURI(csvContent);
+                    link.download = `payment_history_${activePeriod}_${Date.now()}.csv`;
+                    link.click();
+                  }}
+                  className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-black transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Metric Summary Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1 border-t border-white/10 text-xs">
+              <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Collections</span>
+                <span className="text-base font-black text-emerald-400">
+                  ₹{paymentHistorySummary.totalCollected.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-400 block mt-0.5">
+                  Across {paymentHistorySummary.count} bill{paymentHistorySummary.count === 1 ? '' : 's'}
+                </span>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Cash Received</span>
+                <span className="text-base font-black text-amber-300">
+                  ₹{paymentHistorySummary.cashCollected.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-400 block mt-0.5">Physical Counter Cash</span>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">UPI / QR Received</span>
+                <span className="text-base font-black text-cyan-300">
+                  ₹{paymentHistorySummary.upiCollected.toLocaleString()}
+                </span>
+                <span className="text-[10px] text-slate-400 block mt-0.5">Instant Digital Payments</span>
+              </div>
+              <div className="bg-white/5 border border-white/10 rounded-lg p-2.5">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">Period Scope</span>
+                <span className="text-sm font-black text-white truncate block">
+                  {activePeriod === 'day' ? 'Today' : activePeriod === 'week' ? 'This Week' : activePeriod === 'month' ? 'This Month' : activePeriod === 'specific' ? fromDate : 'All History'}
+                </span>
+                <span className="text-[10px] text-slate-400 block mt-0.5 truncate">
+                  {fromDate ? (toDate ? `${fromDate} → ${toDate}` : fromDate) : 'Full Database'}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Pharmacist Daily Billings Reconciliation Banner */}
-        {isPharmacist && (
+        {isPharmacist && activeTab !== 'payments' && activeTab !== 'receipts' && (
           <div className="bg-teal-50 border border-teal-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-lg bg-teal-200 text-[#087E80] flex items-center justify-center shrink-0 border border-teal-300">
