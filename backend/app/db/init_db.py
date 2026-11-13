@@ -13,9 +13,10 @@ from app.core.config import settings
 
 def seed_rbac(db: Session) -> None:
     """Seed initial roles, granular permissions, role-permission mappings, and super admin."""
-    # Fast path: check if RBAC tables are already seeded
+    # Fast path: check if RBAC tables and demo users are already seeded
     has_super_admin = db.query(User).filter(User.is_super_admin == True).first()
-    if has_super_admin and db.query(Role).count() >= 6 and db.query(Permission).count() >= 60:
+    has_demo_users = db.query(User).count() >= 7
+    if has_super_admin and has_demo_users and db.query(Role).count() >= 6 and db.query(Permission).count() >= 60:
         return
 
     # 1. Define 6 Roles
@@ -230,6 +231,121 @@ def seed_rbac(db: Session) -> None:
                     role_id=super_role.id,
                 ))
         db.commit()
+
+    # 5. Seed / Maintain Standard Demo Users for manual testing with known passwords
+    demo_users = [
+        {
+            "id": "usr_1002",
+            "username": "admin.aarav",
+            "email": "admin.aarav@clinic.com",
+            "full_name": "Aarav Mehta",
+            "role": "clinic_admin",
+            "password": "Admin@123",
+            "phone": "+91 98765 00002",
+            "doctor_id": None,
+            "is_super_admin": False,
+        },
+        {
+            "id": "usr_1008",
+            "username": "dr.abhishek",
+            "email": "dr.abhishek@clinic.com",
+            "full_name": "Dr. Abhishek Anand",
+            "role": "doctor",
+            "password": "Doctor@123",
+            "phone": "+91 98765 00008",
+            "doctor_id": "DOC-108",
+            "is_super_admin": False,
+        },
+        {
+            "id": "usr_1003",
+            "username": "dr.rajesh",
+            "email": "dr.rajesh@clinic.com",
+            "full_name": "Dr. Rajesh Sharma",
+            "role": "doctor",
+            "password": "Doctor@123",
+            "phone": "+91 98765 00003",
+            "doctor_id": "DOC-102",
+            "is_super_admin": False,
+        },
+        {
+            "id": "usr_1004",
+            "username": "recep.kavita",
+            "email": "recep.kavita@clinic.com",
+            "full_name": "Kavita Sen",
+            "role": "receptionist",
+            "password": "Recep@123",
+            "phone": "+91 98765 00004",
+            "doctor_id": None,
+            "is_super_admin": False,
+        },
+        {
+            "id": "usr_1005",
+            "username": "pharma.suresh",
+            "email": "pharma.suresh@clinic.com",
+            "full_name": "Suresh Verma",
+            "role": "pharmacist",
+            "password": "Pharm@123",
+            "phone": "+91 98765 00005",
+            "doctor_id": None,
+            "is_super_admin": False,
+        },
+        {
+            "id": "usr_1006",
+            "username": "billing.manish",
+            "email": "billing.manish@clinic.com",
+            "full_name": "Manish Gupta",
+            "role": "billing_staff",
+            "password": "Bill@123",
+            "phone": "+91 98765 00006",
+            "doctor_id": None,
+            "is_super_admin": False,
+        },
+    ]
+
+    for u_def in demo_users:
+        u_obj = db.query(User).filter(
+            (User.id == u_def["id"]) | (User.username == u_def["username"]) | (User.email == u_def["email"])
+        ).first()
+        r_obj = db.query(Role).filter(Role.slug == u_def["role"]).first()
+        if not u_obj:
+            u_obj = User(
+                id=u_def["id"],
+                username=u_def["username"],
+                email=u_def["email"],
+                hashed_password=hash_password(u_def["password"]),
+                full_name=u_def["full_name"],
+                role=u_def["role"],
+                phone=u_def["phone"],
+                doctor_id=u_def["doctor_id"],
+                is_active=True,
+                is_super_admin=u_def["is_super_admin"],
+                must_change_password=False,
+                created_at=datetime.utcnow(),
+            )
+            db.add(u_obj)
+            db.flush()
+        else:
+            u_obj.username = u_def["username"]
+            u_obj.email = u_def["email"]
+            u_obj.hashed_password = hash_password(u_def["password"])
+            u_obj.full_name = u_def["full_name"]
+            u_obj.role = u_def["role"]
+            u_obj.doctor_id = u_def["doctor_id"]
+            u_obj.is_active = True
+            u_obj.is_super_admin = u_def["is_super_admin"]
+            u_obj.must_change_password = False
+
+        if r_obj:
+            existing_ur = db.query(UserRole).filter(
+                UserRole.user_id == u_obj.id, UserRole.role_id == r_obj.id
+            ).first()
+            if not existing_ur:
+                db.add(UserRole(
+                    id=f"ur_{u_obj.id}_{r_obj.id}",
+                    user_id=u_obj.id,
+                    role_id=r_obj.id,
+                ))
+    db.commit()
 
 
 def init_db(db: Session) -> None:
