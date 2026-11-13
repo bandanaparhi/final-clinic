@@ -28,6 +28,7 @@ import {
   refreshAuthToken,
   changeUserPassword,
 } from '@/services/api';
+import { initRealtimeSSE, subscribeToRealtime } from '@/services/realtime';
 
 const AppContext = createContext(null);
 
@@ -159,13 +160,14 @@ export function AppProvider({ children }) {
 
   const isRefreshingDashboardRef = useRef(false);
 
-  const refreshDashboardData = useCallback(async () => {
+  const refreshDashboardData = useCallback(async (forceRefresh = false) => {
     if (isRefreshingDashboardRef.current) return;
     isRefreshingDashboardRef.current = true;
     try {
+      const aptOpts = forceRefresh ? { bypassCache: true } : {};
       const [metrics, apts, pts, meds, docs] = await Promise.all([
         getDashboardMetrics(),
-        getAppointments(),
+        getAppointments(aptOpts, aptOpts),
         getPatients(),
         getMedicines(),
         getDoctors(),
@@ -412,11 +414,41 @@ export function AppProvider({ children }) {
     initAuth();
   }, []);
 
-  // Fetch clinical & dashboard data whenever authenticated
+  // Fetch clinical & dashboard data whenever authenticated & initialize realtime sync
   useEffect(() => {
-    if (isAuthenticated) {
-      refreshDashboardData();
-    }
+    if (!isAuthenticated) return;
+
+    refreshDashboardData();
+    initRealtimeSSE();
+
+    const unsubscribe = subscribeToRealtime((eventType) => {
+      if (
+        eventType === 'appointment_created' ||
+        eventType === 'appointment_updated' ||
+        eventType === 'appointment_deleted' ||
+        eventType === 'consultation_saved'
+      ) {
+        refreshDashboardData(true);
+      }
+    });
+
+    const handleFocus = () => {
+      refreshDashboardData(true);
+    };
+
+    window.addEventListener('focus', handleFocus);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshDashboardData(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [isAuthenticated, refreshDashboardData]);
 
 

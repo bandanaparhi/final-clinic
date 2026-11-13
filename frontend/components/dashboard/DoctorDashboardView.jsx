@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -214,37 +214,66 @@ export default function DoctorDashboardView({ user }) {
     }
   };
 
-  // Fetch Appointments
-  useEffect(() => {
-    let isMounted = true;
-    getAppointments()
-      .then((data) => {
-        if (!isMounted) return;
-        const doctorId = user?.doctor_id || resolvedDoctorId;
-        const doctorName = user?.full_name || user?.username || '';
+  // Fetch Doctor Appointments (with Realtime & Cache Bypass)
+  const fetchDoctorAppointments = useCallback(async (force = false) => {
+    try {
+      const opts = force ? { bypassCache: true } : {};
+      const data = await getAppointments(opts, opts);
+      const doctorId = user?.doctor_id || resolvedDoctorId;
+      const doctorName = user?.full_name || user?.username || '';
 
-        const relevant = (data || []).filter((apt) => {
-          if (!doctorId && !doctorName) return true;
-          const matchId = doctorId && (apt.doctorId === doctorId || apt.doctor_id === doctorId);
-          const matchName =
-            doctorName &&
-            (apt.doctorName || apt.doctor_name || '')
-              .toLowerCase()
-              .includes(doctorName.toLowerCase().replace('dr. ', ''));
-          return matchId || matchName || true;
-        });
-
-        setAppointments(relevant);
-      })
-      .catch((err) => console.error('Failed to load doctor appointments:', err))
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
+      const relevant = (data || []).filter((apt) => {
+        if (!doctorId && !doctorName) return true;
+        const matchId = doctorId && (apt.doctorId === doctorId || apt.doctor_id === doctorId);
+        const matchName =
+          doctorName &&
+          (apt.doctorName || apt.doctor_name || '')
+            .toLowerCase()
+            .includes(doctorName.toLowerCase().replace('dr. ', ''));
+        return matchId || matchName || true;
       });
 
-    return () => {
-      isMounted = false;
-    };
+      setAppointments(relevant);
+    } catch (err) {
+      console.error('Failed to load doctor appointments:', err);
+    } finally {
+      setIsLoading(false);
+    }
   }, [user, resolvedDoctorId]);
+
+  useEffect(() => {
+    fetchDoctorAppointments();
+
+    const handleRealtime = () => {
+      fetchDoctorAppointments(true);
+    };
+
+    window.addEventListener('clinic:appointment_created', handleRealtime);
+    window.addEventListener('clinic:appointment_updated', handleRealtime);
+    window.addEventListener('clinic:appointment_deleted', handleRealtime);
+    window.addEventListener('clinic:consultation_saved', handleRealtime);
+
+    // Heartbeat sync every 4 seconds
+    const interval = setInterval(() => {
+      fetchDoctorAppointments(true);
+    }, 4000);
+
+    const handleFocus = () => {
+      fetchDoctorAppointments(true);
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+
+    return () => {
+      window.removeEventListener('clinic:appointment_created', handleRealtime);
+      window.removeEventListener('clinic:appointment_updated', handleRealtime);
+      window.removeEventListener('clinic:appointment_deleted', handleRealtime);
+      window.removeEventListener('clinic:consultation_saved', handleRealtime);
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, [fetchDoctorAppointments]);
 
   // Metric counts
   const todayAppointments = useMemo(() => {

@@ -11,6 +11,7 @@ from app.api.v1.endpoints import (
     dashboard,
     consultations,
     reports,
+    realtime,
 )
 
 api_router = APIRouter()
@@ -26,3 +27,4 @@ api_router.include_router(appointments.router, prefix="/appointments", tags=["Ap
 api_router.include_router(services.router, prefix="/services", tags=["Clinical Services"])
 api_router.include_router(pharmacy.router, prefix="/pharmacy", tags=["Pharmacy & Inventory"])
 api_router.include_router(billing.router, prefix="/billing", tags=["Billing & Invoices"])
+api_router.include_router(realtime.router, prefix="/realtime", tags=["Realtime Sync & Notifications"])

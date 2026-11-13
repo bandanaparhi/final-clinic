@@ -333,10 +333,17 @@ export function invalidateClientCache(prefix = '') {
 /**
  * Fetch all appointments from the PostgreSQL database
  */
-export async function getAppointments(filters = {}) {
-  const cacheKey = `appointments:${JSON.stringify(filters)}`;
-  const cached = getCachedData(cacheKey);
-  if (cached) return cached;
+export async function getAppointments(filters = {}, options = {}) {
+  const bypass = options.bypassCache || filters.bypassCache || filters._bypassCache;
+  const cacheFilters = { ...filters };
+  delete cacheFilters.bypassCache;
+  delete cacheFilters._bypassCache;
+
+  const cacheKey = `appointments:${JSON.stringify(cacheFilters)}`;
+  if (!bypass) {
+    const cached = getCachedData(cacheKey);
+    if (cached) return cached;
+  }
 
   try {
     const params = new URLSearchParams();
@@ -400,7 +407,14 @@ export async function createAppointment(appointmentData) {
     invalidateClientCache('appointments');
     invalidateClientCache('dashboard');
     invalidateClientCache('patients');
-    return normalizeAppointment(saved);
+    const normalized = normalizeAppointment(saved);
+    if (typeof window !== 'undefined') {
+      try {
+        const { broadcastLocalRealtimeEvent } = require('./realtime');
+        broadcastLocalRealtimeEvent('appointment_created', normalized);
+      } catch (_) {}
+    }
+    return normalized;
   } catch (error) {
     console.error('Error in createAppointment:', error);
     throw error;
@@ -462,7 +476,14 @@ export async function updateAppointment(appointmentId, updates) {
     const updated = await res.json();
     invalidateClientCache('appointments');
     invalidateClientCache('dashboard');
-    return normalizeAppointment(updated);
+    const normalized = normalizeAppointment(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        const { broadcastLocalRealtimeEvent } = require('./realtime');
+        broadcastLocalRealtimeEvent('appointment_updated', normalized);
+      } catch (_) {}
+    }
+    return normalized;
   } catch (error) {
     console.error('Error in updateAppointment:', error);
     throw error;
@@ -485,6 +506,12 @@ export async function deleteAppointment(appointmentId) {
 
     invalidateClientCache('appointments');
     invalidateClientCache('dashboard');
+    if (typeof window !== 'undefined') {
+      try {
+        const { broadcastLocalRealtimeEvent } = require('./realtime');
+        broadcastLocalRealtimeEvent('appointment_deleted', { id: appointmentId });
+      } catch (_) {}
+    }
     return true;
   } catch (error) {
     console.error('Error in deleteAppointment:', error);

@@ -14,6 +14,7 @@ from app.models.patient import Patient
 from app.models.consultation import Consultation
 from app.api.v1.endpoints.patients import generate_daily_patient_id
 from app.core.cache import fast_cache
+from app.core.realtime import realtime_manager
 from app.api.deps import require_permission
 from app.schemas.appointment import (
     AppointmentCreate,
@@ -447,6 +448,24 @@ def create_appointment(
         raise commit_err
     fast_cache.invalidate_prefix("appointments")
     fast_cache.invalidate_prefix("dashboard")
+
+    # Realtime notification for doctors and staff
+    realtime_manager.broadcast_sync("appointment_created", {
+        "id": apt.id,
+        "doctor_id": apt.doctor_id,
+        "doctor_name": apt.doctor_name,
+        "patient_id": apt.patient_id,
+        "patient_name": apt.patient_name,
+        "patient_phone": apt.patient_phone,
+        "date": apt.date,
+        "token": apt.token,
+        "serial_no": apt.serial_no,
+        "start_time": apt.start_time,
+        "status": apt.status,
+        "appointment_type": apt.appointment_type,
+        "action": "created",
+    })
+
     return apt
 
 
@@ -540,6 +559,24 @@ def update_appointment(
     db.refresh(apt)
     fast_cache.invalidate_prefix("appointments")
     fast_cache.invalidate_prefix("dashboard")
+
+    # Realtime notification for doctors and staff
+    realtime_manager.broadcast_sync("appointment_updated", {
+        "id": apt.id,
+        "doctor_id": apt.doctor_id,
+        "doctor_name": apt.doctor_name,
+        "patient_id": apt.patient_id,
+        "patient_name": apt.patient_name,
+        "patient_phone": apt.patient_phone,
+        "date": apt.date,
+        "token": apt.token,
+        "serial_no": apt.serial_no,
+        "start_time": apt.start_time,
+        "status": apt.status,
+        "appointment_type": apt.appointment_type,
+        "action": "updated",
+    })
+
     return apt
 
 
@@ -565,4 +602,11 @@ def cancel_or_delete_appointment(
     db.commit()
     fast_cache.invalidate_prefix("appointments")
     fast_cache.invalidate_prefix("dashboard")
+
+    # Realtime notification
+    realtime_manager.broadcast_sync("appointment_deleted", {
+        "id": appointment_id,
+        "action": "deleted",
+    })
+
     return None

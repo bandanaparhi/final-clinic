@@ -12,6 +12,7 @@ from app.models.consultation import Consultation
 from app.models.appointment import Appointment
 from app.models.patient import Patient
 from app.models.doctor import Doctor
+from app.core.realtime import realtime_manager
 from app.schemas.consultation import (
     ConsultationCreate,
     ConsultationUpdate,
@@ -278,6 +279,16 @@ def create_or_save_consultation(
 
     db.commit()
     db.refresh(cns)
+
+    # Realtime notification
+    realtime_manager.broadcast_sync("consultation_saved", {
+        "id": cns.id,
+        "appointment_id": cns.appointment_id,
+        "patient_id": cns.patient_id,
+        "patient_name": cns.patient_name,
+        "doctor_id": cns.doctor_id,
+        "status": cns.status,
+    })
     return cns
 
 
@@ -312,6 +323,16 @@ def update_consultation(
 
     db.commit()
     db.refresh(cns)
+
+    # Realtime notification
+    realtime_manager.broadcast_sync("consultation_saved", {
+        "id": cns.id,
+        "appointment_id": cns.appointment_id,
+        "patient_id": cns.patient_id,
+        "patient_name": cns.patient_name,
+        "doctor_id": cns.doctor_id,
+        "status": cns.status,
+    })
     return cns
 
 
@@ -350,6 +371,16 @@ def complete_consultation(
 
     db.commit()
     db.refresh(cns)
+
+    # Realtime notification
+    realtime_manager.broadcast_sync("consultation_saved", {
+        "id": cns.id,
+        "appointment_id": cns.appointment_id,
+        "patient_id": cns.patient_id,
+        "patient_name": cns.patient_name,
+        "doctor_id": cns.doctor_id,
+        "status": cns.status,
+    })
     return cns
 
 
@@ -417,6 +448,16 @@ def change_consultation_patient(
 
     db.commit()
     db.refresh(cns)
+
+    # Realtime notification
+    realtime_manager.broadcast_sync("consultation_saved", {
+        "id": cns.id,
+        "appointment_id": cns.appointment_id,
+        "patient_id": cns.patient_id,
+        "patient_name": cns.patient_name,
+        "doctor_id": cns.doctor_id,
+        "status": cns.status,
+    })
     return cns
 
 

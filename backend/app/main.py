@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -5,6 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+from app.core.realtime import realtime_manager
 from app.db.base import Base
 from app.db.session import engine, SessionLocal
 from app.db.init_db import init_db
@@ -28,6 +30,12 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
         
+    # Register running loop for realtime broadcasting
+    try:
+        realtime_manager.set_loop(asyncio.get_running_loop())
+    except Exception:
+        pass
+
     yield
 
 

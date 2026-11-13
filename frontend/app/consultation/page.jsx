@@ -254,15 +254,20 @@ export default function ConsultationPage() {
     return `${year}-${month}-${day}`;
   }, []);
 
-  const loadTodayQueueForDoctor = useCallback(async (docId) => {
-    setQueueLoading(true);
+  const loadTodayQueueForDoctor = useCallback(async (docId, forceRefresh = false) => {
+    if (!forceRefresh) {
+      setQueueLoading(true);
+    }
     try {
       const today = getTodayDateStr();
       const params = { date: today };
       if (docId && docId !== 'ALL') {
         params.doctor_id = docId;
       }
-      const data = await getAppointments(params);
+      if (forceRefresh) {
+        params.bypassCache = true;
+      }
+      const data = await getAppointments(params, { bypassCache: forceRefresh });
       const sorted = (data || []).sort((a, b) => {
         const tA = parseInt(String(a.serial_no || a.token || '').replace(/\D/g, '')) || 0;
         const tB = parseInt(String(b.serial_no || b.token || '').replace(/\D/g, '')) || 0;
@@ -275,7 +280,9 @@ export default function ConsultationPage() {
       console.warn('Failed to load today appointments queue:', err);
       return [];
     } finally {
-      setQueueLoading(false);
+      if (!forceRefresh) {
+        setQueueLoading(false);
+      }
     }
   }, [getTodayDateStr]);
 
@@ -552,6 +559,75 @@ export default function ConsultationPage() {
     };
   }, [appointmentIdParam, patientIdParam, currentUser, getTodayDateStr, selectAppointmentFromQueue]);
 
+  // Realtime Sync for Doctor OPD Queue & Appointments
+  useEffect(() => {
+    let isSubscribed = true;
+
+    const handleRealtimeUpdate = (e) => {
+      if (!isSubscribed) return;
+      const detail = e.detail || {};
+      const targetDocId = consultingDoctor?.id || selectedDoctorId;
+
+      const isForDoctor =
+        !detail?.doctor_id ||
+        !targetDocId ||
+        targetDocId === 'ALL' ||
+        detail.doctor_id === targetDocId;
+
+      if (isForDoctor) {
+        if (targetDocId) {
+          loadTodayQueueForDoctor(targetDocId, true);
+        }
+        refreshAllConsultations(true);
+
+        if (e.type === 'clinic:appointment_created') {
+          const ptName = detail?.patient_name || 'Patient';
+          const tok = detail?.token || '#' + (detail?.serial_no || '');
+          showToast(`🔔 New patient in queue: ${ptName} (${tok})`, 'info');
+        }
+      }
+    };
+
+    window.addEventListener('clinic:appointment_created', handleRealtimeUpdate);
+    window.addEventListener('clinic:appointment_updated', handleRealtimeUpdate);
+    window.addEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
+    window.addEventListener('clinic:consultation_saved', handleRealtimeUpdate);
+
+    // Heartbeat / Periodic Background Poll every 3 seconds to guarantee real-time updates
+    const pollInterval = setInterval(() => {
+      if (!isSubscribed) return;
+      const targetDocId = consultingDoctor?.id || selectedDoctorId;
+      if (targetDocId) {
+        loadTodayQueueForDoctor(targetDocId, true);
+      }
+      refreshAllConsultations(true);
+    }, 3000);
+
+    // Immediate sync on tab focus or visibility change
+    const handleVisibilityOrFocus = () => {
+      if (!isSubscribed) return;
+      const targetDocId = consultingDoctor?.id || selectedDoctorId;
+      if (targetDocId) {
+        loadTodayQueueForDoctor(targetDocId, true);
+      }
+      refreshAllConsultations(true);
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      isSubscribed = false;
+      window.removeEventListener('clinic:appointment_created', handleRealtimeUpdate);
+      window.removeEventListener('clinic:appointment_updated', handleRealtimeUpdate);
+      window.removeEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
+      window.removeEventListener('clinic:consultation_saved', handleRealtimeUpdate);
+      clearInterval(pollInterval);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [consultingDoctor?.id, selectedDoctorId, loadTodayQueueForDoctor, refreshAllConsultations]);
+
   // Filtered Medicines for Autocomplete Search
   const filteredMedicines = useMemo(() => {
     if (!medSearchQuery.trim()) return (medicinesDb || []).slice(0, 10);
@@ -713,10 +789,11 @@ export default function ConsultationPage() {
   };
 
   // Refresh all consultations and appointments across doctors
-  const refreshAllConsultations = useCallback(async () => {
+  const refreshAllConsultations = useCallback(async (forceRefresh = false) => {
     try {
+      const aptOpts = forceRefresh ? { bypassCache: true } : {};
       const [apts, docs, cns] = await Promise.all([
-        getAppointments(),
+        getAppointments(aptOpts, aptOpts),
         getDoctors(),
         getConsultations({ doctor_id: 'ALL' }).catch(() => []),
       ]);
@@ -724,7 +801,7 @@ export default function ConsultationPage() {
       setAllDoctors(docs || []);
       setAllConsultationsDb(cns || []);
       if (consultingDoctor?.id) {
-        await loadTodayQueueForDoctor(consultingDoctor.id);
+        await loadTodayQueueForDoctor(consultingDoctor.id, forceRefresh);
       }
     } catch (e) {
       console.warn('Failed to refresh consultations data', e);

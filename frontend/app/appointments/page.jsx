@@ -84,10 +84,11 @@ function AppointmentsContent() {
   }, [viewParam]);
 
   // Fetch appointments and doctors from PostgreSQL database on component mount
-  const refreshAppointmentsFromDb = useCallback(async () => {
+  const refreshAppointmentsFromDb = useCallback(async (force = false) => {
     try {
+      const opts = force ? { bypassCache: true } : {};
       const [appointmentsData, dbDoctors] = await Promise.all([
-        getAppointments(),
+        getAppointments(opts, opts),
         getDoctors(),
       ]);
 
@@ -103,6 +104,33 @@ function AppointmentsContent() {
 
   useEffect(() => {
     refreshAppointmentsFromDb();
+
+    const handleRealtime = () => {
+      refreshAppointmentsFromDb(true);
+    };
+
+    window.addEventListener('clinic:appointment_created', handleRealtime);
+    window.addEventListener('clinic:appointment_updated', handleRealtime);
+    window.addEventListener('clinic:appointment_deleted', handleRealtime);
+
+    const interval = setInterval(() => {
+      refreshAppointmentsFromDb(true);
+    }, 4000);
+
+    const handleFocus = () => {
+      refreshAppointmentsFromDb(true);
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+
+    return () => {
+      window.removeEventListener('clinic:appointment_created', handleRealtime);
+      window.removeEventListener('clinic:appointment_updated', handleRealtime);
+      window.removeEventListener('clinic:appointment_deleted', handleRealtime);
+      clearInterval(interval);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
   }, [refreshAppointmentsFromDb]);
 
   // Modals & Drawers
