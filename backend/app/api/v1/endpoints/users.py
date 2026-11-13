@@ -27,7 +27,8 @@ from app.core.cache import fast_cache
 
 router = APIRouter()
 
-ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES = ["receptionist", "doctor", "pharmacist", "billing_staff"]
+ALLOWED_SUPER_ADMIN_CREATABLE_ROLES = ["super_admin", "receptionist", "doctor", "pharmacist"]
+ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES = ["receptionist", "doctor", "pharmacist"]
 
 
 def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str, Role]] = None) -> UserResponse:
@@ -117,6 +118,16 @@ def get_roles(
         return cached
 
     roles = db.query(Role).all()
+    # Explicit ordering: 1. super_admin, 2. receptionist, 3. doctor, 4. pharmacist
+    role_priority = {
+        "super_admin": 1,
+        "receptionist": 2,
+        "doctor": 3,
+        "pharmacist": 4,
+        "clinic_admin": 5,
+        "billing_staff": 6,
+    }
+    roles = sorted(roles, key=lambda r: role_priority.get(r.slug, 99))
     result = []
     for r in roles:
         # Hide super_admin and clinic_admin roles from non-Super-Admins in assignment views
@@ -206,8 +217,14 @@ def create_user(
             detail="Only Super Administrators are authorized to create another Super Admin account."
         )
 
-    # 2. Check Role Escalation for Clinic Admin
-    if not current_user.is_super_admin:
+    # 2. Check Allowed Creatable Roles based on admin tier
+    if current_user.is_super_admin:
+        if target_role not in ALLOWED_SUPER_ADMIN_CREATABLE_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Super Administrator can only create accounts with roles: 1. Super admin, 2. Receptionist, 3. Doctor, 4. Pharmacist. Role '{target_role}' is not allowed."
+            )
+    else:
         if target_role not in ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -365,8 +382,14 @@ def update_user(
                 detail="Only Super Administrators can assign the Super Admin role."
             )
 
-        # Clinic Admin role escalation restriction
-        if not current_user.is_super_admin:
+        # Allowed role assignment restrictions
+        if current_user.is_super_admin:
+            if payload.role not in ALLOWED_SUPER_ADMIN_CREATABLE_ROLES and payload.role != target_user.role:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Super Administrators can only assign roles: Super Admin, Receptionist, Doctor, Pharmacist."
+                )
+        else:
             if payload.role not in ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,

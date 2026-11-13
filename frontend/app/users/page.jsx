@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import {
   Users,
@@ -250,16 +250,66 @@ export default function UserManagementPage() {
     }
   }, [activeTab, fetchAuditLogs]);
 
-  // Allowed roles for creation based on current admin tier
-  const allowedRolesToAssign = roles.filter((r) => {
-    if (r.slug === 'super_admin') return isSuperAdmin; // Super admin CAN create another super admin
-    if (isSuperAdmin) return true;
-    if (isClinicAdmin) {
-      // Clinic Admin can only create staff roles
-      return ['receptionist', 'doctor', 'pharmacist', 'billing_staff'].includes(r.slug);
+  // Allowed roles for creation based on current admin tier.
+  // When a super admin is creating a user, the user roles are strictly:
+  // 1. Super admin
+  // 2. Receptionist
+  // 3. Doctor
+  // 4. Pharmacist
+  const allowedRolesToAssign = useMemo(() => {
+    const targetOrder = isSuperAdmin
+      ? ['super_admin', 'receptionist', 'doctor', 'pharmacist']
+      : ['receptionist', 'doctor', 'pharmacist'];
+
+    const roleDefinitions = {
+      super_admin: {
+        id: 'role_super_admin',
+        slug: 'super_admin',
+        name: 'Super Admin',
+        description: 'Complete system ownership and security privileges across all branches and modules.',
+      },
+      receptionist: {
+        id: 'role_receptionist',
+        slug: 'receptionist',
+        name: 'Receptionist',
+        description: 'Front desk patient registration, daily queue tokens, and appointment scheduling.',
+      },
+      doctor: {
+        id: 'role_doctor',
+        slug: 'doctor',
+        name: 'Doctor',
+        description: 'Clinician outpatient consultations, prescriptions, and EMR medical records.',
+      },
+      pharmacist: {
+        id: 'role_pharmacist',
+        slug: 'pharmacist',
+        name: 'Pharmacist',
+        description: 'Pharmacy inventory, FEFO batch tracking, and POS dispensing.',
+      },
+    };
+
+    return targetOrder
+      .map((slug) => {
+        const fromDb = roles.find((r) => r.slug === slug);
+        return fromDb || roleDefinitions[slug];
+      })
+      .filter(Boolean);
+  }, [roles, isSuperAdmin]);
+
+  // Roles available in Edit User modal (preserves existing assigned role if legacy)
+  const editRolesList = useMemo(() => {
+    const list = [...allowedRolesToAssign];
+    if (selectedUser?.role && !list.some((r) => r.slug === selectedUser.role)) {
+      const existing = roles.find((r) => r.slug === selectedUser.role) || {
+        id: `role_${selectedUser.role}`,
+        slug: selectedUser.role,
+        name: selectedUser.role_name || selectedUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+        description: 'Existing assigned role',
+      };
+      list.push(existing);
     }
-    return false;
-  });
+    return list;
+  }, [allowedRolesToAssign, selectedUser, roles]);
 
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
@@ -267,6 +317,11 @@ export default function UserManagementPage() {
     try {
       if (!createForm.role) {
         notify('Please select a role to assign.', 'error');
+        setIsSubmittingCreate(false);
+        return;
+      }
+      if (!allowedRolesToAssign.some((r) => r.slug === createForm.role)) {
+        notify('Selected role is not authorized. Permitted roles are: 1. Super admin, 2. Receptionist, 3. Doctor, 4. Pharmacist.', 'error');
         setIsSubmittingCreate(false);
         return;
       }
@@ -1047,17 +1102,15 @@ export default function UserManagementPage() {
                   className="w-full px-3 py-2 text-xs font-extrabold border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] outline-hidden bg-white capitalize text-black"
                 >
                   <option value="">-- Choose Role to Assign --</option>
-                  {allowedRolesToAssign.map((r) => (
+                  {allowedRolesToAssign.map((r, idx) => (
                     <option key={r.slug} value={r.slug}>
-                      {r.name} — {r.description?.slice(0, 50)}...
+                      {idx + 1}. {r.name} — {r.description?.slice(0, 50)}...
                     </option>
                   ))}
                 </select>
-                {isClinicAdmin && (
-                  <p className="text-[11px] font-bold text-amber-800 mt-1">
-                    Notice: Clinic Administrators can only create staff roles (Doctor, Receptionist, Pharmacist, Billing Staff).
-                  </p>
-                )}
+                <p className="text-[11px] font-bold text-slate-700 mt-1">
+                  Permitted roles: 1. Super Admin &nbsp;·&nbsp; 2. Receptionist &nbsp;·&nbsp; 3. Doctor &nbsp;·&nbsp; 4. Pharmacist
+                </p>
               </div>
 
               {/* Step 2: When Doctor Role is selected -> Auto Doctor Selector & Details Fetch */}
@@ -1277,7 +1330,7 @@ export default function UserManagementPage() {
                     onChange={(e) => setEditForm({ ...editForm, role: e.target.value })}
                     className="w-full px-2.5 py-1.5 text-xs font-bold border border-slate-300 rounded-lg focus:ring-1 focus:ring-[#087E80] focus:outline-hidden bg-white text-black capitalize"
                   >
-                    {allowedRolesToAssign.map((r) => (
+                    {editRolesList.map((r) => (
                       <option key={r.slug} value={r.slug}>
                         {r.name}
                       </option>
