@@ -147,6 +147,8 @@ export function toBackendPayload(apt) {
     status: apt.status || 'Scheduled',
     appointment_type: apt.appointmentType || apt.appointment_type || 'General Consultation',
     notes: apt.notes || '',
+    is_new_patient: Boolean(apt.isNewPatient ?? apt.is_new_patient),
+    force_new_uhid: Boolean(apt.forceNewUhid ?? apt.force_new_uhid),
     booked_at:
       apt.bookedAt ||
       apt.booked_at ||

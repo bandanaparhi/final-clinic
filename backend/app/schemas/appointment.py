@@ -29,6 +29,8 @@ class AppointmentBase(BaseModel):
     notes: Optional[str] = None
     preferred_time_slot: Optional[str] = None
     booked_at: Optional[str] = None
+    is_new_patient: Optional[bool] = False
+    force_new_uhid: Optional[bool] = False
 
 
 class AppointmentCreate(AppointmentBase):

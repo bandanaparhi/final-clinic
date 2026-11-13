@@ -255,40 +255,26 @@ def create_appointment(
 
     # 2. Database Patient ID / UHID Resolution
     patient_id = payload.patient_id
-    if not patient_id and (payload.patient_phone or payload.patient_name):
-        clean_phone = "".join(filter(str.isdigit, payload.patient_phone or ""))[-10:]
-        p_query = db.query(Patient)
-        if clean_phone and payload.patient_name:
-            existing_patient = p_query.filter(
-                or_(
-                    Patient.mobile.ilike(f"%{clean_phone}%"),
-                    Patient.name.ilike(payload.patient_name.strip()),
-                )
-            ).order_by(Patient.created_at.desc()).first()
-        elif clean_phone:
-            existing_patient = p_query.filter(Patient.mobile.ilike(f"%{clean_phone}%")).order_by(Patient.created_at.desc()).first()
-        elif payload.patient_name:
-            existing_patient = p_query.filter(Patient.name.ilike(payload.patient_name.strip())).order_by(Patient.created_at.desc()).first()
-        else:
-            existing_patient = None
+    is_forced_new = getattr(payload, "is_new_patient", False) or getattr(payload, "force_new_uhid", False)
+
+    if patient_id and not is_forced_new:
+        existing_patient = db.query(Patient).filter(Patient.id == patient_id).first()
         if existing_patient:
-            patient_id = existing_patient.id
-            if payload.patient_blood_group:
+            if payload.patient_blood_group and not existing_patient.blood_group:
                 existing_patient.blood_group = payload.patient_blood_group
-            if payload.patient_dob:
+            if payload.patient_dob and not existing_patient.dob:
                 existing_patient.dob = payload.patient_dob
-            if payload.patient_gender:
+            if payload.patient_gender and not existing_patient.gender:
                 existing_patient.gender = payload.patient_gender
-            if payload.patient_age:
+            if payload.patient_age and not existing_patient.age:
                 existing_patient.age = payload.patient_age
-            if payload.patient_address:
+            if payload.patient_address and not existing_patient.address:
                 existing_patient.address = payload.patient_address
-            if payload.patient_email:
+            if payload.patient_email and not existing_patient.email:
                 existing_patient.email = payload.patient_email
-            if payload.patient_allergies:
+            if payload.patient_allergies and not existing_patient.allergies:
                 existing_patient.allergies = payload.patient_allergies
         else:
-            patient_id = generate_daily_patient_id(db, payload.date)
             new_patient = Patient(
                 id=patient_id,
                 name=payload.patient_name,
@@ -305,8 +291,27 @@ def create_appointment(
             )
             db.add(new_patient)
             db.flush()
-    elif not patient_id:
+            fast_cache.invalidate_prefix("patients:")
+    else:
+        # Generate new unique daily UHID: UHID-YYYYMMDD-XXX and register distinct patient
         patient_id = generate_daily_patient_id(db, payload.date)
+        new_patient = Patient(
+            id=patient_id,
+            name=payload.patient_name,
+            mobile=payload.patient_phone or "+91 98000 00000",
+            dob=payload.patient_dob,
+            blood_group=payload.patient_blood_group,
+            gender=payload.patient_gender,
+            age=payload.patient_age,
+            email=payload.patient_email,
+            address=payload.patient_address,
+            allergies=payload.patient_allergies,
+            doctor=doc_name,
+            type=spec or "General OPD",
+        )
+        db.add(new_patient)
+        db.flush()
+        fast_cache.invalidate_prefix("patients:")
 
     # 3. Calculate Session and Token Number
     # Rule: Every day the token numbers start with 1.
@@ -365,6 +370,8 @@ def create_appointment(
             "patient_email",
             "patient_address",
             "patient_allergies",
+            "is_new_patient",
+            "force_new_uhid",
         }
     )
 

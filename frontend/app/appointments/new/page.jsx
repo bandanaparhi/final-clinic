@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -23,9 +23,14 @@ import {
   Sparkles,
   Loader2,
   UserPlus,
+  Search,
+  Check,
+  X,
+  UserCheck,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { getDoctors, createAppointment, getLocalTodayDate } from '@/services/api';
+import { useApp } from '@/context/AppContext';
+import { getDoctors, getPatients, createAppointment, getLocalTodayDate } from '@/services/api';
 import {
   getDoctorSlotsForDay,
   getDayKeyFromDate,
@@ -103,6 +108,125 @@ function NewAppointmentForm() {
     if (queryDob) setDob(queryDob);
     if (queryAddress) setAddress(queryAddress);
   }, [queryPatientId, queryPatientName, queryPatientPhone, queryAge, queryGender, queryBloodGroup, queryDob, queryAddress]);
+
+  // Live Patient Search & Autocomplete State
+  const { clients } = useApp();
+  const [isNewPatient, setIsNewPatient] = useState(() => !queryPatientId);
+  const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
+  const [isSearchingPatients, setIsSearchingPatients] = useState(false);
+  const [remotePatients, setRemotePatients] = useState([]);
+  const patientDropdownRef = useRef(null);
+
+  // Close dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (patientDropdownRef.current && !patientDropdownRef.current.contains(e.target)) {
+        setIsPatientDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Debounced search for existing patients from backend database
+  useEffect(() => {
+    const query = (patientName || '').trim();
+    if (!query) {
+      setRemotePatients([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        setIsSearchingPatients(true);
+        const results = await getPatients({ search: query, limit: 10 });
+        setRemotePatients(results || []);
+      } catch (err) {
+        console.error('Error searching patients:', err);
+      } finally {
+        setIsSearchingPatients(false);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [patientName]);
+
+  // Aggregate and deduplicate patients matching current keyword
+  const matchedPatients = useMemo(() => {
+    const query = (patientName || '').trim().toLowerCase();
+    const map = new Map();
+
+    // 1. From AppContext clients
+    (clients || []).forEach((c) => {
+      if (!c) return;
+      const cId = c.id || c.patientId || '';
+      const cName = (c.name || c.patientName || '').toLowerCase();
+      const cPhone = (c.mobile || c.phone || '').replace(/\D/g, '');
+      const cleanQ = query.replace(/\D/g, '');
+
+      if (!query) {
+        map.set(cId, c);
+      } else if (
+        cName.includes(query) ||
+        cId.toLowerCase().includes(query) ||
+        (cleanQ && cleanQ.length >= 3 && cPhone.includes(cleanQ))
+      ) {
+        map.set(cId, c);
+      }
+    });
+
+    // 2. From remote API search
+    (remotePatients || []).forEach((p) => {
+      if (p && (p.id || p.patientId)) {
+        map.set(p.id || p.patientId, p);
+      }
+    });
+
+    return Array.from(map.values()).slice(0, 8);
+  }, [clients, remotePatients, patientName]);
+
+  const handleSelectExistingPatient = (patient) => {
+    const pId = patient.id || patient.patientId || '';
+    const pName = patient.name || patient.patientName || '';
+    const pPhone = patient.mobile || patient.phone || '';
+    const pAge = patient.age ? String(patient.age) : '';
+    const pGender = patient.gender || '';
+    const pBloodGroup = patient.bloodGroup || patient.blood_group || '';
+    const pDob = patient.dob || '';
+    const pAddress = patient.address || '';
+    const pEmail = patient.email || '';
+
+    setPatientId(pId);
+    setPatientName(pName);
+    setPatientPhone(pPhone);
+    setAge(pAge);
+    setGender(pGender);
+    setBloodGroup(pBloodGroup);
+    setDob(pDob);
+    setAddress(pAddress);
+    setEmail(pEmail);
+    setIsNewPatient(false);
+    setIsPatientDropdownOpen(false);
+    if (errors.patientName) {
+      setErrors((prev) => ({ ...prev, patientName: undefined }));
+    }
+  };
+
+  const handleChooseNewPatient = (nameOverride) => {
+    setPatientId('');
+    setIsNewPatient(true);
+    setIsPatientDropdownOpen(false);
+    if (typeof nameOverride === 'string' && nameOverride.trim()) {
+      setPatientName(nameOverride.trim());
+    }
+    if (errors.patientName) {
+      setErrors((prev) => ({ ...prev, patientName: undefined }));
+    }
+  };
+
+  const handleClearPatientLink = () => {
+    setPatientId('');
+    setIsNewPatient(true);
+    setIsPatientDropdownOpen(true);
+  };
 
   // Auto-calculate age if DOB is entered
   const handleDobChange = (e) => {
@@ -243,8 +367,10 @@ function NewAppointmentForm() {
     const actualBookingTime = activeSlot?.startTime || startTime || getActualCurrentTime();
 
     const payload = {
-      patientId: patientId || undefined,
-      patient_id: patientId || undefined,
+      patientId: isNewPatient ? undefined : (patientId || undefined),
+      patient_id: isNewPatient ? undefined : (patientId || undefined),
+      isNewPatient: Boolean(isNewPatient || !patientId),
+      forceNewUhid: Boolean(isNewPatient || !patientId),
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim() || undefined,
       patientDob: dob || undefined,
@@ -399,47 +525,220 @@ function NewAppointmentForm() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Linked Existing Patient Banner */}
-              {patientId && (
-                <div className="sm:col-span-2 p-3 bg-teal-50 border border-teal-200 rounded-xl flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+              {/* Linked Existing Patient vs New Patient Indicator */}
+              {patientId && !isNewPatient ? (
+                <div className="sm:col-span-2 p-3.5 bg-teal-50 border border-teal-200 rounded-xl flex items-center justify-between shadow-xs">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-xs">
                       {patientName ? patientName[0].toUpperCase() : 'P'}
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-teal-950">
-                        Booking for Registered Patient: <span className="font-extrabold">{patientName}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-teal-950">
+                          Existing Patient Linked: <span className="font-extrabold">{patientName}</span>
+                        </span>
+                        <span className="text-[10px] font-bold bg-teal-100 text-teal-800 px-2 py-0.5 rounded-full border border-teal-200 font-mono">
+                          {patientId}
+                        </span>
                       </div>
-                      <div className="text-[11px] font-mono text-teal-700">
-                        UHID: {patientId} {gender ? `· ${gender}` : ''} {age ? `· ${age} yrs` : ''} {bloodGroup ? `· ${bloodGroup}` : ''}
+                      <div className="text-[11px] text-teal-700 mt-0.5">
+                        {patientPhone ? `Mobile: ${patientPhone}` : ''}
+                        {gender ? ` · ${gender}` : ''}
+                        {age ? ` · ${age} yrs` : ''}
+                        {bloodGroup ? ` · Blood: ${bloodGroup}` : ''}
                       </div>
                     </div>
                   </div>
-                  <span className="text-[11px] font-bold bg-teal-200/90 text-teal-900 px-2.5 py-0.5 rounded-full border border-teal-300">
-                    Existing Patient UHID
-                  </span>
+                  <button
+                    type="button"
+                    onClick={handleClearPatientLink}
+                    className="text-[11px] font-bold text-teal-700 hover:text-teal-900 bg-white hover:bg-teal-100/60 border border-teal-300 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
+                  >
+                    Change / Create New ID
+                  </button>
+                </div>
+              ) : (
+                <div className="sm:col-span-2 p-3 bg-amber-50/70 border border-amber-200 rounded-xl flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 text-amber-900">
+                    <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      <strong className="font-bold">New Patient Mode:</strong> A unique hospital UHID (e.g. <code className="font-mono bg-amber-100 px-1 py-0.5 rounded text-[11px]">UHID-{date.replace(/-/g, '')}-001</code>) will be automatically generated upon booking.
+                    </span>
+                  </div>
+                  {matchedPatients.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsPatientDropdownOpen(true)}
+                      className="text-[11px] font-bold text-amber-800 hover:underline shrink-0 ml-2 cursor-pointer"
+                    >
+                      {matchedPatients.length} existing patient{matchedPatients.length > 1 ? 's' : ''} available
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Patient Full Name (Required) */}
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Patient Full Name <span className="text-rose-500">*</span>
+              {/* Patient Full Name with Live Keyword Search Autocomplete */}
+              <div className="sm:col-span-2 relative" ref={patientDropdownRef}>
+                <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                  <span>
+                    Patient Full Name <span className="text-rose-500">*</span>
+                  </span>
+                  <span className="text-[11px] text-slate-500 font-normal">
+                    Type keyword to check if patient already exists
+                  </span>
                 </label>
-                <input
-                  id="patientName"
-                  type="text"
-                  placeholder="e.g. Ramesh Chandra / Priya Sharma"
-                  value={patientName}
-                  onChange={(e) => setPatientName(e.target.value)}
-                  className={`w-full text-xs px-3.5 py-2.5 rounded-lg border bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-1 transition-all ${
-                    errors.patientName
-                      ? 'border-rose-300 focus:ring-rose-500'
-                      : 'border-slate-200 focus:border-[#087E80] focus:ring-[#087E80]'
-                  }`}
-                />
+
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                    {isSearchingPatients ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#087E80]" />
+                    ) : (
+                      <Search className="w-4 h-4 text-slate-400" />
+                    )}
+                  </div>
+                  <input
+                    id="patientName"
+                    type="text"
+                    autoComplete="off"
+                    placeholder="Search by patient name, phone number, or UHID..."
+                    value={patientName}
+                    onFocus={() => setIsPatientDropdownOpen(true)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPatientName(val);
+                      setIsNewPatient(true);
+                      setPatientId('');
+                      setIsPatientDropdownOpen(true);
+                      if (errors.patientName) {
+                        setErrors((prev) => ({ ...prev, patientName: undefined }));
+                      }
+                    }}
+                    className={`w-full text-xs pl-9 pr-24 py-2.5 rounded-lg border bg-slate-50/50 focus:bg-white focus:outline-none focus:ring-1 transition-all ${
+                      errors.patientName
+                        ? 'border-rose-300 focus:ring-rose-500'
+                        : 'border-slate-200 focus:border-[#087E80] focus:ring-[#087E80]'
+                    }`}
+                  />
+
+                  {/* Right Action Badge */}
+                  <div className="absolute inset-y-0 right-0 pr-2 flex items-center gap-1">
+                    {patientId && !isNewPatient ? (
+                      <span className="text-[10px] font-bold bg-teal-100 text-teal-800 px-2 py-0.5 rounded-md border border-teal-200 font-mono">
+                        {patientId}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-medium text-slate-400 bg-slate-100 px-2 py-0.5 rounded-md">
+                        New UHID
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 {errors.patientName && (
                   <p className="text-[11px] text-rose-600 mt-1">{errors.patientName}</p>
+                )}
+
+                {/* Floating Autocomplete Dropdown */}
+                {isPatientDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-50 overflow-hidden text-xs max-h-80 flex flex-col">
+                    {/* Top Action: Create New Patient ID */}
+                    <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+                      <button
+                        type="button"
+                        onClick={() => handleChooseNewPatient(patientName)}
+                        className="w-full text-left p-2 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#087E80] font-bold flex items-center justify-between transition-colors border border-teal-200/80 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <UserPlus className="w-4 h-4 text-[#087E80] shrink-0" />
+                          <div>
+                            <div>
+                              + Register as New Patient{' '}
+                              {patientName.trim() ? `"${patientName.trim()}"` : ''}
+                            </div>
+                            <div className="text-[10px] text-teal-700 font-normal">
+                              Creates a distinct patient profile and generates a new unique hospital UHID.
+                            </div>
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono uppercase bg-[#087E80] text-white px-2 py-0.5 rounded font-bold shrink-0">
+                          New UHID
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Status Header */}
+                    <div className="px-3 py-1.5 bg-slate-100/60 border-b border-slate-100 text-[11px] font-semibold text-slate-500 flex items-center justify-between">
+                      <span>
+                        {patientName.trim()
+                          ? `Existing patients matching "${patientName.trim()}" (${matchedPatients.length})`
+                          : `Recently registered clinic patients (${matchedPatients.length})`}
+                      </span>
+                      {isSearchingPatients && (
+                        <span className="text-[10px] text-[#087E80] flex items-center gap-1 font-normal">
+                          <Loader2 className="w-3 h-3 animate-spin" /> Searching...
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Patient Items List */}
+                    <div className="overflow-y-auto flex-1 divide-y divide-slate-100">
+                      {matchedPatients.length > 0 ? (
+                        matchedPatients.map((p) => {
+                          const pId = p.id || p.patientId || '';
+                          const pName = p.name || p.patientName || 'Patient';
+                          const pPhone = p.mobile || p.phone || '';
+                          const isSelected = patientId === pId;
+
+                          return (
+                            <button
+                              key={pId || pName}
+                              type="button"
+                              onClick={() => handleSelectExistingPatient(p)}
+                              className={`w-full text-left p-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                                isSelected ? 'bg-teal-50/80 hover:bg-teal-100/80' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <div className="w-7 h-7 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                  {pName[0]?.toUpperCase() || 'P'}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-slate-800 flex items-center gap-2">
+                                    <span className="truncate">{pName}</span>
+                                    <span className="font-mono text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 shrink-0 font-semibold">
+                                      {pId}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                                    {pPhone ? `📞 ${pPhone}` : 'No phone'}
+                                    {p.gender ? ` · ${p.gender}` : ''}
+                                    {p.age ? ` · ${p.age} yrs` : ''}
+                                    {p.bloodGroup || p.blood_group ? ` · ${p.bloodGroup || p.blood_group}` : ''}
+                                    {p.doctor ? ` · Dr. ${p.doctor}` : ''}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#087E80] hover:underline">
+                                  Select Existing
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="p-4 text-center text-slate-500 space-y-1">
+                          <p className="font-medium text-xs">
+                            No existing patients found matching &ldquo;{patientName.trim()}&rdquo;
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            Click &ldquo;+ Register as New Patient&rdquo; above to assign a brand new unique UHID.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 )}
               </div>
 
