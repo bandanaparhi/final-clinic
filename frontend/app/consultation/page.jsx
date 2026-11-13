@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -113,6 +113,7 @@ export default function ConsultationPage() {
   const [appointment, setAppointment] = useState(null);
   const [patient, setPatient] = useState(null);
   const [consultingDoctor, setConsultingDoctor] = useState(null);
+  const lastCompletedRef = useRef(false);
   const [allDoctors, setAllDoctors] = useState([]);
   const [patientsDb, setPatientsDb] = useState([]);
   const [medicinesDb, setMedicinesDb] = useState([]);
@@ -734,6 +735,7 @@ export default function ConsultationPage() {
   const handleCompleteAndPrint = async () => {
     const saved = await handleSaveConsultation('completed');
     if (saved) {
+      lastCompletedRef.current = true;
       setIsPrintModalOpen(true);
     }
   };
@@ -742,8 +744,17 @@ export default function ConsultationPage() {
   const handleClosePrintModal = async () => {
     setIsPrintModalOpen(false);
 
+    // If already in table view (e.g. previewing Rx from the table list), just close modal
+    if (viewMode === 'table') {
+      return;
+    }
+
     // If the consultation was completed (via Complete & Generate Rx or completed status)
-    if (consultationStatus === 'completed') {
+    const isCompleted =
+      consultationStatus?.toLowerCase() === 'completed' || lastCompletedRef.current;
+
+    if (isCompleted) {
+      lastCompletedRef.current = false;
       const completedPatientName = patient?.name || 'Patient';
       const completedAptId = appointment?.id;
 
