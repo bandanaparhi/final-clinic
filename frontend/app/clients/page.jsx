@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
+import { Download, CalendarPlus, UserPlus } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
 import ClientStats from '@/components/clients/ClientStats';
@@ -25,9 +27,9 @@ export default function ClientsPage() {
     if (!activeSearch.trim()) return true;
     const q = activeSearch.toLowerCase();
     return (
-      client.name.toLowerCase().includes(q) ||
-      client.mobile.includes(q) ||
-      client.id.toLowerCase().includes(q) ||
+      (client.name && client.name.toLowerCase().includes(q)) ||
+      (client.mobile && client.mobile.includes(q)) ||
+      (client.id && client.id.toLowerCase().includes(q)) ||
       (client.department && client.department.toLowerCase().includes(q)) ||
       (client.type && client.type.toLowerCase().includes(q)) ||
       (client.doctor && client.doctor.toLowerCase().includes(q)) ||
@@ -78,8 +80,45 @@ export default function ClientsPage() {
     document.body.removeChild(link);
   };
 
+  const headerActionButtons = (
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={handleExportCSV}
+        className="hidden sm:inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 hover:text-[#087E80] px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer"
+        title="Export patients directory to CSV"
+      >
+        <Download className="w-3.5 h-3.5 text-slate-500" />
+        <span>Export CSV</span>
+      </button>
+
+      <Link
+        href="/appointments/new"
+        className="inline-flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 border border-teal-300 text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors"
+        title="Schedule a new clinic appointment"
+      >
+        <CalendarPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+        <span>Book Appointment</span>
+      </Link>
+
+      <Link
+        href="/clients/create"
+        className="inline-flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors"
+        title="Register a new patient"
+      >
+        <UserPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+        <span>+ New Patient</span>
+      </Link>
+    </div>
+  );
+
   return (
-    <DashboardLayout title="Patients">
+    <DashboardLayout
+      title="Patients"
+      subtitle="Patient directory, medical history & appointments"
+      searchPlaceholder="Search patients by name, mobile, or UHID..."
+      actionButton={headerActionButtons}
+    >
       <div className="w-full min-w-0 space-y-4">
         {/* 3 Summary Cards */}
         <ClientStats />

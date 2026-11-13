@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Eye, Edit2, Trash2, Phone, MessageCircle } from 'lucide-react';
+import { Eye, Edit2, Trash2, Phone, MessageCircle, CalendarPlus, UserPlus, Users } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function ClientsTable({ clients = [], onOpenNewClient }) {
@@ -18,10 +18,32 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
     <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
       <div className="overflow-x-auto min-h-[380px]">
         {clients.length === 0 ? (
-          <div className="py-20 text-center flex flex-col items-center justify-center">
+          <div className="py-16 text-center flex flex-col items-center justify-center gap-2">
+            <div className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mb-1">
+              <Users className="w-6 h-6" />
+            </div>
             <p className="text-sm text-black font-bold">
               No patients match your search criteria.
             </p>
+            <p className="text-xs text-slate-500 max-w-sm">
+              Try adjusting your search query, register a new patient, or book an appointment.
+            </p>
+            <div className="flex items-center gap-2 mt-3">
+              <Link
+                href="/clients/create"
+                className="inline-flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>+ New Patient</span>
+              </Link>
+              <Link
+                href="/appointments/new"
+                className="inline-flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 border border-teal-300 text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-xs transition-colors"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                <span>Book Appointment</span>
+              </Link>
+            </div>
           </div>
         ) : (
           <table className="w-full min-w-[850px] text-left border-collapse">
@@ -184,11 +206,20 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
                   {/* Column 8: Actions */}
                   <td className="py-3 px-4 text-right whitespace-nowrap">
                     <div className="inline-flex items-center gap-1">
+                      {/* Book Appointment for this patient */}
+                      <Link
+                        href={`/appointments/new?patientId=${encodeURIComponent(client.id || '')}&patientName=${encodeURIComponent(client.name || '')}&patientPhone=${encodeURIComponent(client.mobile || '')}&age=${encodeURIComponent(client.age || '')}&gender=${encodeURIComponent(client.gender || '')}&bloodGroup=${encodeURIComponent(client.bloodGroup || client.blood_group || '')}&address=${encodeURIComponent(client.address || '')}`}
+                        className="p-1 rounded bg-teal-50 border border-teal-300 text-[#087E80] hover:bg-teal-100 hover:border-teal-400 transition-colors inline-flex items-center justify-center cursor-pointer"
+                        title={`Book appointment for ${client.name}`}
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </Link>
+
                       {/* View Details - Eye icon with teal tint */}
                       <button
                         type="button"
                         onClick={() => setSelectedClientForDetails(client)}
-                        className="p-1 rounded bg-teal-100 border border-teal-300 text-[#087E80] hover:bg-teal-200 transition-colors cursor-pointer"
+                        className="p-1 rounded bg-slate-100 border border-slate-300 text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer inline-flex items-center justify-center"
                         title="View patient medical profile"
                       >
                         <Eye className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -197,7 +228,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
                       {/* Edit Client — Dedicated Edit Page */}
                       <Link
                         href={`/clients/${encodeURIComponent(client.id)}/edit`}
-                        className="p-1 rounded border border-slate-300 bg-white text-black hover:text-[#087E80] hover:border-teal-400 hover:bg-teal-50 transition-colors"
+                        className="p-1 rounded border border-slate-300 bg-white text-black hover:text-[#087E80] hover:border-teal-400 hover:bg-teal-50 transition-colors inline-flex items-center justify-center"
                         title="Edit patient details on dedicated page"
                       >
                         <Edit2 className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -207,7 +238,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
                       <button
                         type="button"
                         onClick={() => setSelectedClientForDelete(client)}
-                        className="p-1 rounded border border-rose-300 bg-rose-50 text-rose-700 hover:text-rose-900 hover:border-rose-400 hover:bg-rose-100 transition-colors cursor-pointer"
+                        className="p-1 rounded border border-rose-300 bg-rose-50 text-rose-700 hover:text-rose-900 hover:border-rose-400 hover:bg-rose-100 transition-colors cursor-pointer inline-flex items-center justify-center"
                         title="Delete patient record"
                       >
                         <Trash2 className="w-3.5 h-3.5 stroke-[2.5]" />

@@ -9,7 +9,11 @@ export default function CreateClientPage() {
   const router = useRouter();
 
   return (
-    <DashboardLayout title="New Client">
+    <DashboardLayout
+      title="New Patient Registration"
+      subtitle="Register a new patient and automatically generate daily UHID"
+      backUrl="/clients"
+    >
       <div className="w-full min-w-0 max-w-[1536px] mx-auto space-y-4">
         {/* Full-width Registration Form */}
         <NewClientRegistrationForm

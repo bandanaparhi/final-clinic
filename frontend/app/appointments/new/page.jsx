@@ -41,6 +41,14 @@ function NewAppointmentForm() {
   const queryDoctorId = searchParams?.get('doctorId') || searchParams?.get('doctor');
   const queryDate = searchParams?.get('date');
   const queryTime = searchParams?.get('time') || searchParams?.get('timeSlot');
+  const queryPatientId = searchParams?.get('patientId') || searchParams?.get('uhid') || '';
+  const queryPatientName = searchParams?.get('patientName') || searchParams?.get('name') || '';
+  const queryPatientPhone = searchParams?.get('patientPhone') || searchParams?.get('phone') || searchParams?.get('mobile') || '';
+  const queryAge = searchParams?.get('age') || '';
+  const queryGender = searchParams?.get('gender') || '';
+  const queryBloodGroup = searchParams?.get('bloodGroup') || '';
+  const queryDob = searchParams?.get('dob') || '';
+  const queryAddress = searchParams?.get('address') || '';
 
   // Database loaded doctors
   const [doctors, setDoctors] = useState([]);
@@ -51,7 +59,8 @@ function NewAppointmentForm() {
 
   // Form State
   // Required:
-  const [patientName, setPatientName] = useState('');
+  const [patientId, setPatientId] = useState(() => queryPatientId);
+  const [patientName, setPatientName] = useState(() => queryPatientName);
   const [doctorId, setDoctorId] = useState('');
   const [date, setDate] = useState(() => {
     const today = getLocalTodayDate();
@@ -73,16 +82,27 @@ function NewAppointmentForm() {
   const [appointmentType, setAppointmentType] = useState('General Consultation');
 
   // Optional Patient Details (explicitly optional):
-  const [patientPhone, setPatientPhone] = useState('');
-  const [dob, setDob] = useState('');
-  const [age, setAge] = useState('');
-  const [bloodGroup, setBloodGroup] = useState('');
-  const [gender, setGender] = useState('');
+  const [patientPhone, setPatientPhone] = useState(() => queryPatientPhone);
+  const [dob, setDob] = useState(() => queryDob);
+  const [age, setAge] = useState(() => queryAge);
+  const [bloodGroup, setBloodGroup] = useState(() => queryBloodGroup);
+  const [gender, setGender] = useState(() => queryGender);
   const [email, setEmail] = useState('');
-  const [address, setAddress] = useState('');
+  const [address, setAddress] = useState(() => queryAddress);
   const [notes, setNotes] = useState('');
 
   const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (queryPatientId) setPatientId(queryPatientId);
+    if (queryPatientName) setPatientName(queryPatientName);
+    if (queryPatientPhone) setPatientPhone(queryPatientPhone);
+    if (queryAge) setAge(queryAge);
+    if (queryGender) setGender(queryGender);
+    if (queryBloodGroup) setBloodGroup(queryBloodGroup);
+    if (queryDob) setDob(queryDob);
+    if (queryAddress) setAddress(queryAddress);
+  }, [queryPatientId, queryPatientName, queryPatientPhone, queryAge, queryGender, queryBloodGroup, queryDob, queryAddress]);
 
   // Auto-calculate age if DOB is entered
   const handleDobChange = (e) => {
@@ -223,6 +243,8 @@ function NewAppointmentForm() {
     const actualBookingTime = activeSlot?.startTime || startTime || getActualCurrentTime();
 
     const payload = {
+      patientId: patientId || undefined,
+      patient_id: patientId || undefined,
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim() || undefined,
       patientDob: dob || undefined,
@@ -377,6 +399,28 @@ function NewAppointmentForm() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Linked Existing Patient Banner */}
+              {patientId && (
+                <div className="sm:col-span-2 p-3 bg-teal-50 border border-teal-200 rounded-xl flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-full bg-teal-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                      {patientName ? patientName[0].toUpperCase() : 'P'}
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold text-teal-950">
+                        Booking for Registered Patient: <span className="font-extrabold">{patientName}</span>
+                      </div>
+                      <div className="text-[11px] font-mono text-teal-700">
+                        UHID: {patientId} {gender ? `· ${gender}` : ''} {age ? `· ${age} yrs` : ''} {bloodGroup ? `· ${bloodGroup}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-bold bg-teal-200/90 text-teal-900 px-2.5 py-0.5 rounded-full border border-teal-300">
+                    Existing Patient UHID
+                  </span>
+                </div>
+              )}
+
               {/* Patient Full Name (Required) */}
               <div className="sm:col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

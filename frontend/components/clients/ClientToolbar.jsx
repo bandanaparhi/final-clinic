@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Search, Download, X } from 'lucide-react';
+import Link from 'next/link';
+import { Search, Download, X, UserPlus, CalendarPlus } from 'lucide-react';
 
 export default function ClientToolbar({
   searchTerm,
@@ -32,16 +33,39 @@ export default function ClientToolbar({
         )}
       </div>
 
-      {/* Export Button */}
-      <button
-        type="button"
-        onClick={onExport}
-        className="flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 active:bg-slate-100 border border-slate-200/90 text-slate-700 hover:text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-2xs transition-colors shrink-0 cursor-pointer"
-        title="Export patients directory to CSV"
-      >
-        <Download className="w-3.5 h-3.5 text-slate-500 hover:text-[#087E80]" />
-        <span>Export</span>
-      </button>
+      {/* Action Buttons: Export, Book Appointment, + New Patient */}
+      <div className="flex items-center flex-wrap gap-2 shrink-0">
+        {/* Export Button */}
+        <button
+          type="button"
+          onClick={onExport}
+          className="flex items-center justify-center gap-1.5 bg-white hover:bg-slate-50 active:bg-slate-100 border border-slate-200/90 text-slate-700 hover:text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-2xs transition-colors shrink-0 cursor-pointer"
+          title="Export patients directory to CSV"
+        >
+          <Download className="w-3.5 h-3.5 text-slate-500" />
+          <span>Export CSV</span>
+        </button>
+
+        {/* Book Appointment Button */}
+        <Link
+          href="/appointments/new"
+          className="flex items-center justify-center gap-1.5 bg-teal-50 hover:bg-teal-100 active:bg-teal-200 border border-teal-300 text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-black shadow-2xs transition-colors shrink-0 cursor-pointer"
+          title="Book a new clinic appointment"
+        >
+          <CalendarPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+          <span>Book Appointment</span>
+        </Link>
+
+        {/* New Patient Button */}
+        <Link
+          href="/clients/create"
+          className="flex items-center justify-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-black shadow-2xs transition-colors shrink-0 cursor-pointer"
+          title="Register a new patient"
+        >
+          <UserPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+          <span>+ New Patient</span>
+        </Link>
+      </div>
     </div>
   );
 }
