@@ -176,19 +176,25 @@ export function ReceptionistCashCard() {
 export default function KPICards() {
   const { user } = useApp();
   const role = (user?.role || '').toLowerCase();
-  const isAdmin = ['super_admin', 'clinic_admin', 'billing_staff'].includes(role);
+  const isAdmin = ['super_admin', 'clinic_admin', 'billing_staff'].includes(role) || user?.is_super_admin;
+
+  if (isAdmin) {
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 items-stretch w-full">
+        <TotalPatientsCard />
+        <TodayRevenueCard />
+        <ReceptionistCashCard />
+        <DoctorsOnDutyCard />
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={`grid grid-cols-1 sm:grid-cols-2 ${
-        isAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
-      } gap-2.5 sm:gap-3 items-stretch w-full`}
-    >
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 items-stretch w-full">
       <TotalPatientsCard />
       <TodayRevenueCard />
-      {isAdmin && <ReceptionistCashCard />}
       <DoctorsOnDutyCard />
-      <JobDistributionChart />
+      <JobDistributionChart compact={true} />
     </div>
   );
 }

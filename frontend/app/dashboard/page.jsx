@@ -9,6 +9,7 @@ import DoctorRevenueChart from '@/components/revenue/DoctorRevenueChart';
 import MedicineRevenueChart from '@/components/revenue/MedicineRevenueChart';
 import ServiceRevenueChart from '@/components/revenue/ServiceRevenueChart';
 import ScheduleTable from '@/components/ScheduleTable';
+import JobDistributionChart from '@/components/JobDistributionChart';
 import UpcomingActivities from '@/components/UpcomingActivities';
 import LowStockAlerts from '@/components/LowStockAlerts';
 import NearExpiryAlerts from '@/components/NearExpiryAlerts';
@@ -35,6 +36,7 @@ import {
 function DashboardContent() {
   const { user, hasPermission } = useApp();
   const role = (user?.role || 'super_admin').toLowerCase();
+  const isSuperAdmin = Boolean(user?.is_super_admin || ['super_admin', 'clinic_admin', 'billing_staff'].includes(role));
   const searchParams = useSearchParams();
   const bookedParam = searchParams?.get('booked') === 'true';
   const patientNameParam = searchParams?.get('patientName');
@@ -262,7 +264,7 @@ function DashboardContent() {
             </section>
 
             {/* ========================================================================= */}
-            {/* ROW 3 – CLINIC OPERATIONS (ScheduleTable 2 cols, UpcomingActivities 1 col)*/}
+            {/* ROW 3 – CLINIC OPERATIONS (ScheduleTable 2 cols, Consultation Distribution 1 col)*/}
             {/* ========================================================================= */}
             <section aria-label="Row 3 Clinic Operations" className="w-full">
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 sm:gap-3 items-stretch w-full">
@@ -270,7 +272,7 @@ function DashboardContent() {
                   <ScheduleTable />
                 </div>
                 <div className="lg:col-span-1 h-full">
-                  <UpcomingActivities />
+                  {isSuperAdmin ? <JobDistributionChart /> : <UpcomingActivities />}
                 </div>
               </div>
             </section>
