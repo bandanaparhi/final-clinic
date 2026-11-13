@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { Printer, X, Download, ShieldCheck, Phone, Mail, MapPin, Calendar, Clock, Stethoscope } from 'lucide-react';
+import React, { useEffect } from 'react';
+import { Printer, X, Download, ShieldCheck, Phone, Mail, MapPin, Calendar, Clock, Stethoscope, CheckCircle2 } from 'lucide-react';
 
 export default function PrescriptionPrintModal({
   isOpen,
@@ -18,6 +18,16 @@ export default function PrescriptionPrintModal({
     regNo: 'REG/DL/2026/08942',
   },
 }) {
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen || !consultation) return null;
 
   const handlePrint = () => {
@@ -42,7 +52,10 @@ export default function PrescriptionPrintModal({
   const followUp = consultation.follow_up || {};
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static"
+      onClick={onClose}
+    >
       <div
         className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-3xl overflow-hidden my-auto print:border-none print:shadow-none print:max-w-none print:w-full print:m-0"
         onClick={(e) => e.stopPropagation()}
@@ -63,19 +76,30 @@ export default function PrescriptionPrintModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs font-black rounded-xl shadow-xs transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs font-black rounded-xl shadow-xs transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4 stroke-[2.5]" />
-              <span>Print Prescription</span>
+              <span className="hidden sm:inline">Print Prescription</span>
+              <span className="sm:hidden">Print</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex items-center gap-1.5 px-3 py-2 bg-slate-200/80 hover:bg-slate-300 text-slate-800 hover:text-black text-xs font-black rounded-xl transition-colors cursor-pointer"
+              title="Close and finish patient consultation"
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
+              <span className="hidden sm:inline">Finish &amp; Close</span>
             </button>
             <button
               type="button"
               onClick={onClose}
               className="p-2 text-slate-500 hover:text-black hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              title="Close and finish consultation"
             >
               <X className="w-5 h-5 stroke-[2.5]" />
             </button>
@@ -302,6 +326,31 @@ export default function PrescriptionPrintModal({
                 Authorised Medical Practitioner
               </div>
             </div>
+          </div>
+        </div>
+
+        {/* Modal Footer (hidden on print) */}
+        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between print:hidden">
+          <div className="text-xs text-slate-600 font-medium hidden sm:block">
+            <span>Prescription signed electronically. Ready for dispensing or pharmacy.</span>
+          </div>
+          <div className="flex items-center gap-2 ml-auto">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-center gap-1.5 px-4 py-2 border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold rounded-xl shadow-2xs transition-colors cursor-pointer"
+            >
+              <Printer className="w-4 h-4 stroke-[2.5]" />
+              <span>Print Rx</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex items-center gap-1.5 px-4 py-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs font-black rounded-xl shadow-xs transition-colors cursor-pointer"
+            >
+              <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+              <span>Finish &amp; Close Consultation</span>
+            </button>
           </div>
         </div>
       </div>

@@ -107,7 +107,7 @@ export default function ConsultationPage() {
   const patientIdParam = searchParams?.get('patient_id') || searchParams?.get('patient');
   const consultationIdParam = searchParams?.get('id');
 
-  const { user: currentUser } = useApp();
+  const { user: currentUser, refreshDashboardData } = useApp() || {};
 
   // Primary State
   const [appointment, setAppointment] = useState(null);
@@ -711,11 +711,97 @@ export default function ConsultationPage() {
     }
   };
 
+  // Refresh all consultations and appointments across doctors
+  const refreshAllConsultations = useCallback(async () => {
+    try {
+      const [apts, docs, cns] = await Promise.all([
+        getAppointments(),
+        getDoctors(),
+        getConsultations({ doctor_id: 'ALL' }).catch(() => []),
+      ]);
+      setAllAppointments(apts || []);
+      setAllDoctors(docs || []);
+      setAllConsultationsDb(cns || []);
+      if (consultingDoctor?.id) {
+        await loadTodayQueueForDoctor(consultingDoctor.id);
+      }
+    } catch (e) {
+      console.warn('Failed to refresh consultations data', e);
+    }
+  }, [consultingDoctor?.id, loadTodayQueueForDoctor]);
+
   // Complete & Print flow
   const handleCompleteAndPrint = async () => {
     const saved = await handleSaveConsultation('completed');
     if (saved) {
       setIsPrintModalOpen(true);
+    }
+  };
+
+  // Close Prescription Print Modal & Finish/Close Consultation
+  const handleClosePrintModal = async () => {
+    setIsPrintModalOpen(false);
+
+    // If the consultation was completed (via Complete & Generate Rx or completed status)
+    if (consultationStatus === 'completed') {
+      const completedPatientName = patient?.name || 'Patient';
+      const completedAptId = appointment?.id;
+
+      // 1. Ensure appointment status is marked Completed in database
+      if (completedAptId) {
+        try {
+          await updateAppointment(completedAptId, { status: 'Completed' });
+          setAppointment((prev) => (prev ? { ...prev, status: 'Completed' } : prev));
+        } catch (e) {
+          console.warn('Could not mark appointment completed:', e);
+        }
+      }
+
+      // 2. Refresh doctor's queue, consultations, and global dashboard
+      let freshQueue = [];
+      if (consultingDoctor?.id) {
+        freshQueue = await loadTodayQueueForDoctor(consultingDoctor.id);
+      }
+      await refreshAllConsultations();
+      if (typeof refreshDashboardData === 'function') {
+        try {
+          await refreshDashboardData();
+        } catch (_) {}
+      }
+
+      // 3. Find next waiting / scheduled patient in today's queue
+      const queueToSearch = (freshQueue && freshQueue.length > 0) ? freshQueue : todayQueue;
+      const nextApt = queueToSearch.find(
+        (a) => a.id !== completedAptId && a.status !== 'Completed' && a.status !== 'Cancelled'
+      );
+
+      if (nextApt) {
+        // Advance to next patient in queue
+        await selectAppointmentFromQueue(nextApt);
+        showToast(
+          `Consultation for ${completedPatientName} finished! Now attending next patient: ${nextApt.patient_name} (${nextApt.token || '#' + (nextApt.serial_no || '')}).`,
+          'success'
+        );
+      } else {
+        // All queue patients completed, return to Consultation Table view
+        setViewMode('table');
+        setAppointment(null);
+        setPatient(null);
+        setConsultationId(null);
+        setConsultationStatus('draft');
+        setComplaints('');
+        setDiagnosisPrimary('');
+        setDiagnosisSecondary('');
+        setDiagnosisNotes('');
+        setPrescriptions([]);
+        setAdvice('');
+        setInvestigations('');
+        setShowInvestigations(false);
+        showToast(
+          `Consultation for ${completedPatientName} finished! All consultations for today are completed.`,
+          'success'
+        );
+      }
     }
   };
 
@@ -2486,6 +2572,18 @@ export default function ConsultationPage() {
                   <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
                   <span>{isSaving ? 'Finalizing...' : 'Complete & Generate Rx'}</span>
                 </button>
+
+                {/* Finish Consultation Button if already completed */}
+                {consultationStatus === 'completed' && (
+                  <button
+                    type="button"
+                    onClick={handleClosePrintModal}
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-black shadow-xs transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                    <span>Finish Consultation</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2497,7 +2595,7 @@ export default function ConsultationPage() {
       {/* Modals & Drawers */}
       <PrescriptionPrintModal
         isOpen={isPrintModalOpen}
-        onClose={() => setIsPrintModalOpen(false)}
+        onClose={handleClosePrintModal}
         consultation={consultationObjectForPrint}
         patient={patient}
         doctor={consultingDoctor}
