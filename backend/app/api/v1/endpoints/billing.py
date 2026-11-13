@@ -211,6 +211,25 @@ def get_invoices(
             or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "pharmacist"),
             ~Invoice.received_by.ilike("%Pharmacist%"),
         )
+    elif user_role == "doctor":
+        # Doctor can see their own specific personalized bills billed by the receptionist
+        doc_id = getattr(current_user, "doctor_id", None)
+        doc_name = getattr(current_user, "full_name", "") or getattr(current_user, "username", "")
+        clean_name = doc_name.replace("Dr.", "").replace("Dr", "").strip()
+
+        doc_filters = []
+        if doc_id:
+            doc_filters.append(Invoice.doctor_id == doc_id)
+        if clean_name:
+            doc_filters.append(Invoice.doctor_name.ilike(f"%{clean_name}%"))
+        if not doc_filters:
+            doc_filters.append(Invoice.doctor_name.ilike(f"%{doc_name}%"))
+
+        query = query.filter(
+            or_(*doc_filters),
+            Invoice.invoice_type.notin_(["Pharmacy", "Medicines"]),
+            or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "pharmacist"),
+        )
     elif not is_super:
         # Other non-super-admin roles cannot see receptionist or pharmacist bills.
         # Receptionist bills are only seen by Receptionist and Super Admin.
@@ -291,6 +310,20 @@ def get_billing_analytics(
             if i.invoice_type not in ("Pharmacy", "Medicines")
             and i.created_by_role != "pharmacist"
             and "Pharmacist" not in (i.received_by or "")
+        ]
+    elif user_role == "doctor":
+        doc_id = getattr(current_user, "doctor_id", None)
+        doc_name = getattr(current_user, "full_name", "") or getattr(current_user, "username", "")
+        clean_name = doc_name.replace("Dr.", "").replace("Dr", "").strip().lower()
+        invoices = [
+            i for i in invoices
+            if i.invoice_type not in ("Pharmacy", "Medicines")
+            and (i.created_by_role or "").lower() != "pharmacist"
+            and "Pharmacist" not in (i.received_by or "")
+            and (
+                (doc_id and (i.doctor_id or "") == doc_id)
+                or (clean_name and clean_name in (i.doctor_name or "").lower())
+            )
         ]
     elif not is_super:
         invoices = [
@@ -793,6 +826,28 @@ def get_payments(
             ).all()
         }
         pays = [p for p in pays if p.invoice_id in receptionist_inv_ids and p.created_by_role != "pharmacist" and "Pharmacist" not in (p.received_by or "")]
+    elif user_role == "doctor":
+        doc_id = getattr(current_user, "doctor_id", None)
+        doc_name = getattr(current_user, "full_name", "") or getattr(current_user, "username", "")
+        clean_name = doc_name.replace("Dr.", "").replace("Dr", "").strip().lower()
+
+        doc_filters = []
+        if doc_id:
+            doc_filters.append(Invoice.doctor_id == doc_id)
+        if clean_name:
+            doc_filters.append(Invoice.doctor_name.ilike(f"%{clean_name}%"))
+        if not doc_filters:
+            doc_filters.append(Invoice.doctor_name.ilike(f"%{doc_name}%"))
+
+        doctor_inv_ids = {
+            row[0] for row in db.query(Invoice.id).filter(
+                or_(*doc_filters),
+                Invoice.invoice_type.notin_(["Pharmacy", "Medicines"]),
+                or_(Invoice.created_by_role.is_(None), Invoice.created_by_role != "pharmacist"),
+                ~Invoice.received_by.ilike("%Pharmacist%"),
+            ).all()
+        }
+        pays = [p for p in pays if p.invoice_id in doctor_inv_ids and p.created_by_role != "pharmacist" and "Pharmacist" not in (p.received_by or "")]
     elif not is_super:
         pays = []
 
@@ -861,12 +916,33 @@ def get_invoice_by_id(
     )
 
     if not is_super:
-        if is_receptionist_invoice and user_role != "receptionist":
+        if user_role == "doctor":
+            if is_pharmacy_invoice:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied. Pharmacy invoices can only be accessed by Pharmacists and Super Admins.",
+                )
+            doc_id = getattr(current_user, "doctor_id", None)
+            doc_name = getattr(current_user, "full_name", "") or getattr(current_user, "username", "")
+            clean_name = doc_name.replace("Dr.", "").replace("Dr", "").strip().lower()
+
+            is_own_invoice = False
+            if doc_id and (inv.doctor_id or "") == doc_id:
+                is_own_invoice = True
+            elif clean_name and clean_name in (inv.doctor_name or "").lower():
+                is_own_invoice = True
+
+            if not is_own_invoice:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied. Doctors can only view their own personalized consultation invoices.",
+                )
+        elif is_receptionist_invoice and user_role != "receptionist":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Access denied. Receptionist bills and invoices can only be accessed by Receptionist and Super Admin.",
             )
-        if is_pharmacy_invoice and user_role != "pharmacist":
+        elif is_pharmacy_invoice and user_role != "pharmacist":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Access denied. Pharmacy invoices can only be accessed by Pharmacists and Super Admins.",

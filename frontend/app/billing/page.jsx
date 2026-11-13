@@ -40,8 +40,12 @@ export default function BillingPage() {
   const roleSlug = (user?.role || '').toLowerCase();
   const isPharmacist = roleSlug === 'pharmacist';
   const isReceptionist = roleSlug === 'receptionist';
+  const isDoctor = roleSlug === 'doctor';
   const isSuperAdmin = Boolean(user?.is_super_admin || roleSlug === 'super_admin' || roleSlug === 'admin');
   const todayStr = useMemo(() => getLocalTodayDate(), []);
+
+  const doctorId = user?.doctor_id || user?.doctorId;
+  const doctorName = (user?.full_name || user?.name || '').replace(/dr\.?/i, '').trim().toLowerCase();
 
   // Classification helper for pharmacy vs receptionist bills
   const isPharmacyInvoice = useCallback((inv) => {
@@ -81,6 +85,7 @@ export default function BillingPage() {
   // Strict role scoping of invoices:
   // - Receptionist bills and invoices can ONLY be seen by Receptionist and Super Admin.
   // - Pharmacist bills and invoices can ONLY be seen by Pharmacist and Super Admin.
+  // - Doctor can view their specific personalized consultation bills processed by the receptionist.
   const scopedInvoices = useMemo(() => {
     if (isPharmacist) {
       return invoices.filter((inv) => isPharmacyInvoice(inv));
@@ -88,11 +93,19 @@ export default function BillingPage() {
     if (isReceptionist) {
       return invoices.filter((inv) => !isPharmacyInvoice(inv));
     }
+    if (isDoctor) {
+      return invoices.filter((inv) => {
+        if (isPharmacyInvoice(inv)) return false;
+        const invDocId = inv.doctorId || inv.doctor_id;
+        const invDocName = (inv.doctorName || inv.doctor_name || '').toLowerCase();
+        return (doctorId && invDocId === doctorId) || (doctorName && invDocName.includes(doctorName));
+      });
+    }
     if (isSuperAdmin) {
       return invoices;
     }
     return [];
-  }, [invoices, isPharmacist, isReceptionist, isSuperAdmin, isPharmacyInvoice]);
+  }, [invoices, isPharmacist, isReceptionist, isDoctor, doctorId, doctorName, isSuperAdmin, isPharmacyInvoice]);
 
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'pending' | 'paid' | 'cancelled' | 'refunded'
@@ -555,6 +568,8 @@ export default function BillingPage() {
           ? 'Pharmacy Dispensing & Billing'
           : isReceptionist
           ? 'Receptionist Billing & Cash Desk'
+          : isDoctor
+          ? 'My Consultation Invoices'
           : isInvoicePage
           ? 'Invoices & Receipts'
           : 'Billing & Invoicing'
@@ -564,18 +579,27 @@ export default function BillingPage() {
           ? 'Independent pharmacy register for prescription medicines, batch dispensing sales, and payment collections.'
           : isReceptionist
           ? 'Front desk billing register for patient consultations, OPD fees, and payments received.'
+          : isDoctor
+          ? 'Personalized register of consultation fees and patient bills processed by the receptionist.'
           : isInvoicePage
           ? 'Comprehensive register of all patient invoices, consultation fees, medicines, and clinical services.'
           : 'Comprehensive clinical OPD billing, itemized invoices, payment collections, and receipts.'
       }
-      searchPlaceholder={isPharmacist ? "Search pharmacy bills by invoice, patient name, UHID or medicine..." : "Search patients by name, mobile, doctor or UHID..."}
-      actionButton={createInvoiceButton}
+      searchPlaceholder={
+        isPharmacist
+          ? 'Search pharmacy bills by invoice, patient name, UHID or medicine...'
+          : isDoctor
+          ? 'Search consultation invoices by patient, bill number, or UHID...'
+          : 'Search patients by name, mobile, doctor or UHID...'
+      }
+      actionButton={!isDoctor ? createInvoiceButton : null}
     >
       <div className="w-full min-w-0 space-y-4">
         {/* 1. Summary Cards (4/5 Revenue categories) */}
         <BillingStats
           invoices={scopedInvoices}
           analytics={analytics}
+          isDoctor={isDoctor}
         />
 
         {/* 2. Horizontal Tabs */}
@@ -585,6 +609,7 @@ export default function BillingPage() {
           counts={counts}
           isPharmacist={isPharmacist}
           isReceptionist={isReceptionist}
+          isDoctor={isDoctor}
           isSuperAdmin={isSuperAdmin}
         />
 

@@ -150,6 +150,7 @@ def seed_rbac(db: Session) -> None:
         "services:view",
         "checklists:view", "checklists:edit",
         "reports:view",
+        "billing:view",
     ])
 
     # Receptionist

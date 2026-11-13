@@ -7,10 +7,12 @@ import { useApp } from '@/context/AppContext';
 export default function BillingStats({
   invoices = [],
   analytics = null,
+  isDoctor = false,
 }) {
   const { user } = useApp() || {};
   const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
   const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
+  const isDoc = isDoctor || (user?.role || '').toLowerCase() === 'doctor';
 
   // Current month & year for fallback calculations
   const now = new Date();
@@ -291,6 +293,165 @@ export default function BillingStats({
             <div className="mt-1 flex items-center gap-1.5 text-[11px] text-teal-900 font-bold truncate">
               <span className="w-1.5 h-1.5 rounded-full bg-teal-500 shrink-0" />
               <span>Pharmacy Total Bills</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isDoc) {
+    const docTotalRevenue = invoices
+      .filter((inv) => inv.status === 'Paid' || inv.status === 'Partially Paid')
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
+    const docMonthRevenue = invoices
+      .filter((inv) => {
+        if (inv.status !== 'Paid' && inv.status !== 'Partially Paid') return false;
+        if (!inv.date) return true;
+        try {
+          const d = new Date(inv.date);
+          if (!isNaN(d.getTime())) {
+            return d.getFullYear() === curYear && (d.getMonth() + 1) === curMonth;
+          }
+        } catch (e) {}
+        return true;
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
+    const docCash = invoices
+      .filter((inv) => {
+        const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
+        return isCash && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0);
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
+    const docCashCount = invoices.filter((inv) => {
+      const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
+      return isCash && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0);
+    }).length;
+
+    const docUpi = invoices
+      .filter((inv) => {
+        const isUpi = (inv.paymentMethod || inv.payment_method || '').toLowerCase().includes('upi');
+        return isUpi && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0);
+      })
+      .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
+    const docUpiCount = invoices.filter((inv) => {
+      const isUpi = (inv.paymentMethod || inv.payment_method || '').toLowerCase().includes('upi');
+      return isUpi && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0);
+    }).length;
+
+    const docPendingInvoices = invoices.filter(
+      (inv) => inv.status === 'Pending' || inv.status === 'Partially Paid'
+    );
+    const docPendingAmount = docPendingInvoices.reduce(
+      (sum, inv) => sum + Number(inv.balanceDue ?? inv.balance_due ?? (Number(inv.total || 0) - Number(inv.amountPaid || 0))),
+      0
+    );
+
+    return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
+        {/* Card 1: My Consultation Revenue (Month) */}
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-600">Consultation Revenue (Month)</span>
+            <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-[#087E80]">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              ₹{Math.round(docMonthRevenue || docTotalRevenue).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-[11px] text-teal-700 font-bold">
+              <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>Personalized OPD Fees</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 2: Consultations Billed */}
+        <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-600">Total Consultations</span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
+              <Stethoscope className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              {invoices.length}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-emerald-700 font-bold">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>Billed by Receptionist</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 3: Cash Collected (Receptionist) */}
+        <div className="bg-white rounded-xl border border-amber-300 bg-amber-50/20 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-amber-950">Cash Received</span>
+            <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800">
+              <Banknote className="w-4 h-4 stroke-[2.5]" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              ₹{Math.round(docCash).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-950 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
+              <span>Reception Desk ({docCashCount} cash bill{docCashCount === 1 ? '' : 's'})</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: UPI / Online Received */}
+        <div className="bg-white rounded-xl border border-blue-300 bg-blue-50/20 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-blue-950">UPI / QR Received</span>
+            <div className="w-8 h-8 rounded-lg bg-blue-100 border border-blue-300 flex items-center justify-center text-blue-800">
+              <QrCode className="w-4 h-4 stroke-[2.5]" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              ₹{Math.round(docUpi).toLocaleString('en-IN')}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-blue-950 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0" />
+              <span>Digital Payments ({docUpiCount} receipt{docUpiCount === 1 ? '' : 's'})</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 5: Pending or Total Invoices */}
+        <div className="bg-white rounded-xl border border-teal-200 bg-teal-50/20 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-teal-950">
+              {docPendingInvoices.length > 0 ? 'Pending Dues' : 'Total Invoiced'}
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-teal-100 border border-teal-300 flex items-center justify-center text-teal-800">
+              <Receipt className="w-4 h-4 stroke-[2.5]" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+              {docPendingInvoices.length > 0
+                ? `₹${Math.round(docPendingAmount).toLocaleString('en-IN')}`
+                : `₹${Math.round(docTotalRevenue).toLocaleString('en-IN')}`}
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[11px] text-teal-900 font-bold truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-500 shrink-0" />
+              <span>
+                {docPendingInvoices.length > 0
+                  ? `${docPendingInvoices.length} bill(s) pending`
+                  : `${invoices.length} settled bills`}
+              </span>
             </div>
           </div>
         </div>

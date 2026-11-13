@@ -61,6 +61,7 @@ export default function Sidebar() {
         { name: 'Consultation', href: '/consultation', icon: Stethoscope },
         { name: 'Prescriptions', href: '/prescriptions', icon: Pill },
         { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
+        { name: 'Invoices', href: '/invoices', icon: Receipt },
         { name: 'My Availability', href: '/profile?tab=availability', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
       ];

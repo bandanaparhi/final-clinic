@@ -9,6 +9,7 @@ export default function InvoiceTabs({
   counts = {},
   isPharmacist = false,
   isReceptionist = false,
+  isDoctor = false,
   isSuperAdmin = false,
 }) {
   const tabs = isPharmacist
@@ -17,6 +18,13 @@ export default function InvoiceTabs({
         { id: 'payments', label: 'Payment History', icon: Receipt, count: counts.payments !== undefined ? counts.payments : (counts.receipts !== undefined ? counts.receipts : counts.paid) },
         { id: 'paid', label: 'Paid Bills', icon: CheckCircle, count: counts.paid },
         { id: 'pending', label: 'Pending Dispensing', icon: Clock, count: counts.pending },
+      ]
+    : isDoctor
+    ? [
+        { id: 'all', label: 'My Consultation Invoices', icon: FileText, count: counts.all },
+        { id: 'payments', label: 'Payment History', icon: Receipt, count: counts.payments !== undefined ? counts.payments : (counts.receipts !== undefined ? counts.receipts : counts.paid) },
+        { id: 'paid', label: 'Paid Consultations', icon: CheckCircle, count: counts.paid },
+        { id: 'pending', label: 'Pending Bills', icon: Clock, count: counts.pending },
       ]
     : isReceptionist
     ? [
