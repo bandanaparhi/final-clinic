@@ -84,7 +84,7 @@ export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
 function NewInvoiceForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { refreshDashboardData } = useApp() || {};
+  const { user: currentUser, refreshDashboardData } = useApp() || {};
 
   const queryPatientId = searchParams?.get('patientId') || searchParams?.get('patient');
   const queryPatientName = searchParams?.get('patientName') || searchParams?.get('name');
@@ -94,6 +94,10 @@ function NewInvoiceForm() {
   const queryDoctorSpecialty = searchParams?.get('doctorSpecialty') || searchParams?.get('specialization');
   const queryAppointmentId = searchParams?.get('appointmentId');
   const queryType = searchParams?.get('type') || 'Consultation';
+
+  const isFromAppointment = Boolean(queryAppointmentId || queryDoctorId || queryPatientId);
+  const isReceptionist = currentUser?.role === 'receptionist';
+  const shouldReturnToDashboard = isFromAppointment || isReceptionist;
 
   // Live database data
   const [patients, setPatients] = useState([]);
@@ -706,16 +710,20 @@ function NewInvoiceForm() {
 
       const assignedUhid = created.patientId || created.patient_id || payload.patientId || '';
       setSuccessMessage(
-        `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} Patient "${created.patientName || patientName}" (${assignedUhid}) added to database.`
+        shouldReturnToDashboard
+          ? `Payment recorded & Invoice ${created.invoiceNumber || created.id} generated! Patient "${created.patientName || patientName}" (${assignedUhid}) booked successfully. Returning to dashboard...`
+          : `Invoice ${created.invoiceNumber || created.id} successfully generated!${followUpMsg} Patient "${created.patientName || patientName}" (${assignedUhid}) added to database.`
       );
       setTimeout(() => {
-        const dest = `/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`;
+        const dest = shouldReturnToDashboard
+          ? `/dashboard?booked=true&patientName=${encodeURIComponent(created.patientName || patientName)}`
+          : `/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`;
         if (typeof window !== 'undefined') {
           window.location.assign(dest);
         } else {
           router.push(dest);
         }
-      }, 1200);
+      }, 900);
     } catch (err) {
       console.error('Failed to create invoice in database:', err);
       setErrorMessage(err.message || 'Failed to save invoice to database.');
@@ -733,14 +741,14 @@ function NewInvoiceForm() {
       title="Create New Invoice"
       subtitle="Generate itemized clinical OPD bills, prescribe medicines, and record payment collections in PostgreSQL."
       searchPlaceholder="Search patients by name, mobile or UHID..."
-      backUrl="/billing"
+      backUrl={shouldReturnToDashboard ? '/dashboard' : '/billing'}
       actionButton={
         <Link
-          href="/billing"
+          href={shouldReturnToDashboard ? '/dashboard' : '/billing'}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#087E80] hover:bg-[#066567] text-white text-xs font-semibold rounded-lg transition-colors shadow-2xs shrink-0"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Back to Invoices</span>
+          <span>{shouldReturnToDashboard ? 'Back to Dashboard' : 'Back to Invoices'}</span>
         </Link>
       }
     >
@@ -749,11 +757,11 @@ function NewInvoiceForm() {
         <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5">
             <Link
-              href="/billing"
+              href={shouldReturnToDashboard ? '/dashboard' : '/billing'}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-semibold shadow-2xs transition-colors"
             >
               <ArrowLeft className="w-4 h-4 text-slate-500" />
-              <span>Back to Billing</span>
+              <span>{shouldReturnToDashboard ? 'Back to Dashboard' : 'Back to Billing'}</span>
             </Link>
             <span className="text-slate-300">/</span>
             <span className="font-semibold text-slate-800">Create New Invoice</span>
@@ -1918,7 +1926,7 @@ function NewInvoiceForm() {
           {/* Form Action Controls */}
           <div className="flex items-center justify-between pt-4 border-t border-slate-200">
             <Link
-              href="/billing"
+              href={shouldReturnToDashboard ? '/dashboard' : '/billing'}
               className="px-4 py-2.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors"
             >
               Cancel &amp; Return

@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import KPICards from '@/components/KPICards';
 import DoctorRevenueChart from '@/components/revenue/DoctorRevenueChart';
@@ -24,11 +25,18 @@ import {
   Plus,
   UserPlus,
   Calendar,
+  CheckCircle2,
+  CalendarPlus,
+  X,
 } from 'lucide-react';
 
-export default function DashboardPage() {
+function DashboardContent() {
   const { user, hasPermission } = useApp();
   const role = user?.role || 'super_admin';
+  const searchParams = useSearchParams();
+  const bookedParam = searchParams?.get('booked') === 'true';
+  const patientNameParam = searchParams?.get('patientName');
+  const [showBookedAlert, setShowBookedAlert] = useState(true);
 
   // Role metadata banner
   const getRoleHeader = () => {
@@ -85,6 +93,42 @@ export default function DashboardPage() {
   return (
     <DashboardLayout title="Clinical Dashboard">
       <div className="w-full min-w-0 space-y-2.5 sm:space-y-3">
+        {/* Post-Booking Success Toast Banner */}
+        {bookedParam && showBookedAlert && (
+          <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 sm:p-3.5 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-top-2 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold text-emerald-950 truncate">
+                  Appointment &amp; payment {patientNameParam ? `for "${patientNameParam}"` : ''} recorded successfully!
+                </p>
+                <p className="text-[11px] text-emerald-700 font-medium">
+                  Patient added to doctor OPD queue. Ready on dashboard to book the next appointment.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Link
+                href="/appointments/new"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-2xs"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>+ Book Next Patient</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setShowBookedAlert(false)}
+                className="p-1.5 text-emerald-700 hover:text-emerald-950 hover:bg-emerald-100 rounded-lg transition-colors cursor-pointer"
+                title="Dismiss alert"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Role-Specific Operational Greeting Banner */}
         <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -214,5 +258,13 @@ export default function DashboardPage() {
         )}
       </div>
     </DashboardLayout>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-slate-50" />}>
+      <DashboardContent />
+    </Suspense>
   );
 }
