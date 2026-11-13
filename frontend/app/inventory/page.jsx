@@ -158,16 +158,14 @@ export default function InventoryPage() {
               <span>Full Pharmacy POS</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
-            <button
-              onClick={() => {
-                setSelectedMedId(null);
-                setIsStockInOpen(true);
-              }}
+            <Link
+              href="/inventory/restock"
               className="flex items-center justify-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
+              title="Open Restock Order Form"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Restock Order (GRN)</span>
-            </button>
+            </Link>
           </div>
         </div>
 
@@ -392,16 +390,13 @@ export default function InventoryPage() {
                               <Tag className="w-3 h-3" />
                               <span>Manage Price</span>
                             </button>
-                            <button
-                              onClick={() => {
-                                setSelectedMedId(item.id);
-                                setIsStockInOpen(true);
-                              }}
-                              className="text-slate-600 hover:text-slate-900 hover:underline font-semibold text-xs px-1"
-                              title="Record stock arrival"
+                            <Link
+                              href={`/inventory/restock?medicineId=${item.id}`}
+                              className="text-[#087E80] hover:text-[#06696B] hover:underline font-bold text-xs px-1"
+                              title={`Restock ${item.name}`}
                             >
                               + Restock
-                            </button>
+                            </Link>
                           </div>
                         </td>
                       </tr>

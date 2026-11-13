@@ -1151,16 +1151,25 @@ export async function deleteMedicine(medId) {
 
 export async function receiveStockIn(stockInData) {
   try {
+    const cost = stockInData.purchasePrice !== undefined && stockInData.purchasePrice !== ''
+      ? parseFloat(stockInData.purchasePrice)
+      : (stockInData.unitCost !== undefined && stockInData.unitCost !== '' ? parseFloat(stockInData.unitCost) : undefined);
+
     const payload = {
       medicine_id: stockInData.medicineId || stockInData.medicine_id,
       quantity: parseInt(stockInData.quantity, 10),
+      free_quantity: stockInData.freeQuantity ? parseInt(stockInData.freeQuantity, 10) : 0,
       batch_no: stockInData.batchNumber || stockInData.batch_no,
       expiry_date: stockInData.expiryDate || stockInData.expiry_date,
-      cost_price: stockInData.unitCost ? parseFloat(stockInData.unitCost) : undefined,
-      supplier_name: stockInData.supplier || stockInData.supplier_name,
+      manufacturing_date: stockInData.manufacturingDate || stockInData.manufacturing_date,
+      cost_price: cost,
+      purchase_price: cost,
+      selling_price: stockInData.sellingPrice ? parseFloat(stockInData.sellingPrice) : undefined,
+      mrp: stockInData.mrp ? parseFloat(stockInData.mrp) : undefined,
+      supplier_name: stockInData.supplier || stockInData.supplier_name || stockInData.supplierName,
       invoice_no: stockInData.invoiceNumber || stockInData.invoice_no,
       notes: stockInData.notes,
-      performed_by: stockInData.receivedBy || 'Pharmacist',
+      performed_by: stockInData.receivedBy || stockInData.performed_by || 'Pharmacist',
     };
 
     const res = await requestApi('/pharmacy/stock-in', {

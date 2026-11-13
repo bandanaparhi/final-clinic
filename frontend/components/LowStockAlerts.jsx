@@ -32,19 +32,18 @@ export default function LowStockAlerts() {
 
           <div className="flex items-center gap-2 shrink-0">
             <Link
+              href="/inventory/restock"
+              className="text-xs font-bold text-white bg-[#087E80] hover:bg-[#06696B] px-2 py-0.5 rounded transition-colors leading-none"
+              title="New Restock Order"
+            >
+              + Restock
+            </Link>
+            <Link
               href="/inventory"
               className="text-xs font-black uppercase tracking-wider text-rose-950 bg-rose-100 hover:bg-rose-200/80 px-2 py-0.5 rounded border border-rose-300 transition-colors leading-none"
               title="View in Inventory"
             >
               {stockAlerts.length} ITEMS
-            </Link>
-            <Link
-              href="/pharmacy"
-              className="text-xs font-bold text-[#087E80] hover:text-[#066567] flex items-center gap-1 hover:underline"
-              title="Manage Pharmacy Stock"
-            >
-              <span>Stock</span>
-              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
         </div>
@@ -63,9 +62,9 @@ export default function LowStockAlerts() {
               return (
                 <Link
                   key={item.id}
-                  href="/pharmacy"
+                  href={`/inventory/restock?medicineId=${item.id}`}
                   className="block group/item hover:bg-slate-50 p-2 rounded-lg border border-slate-200 hover:border-amber-400 transition-all cursor-pointer"
-                  title={`Manage stock for ${item.name}`}
+                  title={`Restock ${item.name}`}
                 >
                   <div className="flex items-center justify-between text-xs mb-1.5 leading-none">
                     <span className="text-black font-bold text-xs sm:text-sm group-hover/item:text-[#087E80] transition-colors truncate max-w-[170px]">
