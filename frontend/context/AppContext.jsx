@@ -682,7 +682,8 @@ export function AppProvider({ children }) {
       await refreshDashboardData();
     } catch (err) {
       console.error('Failed to delete patient from database:', err);
-      refreshDashboardData();
+      await refreshDashboardData();
+      throw err;
     }
   };
 

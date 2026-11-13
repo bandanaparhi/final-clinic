@@ -8,8 +8,11 @@ from sqlalchemy import or_
 from app.db.session import get_db
 from app.models.patient import Patient
 from app.models.appointment import Appointment
+from app.models.consultation import Consultation
+from app.models.billing import Invoice, Payment
+from app.models.pharmacy import DispensingRecord
 from app.models.auth import User
-from app.api.deps import require_permission
+from app.api.deps import get_current_user, get_user_permissions, require_permission
 from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
 from app.core.cache import fast_cache
 
@@ -232,34 +235,98 @@ def update_patient(
 def delete_patient(
     patient_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("patients:delete")),
+    current_user: User = Depends(get_current_user),
 ):
     """
-    Delete patient record by UHID from database.
-    Also removes any scheduled/active appointments associated with this patient.
+    Delete patient record by UHID or ID from database.
+    Authorizes doctors, clinic admins, super admins, and receptionists.
+    Also cascades cleanup of appointments, consultations, invoices, and dispensing records.
     """
-    patient = db.query(Patient).filter(Patient.id == patient_id).first()
+    allowed_roles = {"doctor", "clinic_admin", "super_admin", "receptionist"}
+    user_perms = get_user_permissions(current_user, db) if not current_user.is_super_admin else ["*:*"]
+
+    can_delete = (
+        current_user.is_super_admin
+        or current_user.role in allowed_roles
+        or "patients:delete" in user_perms
+        or "patients:manage" in user_perms
+        or "*:*" in user_perms
+    )
+    if not can_delete:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. You do not have permission to delete patient records.",
+        )
+
+    pid_clean = patient_id.strip()
+    patient = db.query(Patient).filter(
+        (Patient.id == pid_clean) | (Patient.id.ilike(pid_clean))
+    ).first()
+
+    if not patient:
+        patient = db.query(Patient).filter(Patient.name.ilike(pid_clean)).first()
+
     if not patient:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Patient with UHID '{patient_id}' not found",
+            detail=f"Patient with identifier '{patient_id}' not found in database",
         )
 
     patient_name = patient.name
+    actual_pid = patient.id
 
-    # Remove any appointments for this patient
-    db.query(Appointment).filter(
-        (Appointment.patient_id == patient_id) | (Appointment.patient_name == patient_name)
-    ).delete(synchronize_session=False)
+    # 1. Clean up associated appointments
+    try:
+        db.query(Appointment).filter(
+            (Appointment.patient_id == actual_pid)
+            | (Appointment.patient_id.ilike(actual_pid))
+            | (Appointment.patient_name == patient_name)
+        ).delete(synchronize_session=False)
+    except Exception as e:
+        print(f"Warning: could not delete appointments for patient {actual_pid}: {e}")
 
+    # 2. Clean up associated consultations
+    try:
+        db.query(Consultation).filter(
+            (Consultation.patient_id == actual_pid)
+            | (Consultation.patient_id.ilike(actual_pid))
+            | (Consultation.patient_uhid == actual_pid)
+            | (Consultation.patient_name == patient_name)
+        ).delete(synchronize_session=False)
+    except Exception as e:
+        print(f"Warning: could not delete consultations for patient {actual_pid}: {e}")
+
+    # 3. Clean up associated invoices & payments
+    try:
+        db.query(Payment).filter(
+            (Payment.patient_id == actual_pid) | (Payment.patient_name == patient_name)
+        ).delete(synchronize_session=False)
+        db.query(Invoice).filter(
+            (Invoice.patient_id == actual_pid) | (Invoice.patient_name == patient_name)
+        ).delete(synchronize_session=False)
+    except Exception as e:
+        print(f"Warning: could not delete invoices/payments for patient {actual_pid}: {e}")
+
+    # 4. Clean up associated dispensing records
+    try:
+        db.query(DispensingRecord).filter(
+            (DispensingRecord.patient_id == actual_pid) | (DispensingRecord.patient_name == patient_name)
+        ).delete(synchronize_session=False)
+    except Exception as e:
+        print(f"Warning: could not delete dispensing records for patient {actual_pid}: {e}")
+
+    # 5. Delete patient record
     db.delete(patient)
     db.commit()
+
     fast_cache.invalidate_prefix("patients")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("consultations")
 
     return {
         "success": True,
-        "message": f"Patient '{patient_name}' ({patient_id}) deleted successfully from database",
-        "id": patient_id,
+        "message": f"Patient '{patient_name}' ({actual_pid}) deleted successfully from database",
+        "id": actual_pid,
     }
 

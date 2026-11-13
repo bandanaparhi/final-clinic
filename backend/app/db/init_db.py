@@ -143,7 +143,7 @@ def seed_rbac(db: Session) -> None:
         "dashboard:view",
         "appointments:view", "appointments:edit",
         "consultations:view", "consultations:create", "consultations:edit", "consultations:manage",
-        "patients:view", "patients:edit",
+        "patients:view", "patients:create", "patients:edit", "patients:delete", "patients:manage",
         "staff:view",
         "pharmacy:view",
         "follow_ups:view", "follow_ups:create", "follow_ups:edit",
@@ -156,7 +156,7 @@ def seed_rbac(db: Session) -> None:
     assign_perms_to_role("receptionist", [
         "dashboard:view",
         "appointments:view", "appointments:create", "appointments:edit",
-        "patients:view", "patients:create", "patients:edit",
+        "patients:view", "patients:create", "patients:edit", "patients:delete", "patients:manage",
         "staff:view",
         "follow_ups:view", "follow_ups:create", "follow_ups:edit",
         "services:view",

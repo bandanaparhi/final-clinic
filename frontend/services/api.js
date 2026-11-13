@@ -746,9 +746,14 @@ export async function deletePatient(patientId) {
     const res = await requestApi(`/patients/${encodeURIComponent(patientId)}`, {
       method: 'DELETE',
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      throw new Error(errJson.detail || `HTTP ${res.status}`);
+    }
     invalidateClientCache('patients');
     invalidateClientCache('dashboard');
+    invalidateClientCache('appointments');
+    invalidateClientCache('consultations');
     return await res.json();
   } catch (err) {
     console.error('Error deleting patient:', err);
