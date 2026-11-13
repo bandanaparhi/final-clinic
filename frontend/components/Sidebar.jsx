@@ -84,7 +84,6 @@ export default function Sidebar() {
         { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
         { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
         { name: 'Dispensing', href: '/pharmacy?tab=dispense', icon: Sparkles },
-        { name: 'Inventory', href: '/inventory', icon: Package },
         { name: 'Stock Management', href: '/inventory', icon: PackagePlus },
         { name: 'Near Expiry', href: '/pharmacy?tab=near-expiry', icon: AlertTriangle },
         { name: 'Low Stock Alerts', href: '/pharmacy?tab=low-stock', icon: AlertCircle },

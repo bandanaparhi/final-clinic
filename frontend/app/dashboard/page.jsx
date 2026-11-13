@@ -27,6 +27,7 @@ import {
   Calendar,
   CheckCircle2,
   CalendarPlus,
+  PackagePlus,
   X,
 } from 'lucide-react';
 
@@ -176,11 +177,11 @@ function DashboardContent() {
                   <span>Dispense Medicine (POS)</span>
                 </Link>
                 <Link
-                  href="/pharmacy"
+                  href="/inventory"
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs sm:text-sm font-black transition-colors"
                 >
-                  <Plus className="w-4 h-4 text-black stroke-[2.5]" />
-                  <span>Pharmacy Inventory</span>
+                  <PackagePlus className="w-4 h-4 text-black stroke-[2.5]" />
+                  <span>Stock Management</span>
                 </Link>
               </>
             ) : (
