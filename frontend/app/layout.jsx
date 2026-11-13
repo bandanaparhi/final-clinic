@@ -7,6 +7,13 @@ export const metadata = {
   description: 'Enterprise Doctor & Clinic Management System frontend built with Next.js, Tailwind CSS, and Recharts.',
 };
 
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 5,
+  themeColor: '#087E80',
+};
+
 export default function RootLayout({ children }) {
   return (
     <html lang="en">

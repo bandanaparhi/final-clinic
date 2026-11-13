@@ -505,7 +505,7 @@ function ProfileContent() {
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex border-b border-slate-300 gap-2 overflow-x-auto">
+        <div className="flex border-b border-slate-300 gap-2 overflow-x-auto no-scrollbar">
           <button
             onClick={() => setActiveTab('account')}
             className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${

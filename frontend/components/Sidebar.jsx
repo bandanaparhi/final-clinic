@@ -147,7 +147,7 @@ export default function Sidebar() {
 
       <aside
         className={`fixed top-0 left-0 z-50 h-screen bg-white border-r border-slate-200 transition-all duration-200 flex flex-col justify-between select-none ${
-          isMobileSidebarOpen ? 'translate-x-0 w-[240px] shadow-2xl' : '-translate-x-full lg:translate-x-0'
+          isMobileSidebarOpen ? 'translate-x-0 w-[260px] max-w-[85vw] shadow-2xl' : '-translate-x-full lg:translate-x-0'
         } ${
           isSidebarCollapsed ? 'lg:w-[68px]' : 'lg:w-[214px]'
         }`}

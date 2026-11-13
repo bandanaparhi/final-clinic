@@ -307,17 +307,17 @@ export default function LoginPage() {
         {/* ========================================================================= */}
         {/* SECTION 1: PRIMARY LOGIN CARD                                             */}
         {/* ========================================================================= */}
-        <div className="max-w-xl sm:max-w-2xl mx-auto bg-white rounded-3xl shadow-2xl border-4 border-teal-600/20 p-6 sm:p-10 md:p-12">
+        <div className="max-w-xl sm:max-w-2xl mx-auto bg-white rounded-3xl shadow-2xl border-4 border-teal-600/20 p-4 xs:p-6 sm:p-10 md:p-12">
           {/* Brand Header */}
           <div className="text-center mb-7">
-            <div className="inline-flex items-center gap-3.5 p-3 sm:p-3.5 bg-gradient-to-r from-teal-50 via-emerald-50 to-teal-50 rounded-2xl border-2 border-teal-300 mb-4 shadow-xs">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#087E80] to-[#044749] flex items-center justify-center text-white shadow-lg shadow-teal-900/40">
+            <div className="inline-flex flex-col xs:flex-row items-center gap-3 xs:gap-3.5 p-3 sm:p-3.5 bg-gradient-to-r from-teal-50 via-emerald-50 to-teal-50 rounded-2xl border-2 border-teal-300 mb-4 shadow-xs">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#087E80] to-[#044749] flex items-center justify-center text-white shadow-lg shadow-teal-900/40 shrink-0">
                 <div className="relative">
                   <Activity className="w-8 h-8 sm:w-9 sm:h-9 stroke-[2.75]" />
                   <Sparkles className="w-4 h-4 text-amber-300 absolute -top-1 -right-1" />
                 </div>
               </div>
-              <div className="text-left pr-4">
+              <div className="text-center xs:text-left pr-0 xs:pr-4">
                 <span className="font-black text-2xl sm:text-3xl text-slate-950 tracking-tight block leading-tight">
                   New Life Clinic
                 </span>

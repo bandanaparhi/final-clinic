@@ -791,7 +791,7 @@ export default function PrescriptionsPage() {
           /* ========================================================================= */
           <div className="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
+              <table className="w-full min-w-[800px] text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-black font-black">
                     <th className="py-3 px-4">Rx ID</th>

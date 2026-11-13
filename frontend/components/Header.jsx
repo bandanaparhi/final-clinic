@@ -47,6 +47,7 @@ export default function Header({
   } = useApp();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
@@ -174,203 +175,214 @@ export default function Header({
   };
 
   return (
-    <header className="sticky top-0 z-30 bg-white border-b border-slate-300 h-16 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 sm:gap-6 min-w-0 shadow-xs">
-      {/* Left side: Hamburger toggle + Back Button + Title + Subtitle */}
-      <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 sm:flex-initial">
-        <button
-          onClick={toggleSidebar}
-          aria-label="Toggle sidebar"
-          className="p-2 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors shrink-0 cursor-pointer shadow-2xs"
-        >
-          <Menu className="w-4 h-4 stroke-[2.5]" />
-        </button>
-
-        {backUrl && (
-          <Link
-            href={backUrl}
-            className="p-2 sm:px-3 sm:py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-black shadow-2xs transition-colors shrink-0 flex items-center gap-2"
-            title="Go back"
-          >
-            <ArrowLeft className="w-4 h-4 text-black stroke-[2.5]" />
-            <span className="hidden xs:inline">Back</span>
-          </Link>
-        )}
-
-        <div className="min-w-0 flex flex-col justify-center py-0.5">
-          <div className="flex items-center gap-2">
-            <h1 className="font-black text-black text-sm sm:text-base lg:text-lg leading-tight truncate">
-              {title}
-            </h1>
-          </div>
-          <div className="text-xs font-bold text-slate-800 flex items-center gap-2 mt-1 leading-tight min-w-0">
-            {subtitle ? (
-              <span className="truncate max-w-[130px] xs:max-w-[220px] sm:max-w-md text-slate-800 block">
-                {subtitle}
-              </span>
-            ) : (
-              <div className="truncate max-w-[150px] xs:max-w-[240px] sm:max-w-none flex items-center gap-1.5">
-                <span className="font-extrabold text-black">{activeBranch}</span>
-                <span className="text-slate-400 font-bold">·</span>
-                <span className="hidden sm:inline font-bold text-slate-800 capitalize">
-                  {user?.role_name || user?.role?.replace('_', ' ') || 'Staff'} ·{' '}
-                </span>
-                <span className="font-bold text-slate-800">Active</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Right side: Search + Actions + New Job Button */}
-      <div className="flex items-center gap-3 sm:gap-4 lg:gap-4.5 shrink-0">
-        {/* Search bar */}
-        <div className="relative hidden md:flex items-center mr-1">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 pointer-events-none stroke-[2.5]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={searchPlaceholder}
-            className="w-60 lg:w-80 pl-10 pr-12 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl text-black placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] transition-all"
-          />
-          <kbd className="absolute right-3 text-xs bg-slate-200 text-black px-1.5 py-0.5 rounded-md font-mono font-bold pointer-events-none">
-            ⌘K
-          </kbd>
-        </div>
-
-
-        {/* Fullscreen icon */}
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          className="p-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors hidden sm:block cursor-pointer shadow-2xs"
-          title="Toggle Fullscreen"
-        >
-          <Maximize2 className="w-4 h-4 stroke-[2.5]" />
-        </button>
-
-        {/* Notification Bell with indicator */}
-        <div className="relative" ref={notifRef}>
+    <header className="sticky top-0 z-30 bg-white border-b border-slate-300 min-h-16 px-3 sm:px-6 lg:px-8 flex flex-col justify-center min-w-0 shadow-xs">
+      <div className="flex items-center justify-between gap-2 sm:gap-4 lg:gap-6 h-16 min-w-0">
+        {/* Left side: Hamburger toggle + Back Button + Title + Subtitle */}
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1 sm:flex-initial">
           <button
-            type="button"
-            onClick={toggleNotifications}
-            aria-label="Notifications"
-            className="p-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors relative cursor-pointer shadow-2xs"
+            onClick={toggleSidebar}
+            aria-label="Toggle sidebar"
+            className="p-1.5 sm:p-2 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors shrink-0 cursor-pointer shadow-2xs"
           >
-            <Bell className="w-4 h-4 stroke-[2.5]" />
-            {unreadCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-600 rounded-full ring-2 ring-white animate-pulse" />
-            )}
+            <Menu className="w-4 h-4 stroke-[2.5]" />
           </button>
 
-          {/* Notifications Dropdown Panel */}
-          {isNotificationsOpen && (
-            <div className="absolute right-0 mt-3 w-80 sm:w-96 bg-white rounded-xl shadow-xl border border-slate-300 py-2.5 z-50 text-black animate-in fade-in slide-in-from-top-2 duration-150">
-              <div className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-black text-black">Notifications</span>
+          {backUrl && (
+            <Link
+              href={backUrl}
+              className="p-1.5 sm:px-3 sm:py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-black shadow-2xs transition-colors shrink-0 flex items-center gap-2"
+              title="Go back"
+            >
+              <ArrowLeft className="w-4 h-4 text-black stroke-[2.5]" />
+              <span className="hidden xs:inline">Back</span>
+            </Link>
+          )}
+
+          <div className="min-w-0 flex flex-col justify-center py-0.5">
+            <div className="flex items-center gap-2">
+              <h1 className="font-black text-black text-sm sm:text-base lg:text-lg leading-tight truncate">
+                {title}
+              </h1>
+            </div>
+            <div className="text-xs font-bold text-slate-800 flex items-center gap-2 mt-1 leading-tight min-w-0">
+              {subtitle ? (
+                <span className="truncate max-w-[130px] xs:max-w-[220px] sm:max-w-md text-slate-800 block">
+                  {subtitle}
+                </span>
+              ) : (
+                <div className="truncate max-w-[150px] xs:max-w-[240px] sm:max-w-none flex items-center gap-1.5">
+                  <span className="font-extrabold text-black">{activeBranch}</span>
+                  <span className="text-slate-400 font-bold">·</span>
+                  <span className="hidden sm:inline font-bold text-slate-800 capitalize">
+                    {user?.role_name || user?.role?.replace('_', ' ') || 'Staff'} ·{' '}
+                  </span>
+                  <span className="font-bold text-slate-800">Active</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Right side: Search + Actions + New Job Button */}
+        <div className="flex items-center gap-2 sm:gap-4 lg:gap-4.5 shrink-0">
+          {/* Desktop Search bar */}
+          <div className="relative hidden md:flex items-center mr-1">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 pointer-events-none stroke-[2.5]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="w-60 lg:w-80 pl-10 pr-12 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl text-black placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] transition-all"
+            />
+            <kbd className="absolute right-3 text-xs bg-slate-200 text-black px-1.5 py-0.5 rounded-md font-mono font-bold pointer-events-none">
+              ⌘K
+            </kbd>
+          </div>
+
+          {/* Mobile Search Toggle Icon */}
+          <button
+            type="button"
+            onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)}
+            aria-label="Toggle search input"
+            className="md:hidden p-2 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors shrink-0 cursor-pointer shadow-2xs"
+            title="Search"
+          >
+            <Search className="w-4 h-4 stroke-[2.5]" />
+          </button>
+
+          {/* Fullscreen icon */}
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="p-2 sm:p-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors hidden sm:block cursor-pointer shadow-2xs"
+            title="Toggle Fullscreen"
+          >
+            <Maximize2 className="w-4 h-4 stroke-[2.5]" />
+          </button>
+
+          {/* Notification Bell with indicator */}
+          <div className="relative" ref={notifRef}>
+            <button
+              type="button"
+              onClick={toggleNotifications}
+              aria-label="Notifications"
+              className="p-2 sm:p-2.5 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors relative cursor-pointer shadow-2xs"
+            >
+              <Bell className="w-4 h-4 stroke-[2.5]" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-600 rounded-full ring-2 ring-white animate-pulse" />
+              )}
+            </button>
+
+            {/* Notifications Dropdown Panel */}
+            {isNotificationsOpen && (
+              <div className="absolute right-0 mt-3 w-[calc(100vw-1.5rem)] sm:w-96 max-w-sm bg-white rounded-xl shadow-xl border border-slate-300 py-2.5 z-50 text-black animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-black text-black">Notifications</span>
+                    {unreadCount > 0 && (
+                      <span className="bg-teal-100 text-teal-950 text-xs font-black px-2 py-0.5 rounded border border-teal-300">
+                        {unreadCount} new
+                      </span>
+                    )}
+                  </div>
                   {unreadCount > 0 && (
-                    <span className="bg-teal-100 text-teal-950 text-xs font-black px-2 py-0.5 rounded border border-teal-300">
-                      {unreadCount} new
-                    </span>
+                    <button
+                      type="button"
+                      onClick={markAllNotificationsRead}
+                      className="text-xs text-[#087E80] hover:underline font-bold cursor-pointer"
+                    >
+                      Mark all read
+                    </button>
                   )}
                 </div>
-                {unreadCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={markAllNotificationsRead}
-                    className="text-xs text-[#087E80] hover:underline font-bold cursor-pointer"
-                  >
-                    Mark all read
-                  </button>
-                )}
-              </div>
 
-              <div className="max-h-72 overflow-y-auto divide-y divide-slate-200">
-                {notifications.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`px-4 py-3 hover:bg-slate-50 transition-colors text-left flex items-start gap-3 ${
-                      item.unread ? 'bg-teal-50/50' : ''
-                    }`}
-                  >
-                    <div className="mt-0.5 shrink-0">
-                      {item.type === 'warning' && (
-                        <AlertCircle className="w-4 h-4 text-amber-600 stroke-[2.5]" />
-                      )}
-                      {item.type === 'success' && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
-                      )}
-                      {item.type === 'info' && (
-                        <Info className="w-4 h-4 text-[#087E80] stroke-[2.5]" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs sm:text-sm font-black text-black truncate">
-                          {item.title}
-                        </span>
-                        <span className="text-xs font-bold text-slate-700 shrink-0 ml-2">
-                          {item.time}
-                        </span>
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-200">
+                  {notifications.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`px-4 py-3 hover:bg-slate-50 transition-colors text-left flex items-start gap-3 ${
+                        item.unread ? 'bg-teal-50/50' : ''
+                      }`}
+                    >
+                      <div className="mt-0.5 shrink-0">
+                        {item.type === 'warning' && (
+                          <AlertCircle className="w-4 h-4 text-amber-600 stroke-[2.5]" />
+                        )}
+                        {item.type === 'success' && (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
+                        )}
+                        {item.type === 'info' && (
+                          <Info className="w-4 h-4 text-[#087E80] stroke-[2.5]" />
+                        )}
                       </div>
-                      <p className="text-xs text-slate-800 font-medium line-clamp-2 mt-1 leading-snug">
-                        {item.message}
-                      </p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs sm:text-sm font-black text-black truncate">
+                            {item.title}
+                          </span>
+                          <span className="text-xs font-bold text-slate-700 shrink-0 ml-2">
+                            {item.time}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-800 font-medium line-clamp-2 mt-1 leading-snug">
+                          {item.message}
+                        </p>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
 
-        {/* Primary Action Button or role-conditioned default */}
-        {actionButton ? (
-          actionButton
-        ) : hasPermission('appointments:create') ? (
-          <Link
-            href="/appointments/new"
-            className="flex items-center gap-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-4 py-2 rounded-xl text-xs font-black shadow-xs transition-colors shrink-0 ml-0.5"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" />
-            <span className="hidden xs:inline">New Appointment</span>
-          </Link>
-        ) : null}
+          {/* Primary Action Button or role-conditioned default */}
+          {actionButton ? (
+            actionButton
+          ) : hasPermission('appointments:create') ? (
+            <Link
+              href="/appointments/new"
+              className="flex items-center gap-1.5 sm:gap-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-2.5 sm:px-4 py-2 rounded-xl text-xs font-black shadow-xs transition-colors shrink-0 ml-0.5"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span className="hidden xs:inline">New Appointment</span>
+            </Link>
+          ) : null}
 
-        {/* User Profile Menu */}
-        <div className="relative ml-0.5" ref={userMenuRef}>
-          <button
-            type="button"
-            onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-            className={`flex items-center gap-2.5 sm:gap-3 px-2.5 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer shadow-2xs ${
-              isUserMenuOpen
-                ? 'bg-slate-100 border-[#087E80] ring-2 ring-[#087E80]/15'
-                : 'bg-white border-slate-300 hover:bg-slate-50 hover:border-slate-400'
-            }`}
-            title="Open user profile menu"
-            aria-expanded={isUserMenuOpen}
-          >
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-2xs ring-1 ring-white">
-              {getInitials(user?.full_name || user?.username)}
-            </div>
-            <div className="hidden sm:flex flex-col text-left min-w-0">
-              <span className="text-xs font-black text-black leading-tight truncate max-w-[150px] lg:max-w-[200px]">
-                {user?.full_name || user?.username || 'My Profile'}
-              </span>
-              <span className={`text-[10px] font-black mt-0.5 px-1.5 py-0.5 rounded border inline-block leading-tight capitalize ${getRoleBadge(user?.role)}`}>
-                {formatRoleName(user?.role, user?.role_name)}
-              </span>
-            </div>
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-black stroke-[2.5] transition-transform duration-200 shrink-0 ${
-                isUserMenuOpen ? 'rotate-180 text-[#087E80]' : ''
+          {/* User Profile Menu */}
+          <div className="relative ml-0.5" ref={userMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+              className={`flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-1.5 rounded-xl border transition-all cursor-pointer shadow-2xs ${
+                isUserMenuOpen
+                  ? 'bg-slate-100 border-[#087E80] ring-2 ring-[#087E80]/15'
+                  : 'bg-white border-slate-300 hover:bg-slate-50 hover:border-slate-400'
               }`}
-            />
-          </button>
+              title="Open user profile menu"
+              aria-expanded={isUserMenuOpen}
+            >
+              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-2xs ring-1 ring-white">
+                {getInitials(user?.full_name || user?.username)}
+              </div>
+              <div className="hidden sm:flex flex-col text-left min-w-0">
+                <span className="text-xs font-black text-black leading-tight truncate max-w-[150px] lg:max-w-[200px]">
+                  {user?.full_name || user?.username || 'My Profile'}
+                </span>
+                <span className={`text-[10px] font-black mt-0.5 px-1.5 py-0.5 rounded border inline-block leading-tight capitalize ${getRoleBadge(user?.role)}`}>
+                  {formatRoleName(user?.role, user?.role_name)}
+                </span>
+              </div>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-black stroke-[2.5] transition-transform duration-200 shrink-0 ${
+                  isUserMenuOpen ? 'rotate-180 text-[#087E80]' : ''
+                }`}
+              />
+            </button>
 
-          {isUserMenuOpen && (
-            <div className="absolute right-0 mt-3 w-72 bg-white rounded-2xl shadow-xl border border-slate-300 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+            {isUserMenuOpen && (
+              <div className="absolute right-0 mt-3 w-[calc(100vw-1.5rem)] sm:w-72 max-w-xs bg-white rounded-2xl shadow-xl border border-slate-300 py-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
               {/* Profile Card Header */}
               <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/80 rounded-t-2xl">
                 <div className="flex items-center gap-3">
@@ -442,6 +454,40 @@ export default function Header({
           )}
         </div>
       </div>
+    </div>
+
+      {/* Mobile Search Bar Expansion */}
+      {isMobileSearchOpen && (
+        <div className="md:hidden w-full pb-3 pt-1 border-t border-slate-100 flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
+            <input
+              type="text"
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={searchPlaceholder}
+              className="w-full pl-9 pr-8 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl text-black placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-black text-xs font-black p-0.5"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsMobileSearchOpen(false)}
+            className="px-2.5 py-2 text-xs font-bold text-slate-600 hover:text-black rounded-lg border border-slate-200 bg-white shrink-0 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      )}
 
       {/* Change Password Modal */}
       {showPasswordModal && (

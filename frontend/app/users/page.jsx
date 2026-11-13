@@ -724,7 +724,7 @@ export default function UserManagementPage() {
         {activeTab === 'users' ? (
           <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs font-bold text-black">
+              <table className="w-full min-w-[760px] text-left border-collapse text-xs font-bold text-black">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-black font-black uppercase text-xs tracking-wider">
                     <th className="py-3 px-4">User</th>
@@ -942,7 +942,7 @@ export default function UserManagementPage() {
             </div>
 
             <div className="overflow-x-auto max-h-[600px] overflow-y-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full min-w-[700px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider sticky top-0 z-10">
                     <th className="py-2.5 px-3">Timestamp</th>

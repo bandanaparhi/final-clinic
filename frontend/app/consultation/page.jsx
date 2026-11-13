@@ -1219,42 +1219,44 @@ function ConsultationContent() {
           <p className="text-sm font-bold text-black">Loading patient consultation console...</p>
         </div>
       ) : (
-        <div className="space-y-4 pb-20">
+        <div className="space-y-4 pb-28 sm:pb-24">
           {/* Top Bar: View Mode Switcher (Consultation Table vs Clinical Console) */}
           <div className="bg-white rounded-2xl border border-slate-300 p-3 sm:p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="inline-flex p-1 bg-slate-100 rounded-xl border border-slate-200 self-start md:self-auto">
-              <button
-                type="button"
-                onClick={() => setViewMode('table')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-black transition-all cursor-pointer ${
-                  viewMode === 'table'
-                    ? 'bg-white text-[#087E80] shadow-xs'
-                    : 'text-slate-600 hover:text-black'
-                }`}
-              >
-                <Users className="w-4 h-4 stroke-[2.5]" />
-                <span>Consultation Table (All Doctors)</span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-teal-100 text-[#087E80]">
-                  {allConsultationsCombined.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('console')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-black transition-all cursor-pointer ${
-                  viewMode === 'console'
-                    ? 'bg-white text-[#087E80] shadow-xs'
-                    : 'text-slate-600 hover:text-black'
-                }`}
-              >
-                <Stethoscope className="w-4 h-4 stroke-[2.5]" />
-                <span>Clinical Examination Console</span>
-                {patient && (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 truncate max-w-[140px]">
-                    {patient.name}
+            <div className="w-full md:w-auto overflow-x-auto no-scrollbar">
+              <div className="inline-flex min-w-max p-1 bg-slate-100 rounded-xl border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-black transition-all cursor-pointer whitespace-nowrap ${
+                    viewMode === 'table'
+                      ? 'bg-white text-[#087E80] shadow-xs'
+                      : 'text-slate-600 hover:text-black'
+                  }`}
+                >
+                  <Users className="w-4 h-4 stroke-[2.5]" />
+                  <span>Consultation Table (All Doctors)</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-teal-100 text-[#087E80]">
+                    {allConsultationsCombined.length}
                   </span>
-                )}
-              </button>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('console')}
+                  className={`flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-black transition-all cursor-pointer whitespace-nowrap ${
+                    viewMode === 'console'
+                      ? 'bg-white text-[#087E80] shadow-xs'
+                      : 'text-slate-600 hover:text-black'
+                  }`}
+                >
+                  <Stethoscope className="w-4 h-4 stroke-[2.5]" />
+                  <span>Clinical Examination Console</span>
+                  {patient && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-100 text-emerald-800 truncate max-w-[140px]">
+                      {patient.name}
+                    </span>
+                  )}
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-2 self-end md:self-auto">
@@ -2652,29 +2654,29 @@ function ConsultationContent() {
           {/* ========================================================================= */}
           {/* BOTTOM ACTIONS BAR (STICKY FOOTER)                                        */}
           {/* ========================================================================= */}
-          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-xs border-t border-slate-300 py-3.5 px-4 sm:px-6 shadow-xl">
-            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+          <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-xs border-t border-slate-300 py-2.5 sm:py-3.5 px-3 sm:px-6 shadow-xl">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex items-center justify-between sm:justify-start gap-2">
                 <Link
                   href="/dashboard"
-                  className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 sm:py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold flex items-center gap-1.5 transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.5]" />
                   <span>Exit</span>
                 </Link>
 
-                <span className="text-xs font-bold text-slate-700 hidden sm:inline">
+                <span className="text-xs font-bold text-slate-700">
                   Status: <strong className="text-black capitalize">{consultationStatus}</strong>
                 </span>
               </div>
 
-              <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto">
                 {/* Save Draft */}
                 <button
                   type="button"
                   disabled={isSaving}
                   onClick={() => handleSaveConsultation('draft')}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold transition-colors cursor-pointer shadow-2xs"
+                  className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
                 >
                   <Save className="w-4 h-4 stroke-[2.5]" />
                   <span>{isSaving ? 'Saving...' : 'Save Draft'}</span>
@@ -2684,10 +2686,11 @@ function ConsultationContent() {
                 <button
                   type="button"
                   onClick={() => setIsPrintModalOpen(true)}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black transition-colors cursor-pointer shadow-2xs"
+                  className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
                 >
                   <Printer className="w-4 h-4 stroke-[2.5]" />
-                  <span>View / Print Prescription</span>
+                  <span className="hidden xs:inline">View / Print Rx</span>
+                  <span className="xs:hidden">Print Rx</span>
                 </button>
 
                 {/* Complete Consultation */}
@@ -2695,10 +2698,11 @@ function ConsultationContent() {
                   type="button"
                   disabled={isSaving}
                   onClick={handleCompleteAndPrint}
-                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer"
+                  className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer whitespace-nowrap"
                 >
                   <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                  <span>{isSaving ? 'Finalizing...' : 'Complete & Generate Rx'}</span>
+                  <span className="hidden xs:inline">{isSaving ? 'Finalizing...' : 'Complete & Generate Rx'}</span>
+                  <span className="xs:hidden">{isSaving ? 'Saving...' : 'Complete Rx'}</span>
                 </button>
 
                 {/* Finish Consultation Button if already completed */}
@@ -2706,10 +2710,10 @@ function ConsultationContent() {
                   <button
                     type="button"
                     onClick={handleClosePrintModal}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-black shadow-xs transition-colors cursor-pointer"
+                    className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-black shadow-xs transition-colors cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                    <span>Finish Consultation</span>
+                    <span>Finish</span>
                   </button>
                 )}
               </div>

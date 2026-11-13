@@ -192,8 +192,8 @@ export default function StaffPage() {
         {/* Doctor Management Main Table Card */}
         <div className="bg-white rounded-xl border border-slate-200/90 shadow-card overflow-hidden">
           {/* Top Control Bar: Search, Filters & Action Button */}
-          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+          <div className="p-3 sm:p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/50">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0 w-full sm:w-auto">
               {/* Search */}
               <div className="relative flex-1 min-w-[200px] max-w-sm">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />

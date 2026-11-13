@@ -57,30 +57,30 @@ export default function PrescriptionPrintModal({
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-3xl overflow-hidden my-auto print:border-none print:shadow-none print:max-w-none print:w-full print:m-0"
+        className="bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-3xl max-h-[92vh] overflow-y-auto my-auto print:border-none print:shadow-none print:max-w-none print:w-full print:m-0 print:max-h-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Toolbar (hidden on print) */}
-        <div className="px-5 py-3.5 bg-slate-100 border-b border-slate-300 flex items-center justify-between print:hidden">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-teal-100 border border-teal-300 flex items-center justify-center text-[#087E80]">
+        <div className="px-3.5 sm:px-5 py-3 bg-slate-100 border-b border-slate-300 flex items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-teal-100 border border-teal-300 flex items-center justify-center text-[#087E80] shrink-0">
               <Printer className="w-4 h-4 stroke-[2.5]" />
             </div>
-            <div>
-              <h3 className="font-black text-black text-sm">
+            <div className="min-w-0">
+              <h3 className="font-black text-black text-xs sm:text-sm truncate">
                 Official Digital E-Prescription
               </h3>
-              <p className="text-xs font-bold text-slate-800">
+              <p className="text-[11px] sm:text-xs font-bold text-slate-800 truncate">
                 Prescription #{consultation.id} · Ready to print
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs font-black rounded-xl shadow-xs transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs font-black rounded-xl shadow-xs transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4 stroke-[2.5]" />
               <span className="hidden sm:inline">Print Prescription</span>
@@ -89,19 +89,20 @@ export default function PrescriptionPrintModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-200/80 hover:bg-slate-300 text-slate-800 hover:text-black text-xs font-black rounded-xl transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 bg-slate-200/80 hover:bg-slate-300 text-slate-800 hover:text-black text-xs font-black rounded-xl transition-colors cursor-pointer"
               title="Close and finish patient consultation"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-600 stroke-[2.5]" />
               <span className="hidden sm:inline">Finish &amp; Close</span>
+              <span className="sm:hidden">Close</span>
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 text-slate-500 hover:text-black hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+              className="p-1.5 sm:p-2 text-slate-500 hover:text-black hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
               title="Close and finish consultation"
             >
-              <X className="w-5 h-5 stroke-[2.5]" />
+              <X className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.5]" />
             </button>
           </div>
         </div>
@@ -229,7 +230,7 @@ export default function PrescriptionPrintModal({
               <p className="text-xs italic text-slate-500 py-3">No medicines prescribed.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full min-w-[520px] sm:min-w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-slate-300 text-black font-black uppercase text-[10px] tracking-wider bg-slate-100 print:bg-transparent">
                       <th className="py-2 px-3">#</th>

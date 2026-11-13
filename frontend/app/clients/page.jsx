@@ -94,7 +94,7 @@ export default function ClientsPage() {
 
       <Link
         href="/appointments/new"
-        className="inline-flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 border border-teal-300 text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors"
+        className="hidden md:inline-flex items-center gap-1.5 bg-teal-50 hover:bg-teal-100 border border-teal-300 text-[#087E80] px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors shrink-0"
         title="Schedule a new clinic appointment"
       >
         <CalendarPlus className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -103,11 +103,12 @@ export default function ClientsPage() {
 
       <Link
         href="/clients/create"
-        className="inline-flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors"
+        className="inline-flex items-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs font-black shadow-xs transition-colors shrink-0"
         title="Register a new patient"
       >
         <UserPlus className="w-3.5 h-3.5 stroke-[2.5]" />
-        <span>+ New Patient</span>
+        <span className="hidden xs:inline">+ New Patient</span>
+        <span className="xs:hidden">+ New</span>
       </Link>
     </div>
   );

@@ -49,29 +49,31 @@ export default function ReceiptModal({
   const isFullyPaid = balanceDue <= 0 || invoice.status === 'Paid';
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div
-        className="relative bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-2xl overflow-hidden flex flex-col text-slate-900 my-8"
+        className="relative bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-2xl max-h-[92vh] overflow-y-auto flex flex-col text-slate-900 my-auto sm:my-8"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Action Header (Print / Close) */}
-        <div className="px-6 py-3.5 bg-slate-100 border-b border-slate-300 flex items-center justify-between shrink-0 print:hidden">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-black">
-              <Receipt className="w-3.5 h-3.5 text-emerald-700 stroke-[2.5]" />
-              <span>Official Clinic Payment Receipt</span>
+        <div className="px-3 sm:px-6 py-3 bg-slate-100 border-b border-slate-300 flex items-center justify-between gap-2 shrink-0 print:hidden">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-black truncate">
+              <Receipt className="w-3.5 h-3.5 text-emerald-700 stroke-[2.5] shrink-0" />
+              <span className="hidden xs:inline">Official Clinic Payment Receipt</span>
+              <span className="xs:hidden">Receipt</span>
             </span>
-            <span className="text-xs font-mono font-bold text-slate-700">#{receiptNo}</span>
+            <span className="text-xs font-mono font-bold text-slate-700 truncate">#{receiptNo}</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#087E80] hover:bg-[#066567] text-white rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#087E80] hover:bg-[#066567] text-white rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Print Receipt</span>
+              <span className="hidden xs:inline">Print Receipt</span>
+              <span className="xs:hidden">Print</span>
             </button>
             <button
               type="button"
@@ -167,8 +169,8 @@ export default function ReceiptModal({
           </div>
 
           {/* Itemized Table */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden">
-            <table className="w-full text-left border-collapse">
+          <div className="border border-slate-200 rounded-xl overflow-x-auto">
+            <table className="w-full min-w-[520px] sm:min-w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-100 text-black font-black uppercase text-[10px] tracking-wider border-b border-slate-200">
                   <th className="py-2.5 px-3 w-8 text-center">#</th>
