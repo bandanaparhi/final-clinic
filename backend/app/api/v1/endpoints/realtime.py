@@ -44,3 +44,4 @@ async def sse_events():
             "X-Accel-Buffering": "no",
         },
     )
+

@@ -18,6 +18,7 @@ import {
   Tag,
   ArrowLeft,
   CalendarClock,
+  Lock,
 } from 'lucide-react';
 import { invoiceCategories } from '@/data/mockInvoices';
 import { getPatients, getDoctors, createAppointment, getLocalTodayDate } from '@/services/api';
@@ -553,13 +554,27 @@ export default function CreateInvoiceDrawer({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Assigned Doctor
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Assigned Doctor
+                    </label>
+                    {formData.doctorId && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-200/80 border border-slate-300 px-1.5 py-0.2 rounded">
+                        <Lock className="w-2.5 h-2.5 text-slate-500 stroke-[2.5]" />
+                        Fixed Doctor
+                      </span>
+                    )}
+                  </div>
                   <select
                     value={formData.doctorId}
                     onChange={handleDoctorSelect}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    disabled={Boolean(formData.doctorId)}
+                    className={`w-full text-xs px-3 py-2 border border-slate-200 rounded-lg ${
+                      formData.doctorId
+                        ? 'bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
+                        : 'bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]'
+                    }`}
+                    title={formData.doctorId ? 'Doctor is fixed once selected and cannot be changed in the invoice section.' : 'Select consulting doctor'}
                   >
                     {doctors.length === 0 ? (
                       <option value="">No doctors registered</option>
@@ -571,6 +586,12 @@ export default function CreateInvoiceDrawer({
                       ))
                     )}
                   </select>
+                  {formData.doctorId && (
+                    <p className="text-[10px] text-slate-500 font-medium mt-1 flex items-center gap-1">
+                      <Lock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                      <span>Doctor is fixed for this invoice and cannot be changed.</span>
+                    </p>
+                  )}
                 </div>
 
                 <div>

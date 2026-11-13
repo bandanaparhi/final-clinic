@@ -74,3 +74,4 @@ class RealtimeManager:
             logger.warning(f"Could not broadcast realtime event: {e}")
 
 realtime_manager = RealtimeManager()
+

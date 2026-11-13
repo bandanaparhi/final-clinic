@@ -133,6 +133,9 @@ function NewInvoiceForm() {
   const [doctorId, setDoctorId] = useState(() => queryDoctorId || '');
   const [doctorName, setDoctorName] = useState(() => queryDoctorName || '');
   const [doctorSpecialty, setDoctorSpecialty] = useState(() => queryDoctorSpecialty || '');
+  const [isDoctorFixed, setIsDoctorFixed] = useState(() => {
+    return Boolean(queryDoctorId || queryDoctorName || queryAppointmentId);
+  });
   const [isDoctorDropdownOpen, setIsDoctorDropdownOpen] = useState(false);
   const [isCustomDoctor, setIsCustomDoctor] = useState(false);
   const doctorDropdownRef = useRef(null);
@@ -215,6 +218,7 @@ function NewInvoiceForm() {
   // Helper to auto-lookup and assign attending doctor from patient's clinical record
   const syncDoctorFromPatient = (patientObj, doctorList) => {
     if (!patientObj || !doctorList || doctorList.length === 0) return;
+    if (isDoctorFixed || queryDoctorId || queryDoctorName || queryAppointmentId) return;
 
     const patientDoctorName = (patientObj.doctor || '').toLowerCase().trim();
     let matchedDoc = null;
@@ -328,10 +332,12 @@ function NewInvoiceForm() {
             setDoctorName(matchedDoc.name);
             setDoctorSpecialty(matchedDoc.specialization || queryDoctorSpecialty || 'General OPD');
             updateFeeForDoctor(matchedDoc);
+            setIsDoctorFixed(true);
           } else {
             if (queryDoctorId) setDoctorId(queryDoctorId);
             if (queryDoctorName) setDoctorName(queryDoctorName);
             if (queryDoctorSpecialty) setDoctorSpecialty(queryDoctorSpecialty);
+            setIsDoctorFixed(true);
           }
         } else if (!doctorId && docsList.length > 0) {
           const defaultDoc =
@@ -341,6 +347,7 @@ function NewInvoiceForm() {
           setDoctorName(defaultDoc.name);
           setDoctorSpecialty(defaultDoc.specialization || 'General OPD');
           updateFeeForDoctor(defaultDoc);
+          setIsDoctorFixed(true);
         }
 
         // If queryType was pharmacy, adjust default item
@@ -417,6 +424,7 @@ function NewInvoiceForm() {
     updateFeeForDoctor(doc);
     setIsDoctorDropdownOpen(false);
     setIsCustomDoctor(false);
+    setIsDoctorFixed(true); // Fixed once selected
   };
 
   // Handle Manual Doctor Change
@@ -428,6 +436,7 @@ function NewInvoiceForm() {
       setDoctorName(doc.name);
       setDoctorSpecialty(doc.specialization || 'General OPD');
       updateFeeForDoctor(doc);
+      setIsDoctorFixed(true); // Fixed once selected
     }
   };
 
@@ -1165,6 +1174,52 @@ function NewInvoiceForm() {
                   <div className="flex items-center gap-2 text-xs text-slate-400 py-3">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
                     <span>Loading consulting doctors...</span>
+                  </div>
+                ) : isDoctorFixed ? (
+                  /* Fixed / Locked Doctor Card (No changes permitted in invoice section) */
+                  <div className="space-y-1.5">
+                    <div
+                      className="w-full p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 flex items-center justify-between cursor-default shadow-2xs"
+                      title="Doctor is fixed from appointment booking and cannot be changed in the invoice section."
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-teal-100/70 border border-teal-200 text-[#087E80] font-bold text-xs flex items-center justify-center shrink-0">
+                          {selectedDoctor?.avatar || doctorName?.charAt(0) || 'D'}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-2">
+                            <span>{doctorName || 'Assigned Consulting Doctor'}</span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-200/80 border border-slate-300 px-2 py-0.5 rounded-md">
+                              <Lock className="w-3 h-3 text-slate-500 stroke-[2.5]" />
+                              Fixed Doctor
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
+                            {doctorSpecialty || 'General OPD'}
+                            {selectedDoctor?.room ? ` • Room ${selectedDoctor.room}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 shrink-0 ml-2">
+                        {(selectedDoctor?.consultationFee || selectedDoctor?.consultation_fee) && (
+                          <span className="text-[11px] font-semibold text-[#087E80] bg-white border border-teal-200 px-2 py-0.5 rounded-md shadow-2xs">
+                            {selectedDoctor.consultationFee || selectedDoctor.consultation_fee}
+                          </span>
+                        )}
+                        <div
+                          className="w-7 h-7 rounded-lg bg-slate-200/70 flex items-center justify-center text-slate-400"
+                          title="Doctor is locked and cannot be changed in invoice section"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-0.5 text-[11px] text-slate-500 font-medium">
+                      <Lock className="w-3 h-3 text-amber-600 shrink-0 stroke-[2.5]" />
+                      <span>Doctor is fixed from appointment booking. Modifications are not allowed in the invoice section.</span>
+                    </div>
                   </div>
                 ) : !isCustomDoctor ? (
                   <div ref={doctorDropdownRef} className="relative space-y-2">

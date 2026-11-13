@@ -752,7 +752,7 @@ function NewAppointmentForm() {
               ) : (
                 <>
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Confirm &amp; Book Appointment</span>
+                  <span>Save Changes &amp; Confirm Booking</span>
                 </>
               )}
             </button>
