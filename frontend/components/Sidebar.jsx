@@ -110,8 +110,7 @@ export default function Sidebar() {
     return [
       { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
       { name: 'User Management', href: '/users', icon: UserCog },
-      { name: 'Appointments', href: '/appointments', icon: Calendar },
-      { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
+      { name: 'OPD Queue & Token Monitor', href: '/appointments', icon: Activity },
       { name: 'Patients', href: '/clients', icon: Users },
       { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
       { name: 'Consultations', href: '/consultation', icon: Stethoscope },
@@ -222,7 +221,10 @@ export default function Sidebar() {
               } else if (item.href === '/appointments?view=list') {
                 isActive = pathname === '/appointments' && currentView === 'list';
               } else if (item.href === '/appointments') {
-                isActive = pathname === '/appointments' && currentView !== 'list';
+                const hasSpecificListView = navItems.some((i) => i.href === '/appointments?view=list');
+                isActive = hasSpecificListView
+                  ? pathname === '/appointments' && currentView !== 'list'
+                  : pathname.startsWith('/appointments');
               } else if (item.href === '/billing?tab=payments') {
                 isActive = pathname === '/billing' && (currentTab === 'payments' || currentTab === 'paid');
               } else if (item.href === '/billing') {
