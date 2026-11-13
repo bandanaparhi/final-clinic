@@ -73,7 +73,6 @@ export default function Sidebar() {
         { name: 'Appointments', href: '/appointments', icon: Calendar },
         { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
         { name: 'Billing', href: '/billing', icon: Receipt },
-        { name: 'Invoices', href: '/invoices', icon: FileText },
         { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
         { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
@@ -89,7 +88,7 @@ export default function Sidebar() {
         { name: 'Stock Management', href: '/inventory', icon: PackagePlus },
         { name: 'Near Expiry', href: '/pharmacy?tab=near-expiry', icon: AlertTriangle },
         { name: 'Low Stock Alerts', href: '/pharmacy?tab=low-stock', icon: AlertCircle },
-        { name: 'Billing & Invoices', href: '/billing', icon: FileText },
+        { name: 'Billing', href: '/billing', icon: Receipt },
         { name: 'Payment History', href: '/billing?tab=payments', icon: Receipt },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
       ];
@@ -99,7 +98,6 @@ export default function Sidebar() {
       return [
         { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
         { name: 'Billing', href: '/billing', icon: Receipt },
-        { name: 'Invoices', href: '/invoices', icon: FileText },
         { name: 'Payment History', href: '/billing?tab=payments', icon: Receipt },
         { name: 'Patients', href: '/clients', icon: Users },
         { name: 'Clinical Services', href: '/services', icon: Stethoscope },
@@ -108,7 +106,7 @@ export default function Sidebar() {
       ];
     }
 
-    // Default: SUPER_ADMIN & CLINIC_ADMIN complete 15-item system menu
+    // Default: SUPER_ADMIN & CLINIC_ADMIN complete system menu
     return [
       { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
       { name: 'User Management', href: '/users', icon: UserCog },
@@ -122,7 +120,6 @@ export default function Sidebar() {
       { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
       { name: 'Inventory', href: '/inventory', icon: Package },
       { name: 'Billing', href: '/billing', icon: Receipt },
-      { name: 'Invoices', href: '/invoices', icon: FileText },
       { name: 'Clinical Services', href: '/services', icon: Stethoscope },
       { name: 'Equipment & SOPs', href: '/checklists', icon: CheckSquare },
       { name: 'Reports', href: '/reports', icon: BarChart3, badge: '1' },
@@ -229,10 +226,8 @@ export default function Sidebar() {
                 isActive = pathname === '/appointments' && currentView !== 'list';
               } else if (item.href === '/billing?tab=payments') {
                 isActive = pathname === '/billing' && (currentTab === 'payments' || currentTab === 'paid');
-              } else if (item.href === '/invoices') {
-                isActive = pathname.startsWith('/invoices');
               } else if (item.href === '/billing') {
-                isActive = pathname.startsWith('/billing') && currentTab !== 'payments' && currentTab !== 'paid';
+                isActive = (pathname.startsWith('/billing') || pathname.startsWith('/invoices')) && currentTab !== 'payments' && currentTab !== 'paid';
               } else if (item.href === '/dashboard') {
                 isActive = pathname === '/dashboard' || pathname === '/';
               } else if (item.href === '/clients') {
