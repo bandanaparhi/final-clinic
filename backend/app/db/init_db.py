@@ -160,7 +160,7 @@ def seed_rbac(db: Session) -> None:
         "staff:view",
         "follow_ups:view", "follow_ups:create", "follow_ups:edit",
         "services:view",
-        "billing:view", "billing:create",
+        "billing:view", "billing:create", "billing:edit", "billing:delete", "billing:manage",
         "reports:view",
     ])
 

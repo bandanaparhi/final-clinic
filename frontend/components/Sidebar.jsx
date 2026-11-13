@@ -72,7 +72,10 @@ export default function Sidebar() {
         { name: 'Patients', href: '/clients', icon: Users },
         { name: 'Appointments', href: '/appointments', icon: Calendar },
         { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
+        { name: 'Billing', href: '/billing', icon: Receipt },
+        { name: 'Invoices', href: '/invoices', icon: FileText },
         { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
+        { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
       ];
     }
@@ -95,7 +98,8 @@ export default function Sidebar() {
     if (roleSlug === 'billing_staff') {
       return [
         { name: 'Dashboard', href: '/dashboard', icon: LayoutGrid },
-        { name: 'Billing & Invoices', href: '/billing', icon: FileText },
+        { name: 'Billing', href: '/billing', icon: Receipt },
+        { name: 'Invoices', href: '/invoices', icon: FileText },
         { name: 'Payment History', href: '/billing?tab=payments', icon: Receipt },
         { name: 'Patients', href: '/clients', icon: Users },
         { name: 'Clinical Services', href: '/services', icon: Stethoscope },
@@ -117,7 +121,8 @@ export default function Sidebar() {
       { name: 'Prescriptions', href: '/prescriptions', icon: Pill },
       { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
       { name: 'Inventory', href: '/inventory', icon: Package },
-      { name: 'Billing & Invoices', href: '/billing', icon: FileText },
+      { name: 'Billing', href: '/billing', icon: Receipt },
+      { name: 'Invoices', href: '/invoices', icon: FileText },
       { name: 'Clinical Services', href: '/services', icon: Stethoscope },
       { name: 'Equipment & SOPs', href: '/checklists', icon: CheckSquare },
       { name: 'Reports', href: '/reports', icon: BarChart3, badge: '1' },
@@ -211,15 +216,30 @@ export default function Sidebar() {
             {navItems.map((item) => {
               const Icon = item.icon;
               const currentTab = searchParams ? searchParams.get('tab') : null;
-              const isActive =
-                item.href === '/profile?tab=availability'
-                  ? pathname === '/profile' && currentTab === 'availability'
-                  : item.href === '/profile'
-                  ? pathname === '/profile' && currentTab !== 'availability'
-                  : pathname === item.href ||
-                    (item.href === '/dashboard' && pathname === '/') ||
-                    (item.href === '/clients' && pathname.startsWith('/clients')) ||
-                    (item.href === '/billing' && (pathname.startsWith('/billing') || pathname.startsWith('/invoices')));
+              const currentView = searchParams ? searchParams.get('view') : null;
+
+              let isActive = false;
+              if (item.href === '/profile?tab=availability') {
+                isActive = pathname === '/profile' && currentTab === 'availability';
+              } else if (item.href === '/profile') {
+                isActive = pathname === '/profile' && currentTab !== 'availability';
+              } else if (item.href === '/appointments?view=list') {
+                isActive = pathname === '/appointments' && currentView === 'list';
+              } else if (item.href === '/appointments') {
+                isActive = pathname === '/appointments' && currentView !== 'list';
+              } else if (item.href === '/billing?tab=payments') {
+                isActive = pathname === '/billing' && (currentTab === 'payments' || currentTab === 'paid');
+              } else if (item.href === '/invoices') {
+                isActive = pathname.startsWith('/invoices');
+              } else if (item.href === '/billing') {
+                isActive = pathname.startsWith('/billing') && currentTab !== 'payments' && currentTab !== 'paid';
+              } else if (item.href === '/dashboard') {
+                isActive = pathname === '/dashboard' || pathname === '/';
+              } else if (item.href === '/clients') {
+                isActive = pathname.startsWith('/clients');
+              } else {
+                isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(`${item.href}/`));
+              }
 
               const isCollapsedOnCurrentView = isSidebarCollapsed && !isMobileSidebarOpen;
 

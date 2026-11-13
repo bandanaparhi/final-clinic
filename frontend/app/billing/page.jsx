@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
 import { Plus } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
@@ -33,6 +33,8 @@ import {
 
 export default function BillingPage() {
   const router = useRouter();
+  const pathname = usePathname();
+  const isInvoicePage = Boolean(pathname && pathname.startsWith('/invoices'));
   const { refreshDashboardData } = useApp() || {};
   // Main Database State
   const [invoices, setInvoices] = useState([]);
@@ -162,13 +164,15 @@ export default function BillingPage() {
       if (activeTab === 'cancelled' && inv.status !== 'Cancelled') return false;
       if (activeTab === 'refunded' && inv.status !== 'Refunded') return false;
 
-      // 2. Search query (invoice number, patient name, phone)
+      // 2. Search query (invoice number, patient name, phone, uhid, doctor)
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchesNum = (inv.invoiceNumber || '').toLowerCase().includes(q);
-        const matchesPatient = (inv.patientName || '').toLowerCase().includes(q);
-        const matchesPhone = (inv.patientPhone || '').toLowerCase().includes(q);
-        if (!matchesNum && !matchesPatient && !matchesPhone) return false;
+        const matchesNum = (inv.invoiceNumber || inv.id || '').toLowerCase().includes(q);
+        const matchesPatient = (inv.patientName || inv.patient_name || '').toLowerCase().includes(q);
+        const matchesPhone = (inv.patientPhone || inv.patient_phone || '').toLowerCase().includes(q);
+        const matchesUhid = (inv.patientId || inv.patient_id || '').toLowerCase().includes(q);
+        const matchesDoctor = (inv.doctorName || inv.doctor_name || '').toLowerCase().includes(q);
+        if (!matchesNum && !matchesPatient && !matchesPhone && !matchesUhid && !matchesDoctor) return false;
       }
 
       // 3. Status filter
@@ -370,9 +374,13 @@ export default function BillingPage() {
 
   return (
     <DashboardLayout
-      title="Billing & Invoicing"
-      subtitle="Comprehensive clinical OPD billing, itemized invoices, payment collections, and receipts."
-      searchPlaceholder="Search patients by name, mobile or UHID..."
+      title={isInvoicePage ? 'Invoices & Receipts' : 'Billing & Invoicing'}
+      subtitle={
+        isInvoicePage
+          ? 'Comprehensive register of all patient invoices, consultation fees, medicines, and clinical services.'
+          : 'Comprehensive clinical OPD billing, itemized invoices, payment collections, and receipts.'
+      }
+      searchPlaceholder="Search patients by name, mobile, doctor or UHID..."
       actionButton={createInvoiceButton}
     >
       <div className="w-full min-w-0 space-y-4">
