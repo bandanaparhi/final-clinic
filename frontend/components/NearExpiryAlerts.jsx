@@ -17,8 +17,11 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { getMedicines, updateMedicine } from '@/services/api';
+import { useApp } from '@/context/AppContext';
 
 export default function NearExpiryAlerts() {
+  const { user } = useApp() || {};
+  const roleSlug = (user?.role || '').toLowerCase();
   const [medicines, setMedicines] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -32,6 +35,8 @@ export default function NearExpiryAlerts() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
+
+  if (roleSlug === 'receptionist') return null;
 
   const loadData = useCallback(async () => {
     try {

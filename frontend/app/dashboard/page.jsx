@@ -32,7 +32,7 @@ import {
 
 function DashboardContent() {
   const { user, hasPermission } = useApp();
-  const role = user?.role || 'super_admin';
+  const role = (user?.role || 'super_admin').toLowerCase();
   const searchParams = useSearchParams();
   const bookedParam = searchParams?.get('booked') === 'true';
   const patientNameParam = searchParams?.get('patientName');
@@ -219,13 +219,17 @@ function DashboardContent() {
             </section>
 
             {/* ========================================================================= */}
-            {/* ROW 2 – CLINIC REVENUE OVERVIEW (3 equal columns across full width)       */}
+            {/* ROW 2 – CLINIC REVENUE OVERVIEW                                           */}
             {/* [ Total Doctors Revenue ] [ Medicine Revenue ] [ Clinic Services ]       */}
             {/* ========================================================================= */}
             <section aria-label="Row 2 Revenue Overview" className="w-full">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 sm:gap-3 items-stretch w-full">
+              <div
+                className={`grid grid-cols-1 ${
+                  role === 'receptionist' ? 'md:grid-cols-2' : 'md:grid-cols-3'
+                } gap-2.5 sm:gap-3 items-stretch w-full`}
+              >
                 <DoctorRevenueChart />
-                <MedicineRevenueChart />
+                {role !== 'receptionist' && <MedicineRevenueChart />}
                 <ServiceRevenueChart />
               </div>
             </section>
@@ -246,14 +250,16 @@ function DashboardContent() {
 
             {/* ========================================================================= */}
             {/* ROW 4 – INVENTORY MONITORING (2 equal columns across full width)           */}
-            {/* [ Low Stock Alerts ] [ Near Expiry Dates ]                                */}
+            {/* [ Low Stock Alerts ] [ Near Expiry Dates ] (Hidden for Receptionist)      */}
             {/* ========================================================================= */}
-            <section aria-label="Row 4 Inventory Monitoring" className="w-full">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 items-stretch w-full">
-                <LowStockAlerts />
-                <NearExpiryAlerts />
-              </div>
-            </section>
+            {role !== 'receptionist' && (
+              <section aria-label="Row 4 Inventory Monitoring" className="w-full">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3 items-stretch w-full">
+                  <LowStockAlerts />
+                  <NearExpiryAlerts />
+                </div>
+              </section>
+            )}
           </>
         )}
       </div>

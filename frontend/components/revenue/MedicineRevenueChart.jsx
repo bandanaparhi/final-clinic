@@ -14,13 +14,16 @@ import { Pill, TrendingUp } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function MedicineRevenueChart() {
-  const { dashboardMetrics, revenuePeriod, setRevenuePeriod } = useApp();
+  const { dashboardMetrics, revenuePeriod, setRevenuePeriod, user } = useApp();
+  const roleSlug = (user?.role || '').toLowerCase();
   const [period, setPeriod] = useState('Month');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  if (roleSlug === 'receptionist') return null;
 
   const activePeriod = period || revenuePeriod || 'Month';
 

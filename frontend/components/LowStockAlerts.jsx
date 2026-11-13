@@ -6,7 +6,10 @@ import { AlertTriangle, ArrowRight, Package } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function LowStockAlerts() {
-  const { stockAlerts } = useApp();
+  const { stockAlerts, user } = useApp();
+  const roleSlug = (user?.role || '').toLowerCase();
+
+  if (roleSlug === 'receptionist') return null;
 
   return (
     <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-3.5 shadow-sm flex flex-col justify-between h-full group/card hover:border-amber-500/60 transition-all">
