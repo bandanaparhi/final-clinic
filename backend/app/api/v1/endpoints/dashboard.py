@@ -102,6 +102,43 @@ def get_dashboard_metrics(
     week_revenue = total_revenue
     month_revenue = total_revenue
 
+    # 4.1 Receptionist Cash Metrics for Admin
+    receptionist_cash_today = sum(
+        (inv.amount_paid or inv.net_payable or 0.0)
+        for inv in today_invoices
+        if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        and inv.payment_status in ("Paid", "Partially Paid")
+        and (
+            (inv.created_by_role or "").lower() == "receptionist"
+            or "reception" in (inv.received_by or "").lower()
+            or "kavita" in (inv.created_by_name or "").lower()
+            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+        )
+    )
+    receptionist_cash_today_bills = len([
+        inv for inv in today_invoices
+        if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        and inv.payment_status in ("Paid", "Partially Paid")
+        and (
+            (inv.created_by_role or "").lower() == "receptionist"
+            or "reception" in (inv.received_by or "").lower()
+            or "kavita" in (inv.created_by_name or "").lower()
+            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+        )
+    ])
+    receptionist_cash_total = sum(
+        (inv.amount_paid or inv.net_payable or 0.0)
+        for inv in all_invoices
+        if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        and inv.payment_status in ("Paid", "Partially Paid")
+        and (
+            (inv.created_by_role or "").lower() == "receptionist"
+            or "reception" in (inv.received_by or "").lower()
+            or "kavita" in (inv.created_by_name or "").lower()
+            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+        )
+    )
+
     # 5. Low Stock Medicines
     low_stock_count = (
         db.query(Medicine).filter(Medicine.stock_qty <= Medicine.reorder_level).count()
@@ -342,6 +379,10 @@ def get_dashboard_metrics(
         "total_revenue": round(float(total_revenue), 2),
         "today_transactions": today_transactions,
         "today_bills": today_transactions,
+        "receptionist_cash_today": round(float(receptionist_cash_today), 2),
+        "receptionist_cash_today_bills": receptionist_cash_today_bills,
+        "receptionist_cash_total": round(float(receptionist_cash_total), 2),
+        "receptionist_name": "Kavita Sen",
         "low_stock_alerts": low_stock_count,
         "active_branch": "New Life Clinic",
         "revenue_chart_data": revenue_chart_data,

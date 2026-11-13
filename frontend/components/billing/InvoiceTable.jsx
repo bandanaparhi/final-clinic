@@ -20,6 +20,7 @@ import {
   Plus,
   FileText,
   Receipt,
+  Banknote,
 } from 'lucide-react';
 
 export default function InvoiceTable({
@@ -288,9 +289,26 @@ export default function InvoiceTable({
                     ₹{inv.total.toLocaleString('en-IN')}
                   </td>
 
-                  {/* Payment Method */}
+                  {/* Payment Method & Cashier Attribution */}
                   <td className="py-3 px-3 whitespace-nowrap text-black font-bold text-xs">
-                    {inv.paymentMethod || '—'}
+                    <div className="flex items-center gap-1.5">
+                      {String(inv.paymentMethod || '').toLowerCase() === 'cash' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-black bg-emerald-100 text-emerald-950 border border-emerald-300">
+                          <Banknote className="w-3 h-3 text-emerald-700" />
+                          <span>Cash</span>
+                        </span>
+                      ) : (
+                        <span className="text-slate-900">{inv.paymentMethod || '—'}</span>
+                      )}
+                    </div>
+                    {(inv.receivedBy || inv.received_by || inv.createdByName) && (
+                      <div className="text-[10px] font-bold text-slate-700 mt-0.5 flex items-center gap-1">
+                        <span className="text-slate-400">By:</span>
+                        <span className="truncate max-w-[140px]" title={inv.receivedBy || inv.received_by || inv.createdByName}>
+                          {inv.receivedBy || inv.received_by || inv.createdByName}
+                        </span>
+                      </div>
+                    )}
                   </td>
 
                   {/* Actions */}

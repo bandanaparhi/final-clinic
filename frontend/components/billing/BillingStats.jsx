@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Wallet, Stethoscope, Pill, Activity, ArrowUpRight } from 'lucide-react';
+import { Wallet, Stethoscope, Pill, Activity, ArrowUpRight, Banknote } from 'lucide-react';
 
 export default function BillingStats({
   invoices = [],
@@ -126,8 +126,29 @@ export default function BillingStats({
           return sum;
         }, 0);
 
+  // 5. Receptionist Cash Received Today (Admin tracking)
+  const todayStr = `${curYear}-${String(curMonth).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const receptionistCashToday = analytics?.receptionist_cash_today !== undefined
+    ? Number(analytics.receptionist_cash_today || 0)
+    : invoices
+        .filter((inv) => {
+          const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
+          if (!isCash || (inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0)) return false;
+          return inv.date === todayStr;
+        })
+        .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
+
+  const receptionistCashCount = analytics?.receptionist_cash_count !== undefined
+    ? analytics.receptionist_cash_count
+    : invoices.filter((inv) => {
+        const isCash = (inv.paymentMethod || inv.payment_method || '').toLowerCase() === 'cash';
+        return isCash && (inv.status === 'Paid' || (inv.amountPaid || 0) > 0) && inv.date === todayStr;
+      }).length;
+
+  const receptionistName = analytics?.receptionist_name || 'Kavita Sen';
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-stretch">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
       {/* Card 1: Total Revenue in this month */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
         <div className="flex items-center justify-between">
@@ -200,6 +221,27 @@ export default function BillingStats({
           <div className="mt-1 flex items-center gap-1.5 text-[11px] text-sky-600 font-medium">
             <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
             <span>Treatments & Procedures</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Card 5: Receptionist Cash (Front Desk) */}
+      <div className="bg-white rounded-xl border border-amber-300 bg-amber-50/30 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-amber-950">Receptionist Cash</span>
+          <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-900">
+            <Banknote className="w-4 h-4 stroke-[2.5]" />
+          </div>
+        </div>
+        <div className="mt-2">
+          <div className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">
+            ₹{Math.round(receptionistCashToday).toLocaleString('en-IN')}
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-950 font-bold truncate">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 shrink-0" />
+            <span className="truncate" title={`Today's cash received by ${receptionistName}`}>
+              Today by {receptionistName} ({receptionistCashCount} bill{receptionistCashCount === 1 ? '' : 's'})
+            </span>
           </div>
         </div>
       </div>

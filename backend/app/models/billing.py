@@ -52,6 +52,10 @@ class Invoice(Base):
     summary_service = Column(String, nullable=True)
     summary_items = Column(String, nullable=True)
     notes = Column(String, nullable=True)
+    created_by_id = Column(String, nullable=True)
+    created_by_name = Column(String, nullable=True)
+    created_by_role = Column(String, nullable=True)
+    received_by = Column(String, nullable=True)  # Name and role of staff/receptionist who collected payment
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
@@ -70,4 +74,8 @@ class Payment(Base):
     time = Column(String, nullable=True)
     status = Column(String, default="Completed")  # 'Completed', 'Refunded', 'Failed'
     notes = Column(String, nullable=True)
+    created_by_id = Column(String, nullable=True)
+    created_by_name = Column(String, nullable=True)
+    created_by_role = Column(String, nullable=True)
+    received_by = Column(String, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)

@@ -1331,6 +1331,11 @@ export function normalizeInvoice(inv) {
     paymentDate: inv.payment_date || inv.paymentDate || inv.date,
     summaryService: inv.summary_service || inv.summaryService || (inv.items?.[0]?.description || 'General Consultation'),
     summaryItems: inv.summary_items || inv.summaryItems || `${(inv.items || []).length} items`,
+    receivedBy: inv.received_by || inv.receivedBy || (inv.created_by_name ? `${inv.created_by_name} (${(inv.created_by_role || 'Staff').replace('_', ' ')})` : 'Kavita Sen (Receptionist)'),
+    received_by: inv.received_by || inv.receivedBy || (inv.created_by_name ? `${inv.created_by_name} (${(inv.created_by_role || 'Staff').replace('_', ' ')})` : 'Kavita Sen (Receptionist)'),
+    createdByName: inv.created_by_name || inv.createdByName || 'Kavita Sen',
+    createdByRole: inv.created_by_role || inv.createdByRole || 'receptionist',
+    createdById: inv.created_by_id || inv.createdById || '',
     notes: inv.notes || '',
     createdAt: inv.created_at || inv.createdAt,
   };
@@ -1554,6 +1559,23 @@ export async function getBillingAnalytics() {
     return await res.json();
   } catch (err) {
     console.error('Error fetching billing analytics:', err);
+    return null;
+  }
+}
+
+export async function getReceptionistCashReport(params = {}) {
+  try {
+    const sp = new URLSearchParams();
+    if (params.date) sp.set('date', params.date);
+    if (params.from_date) sp.set('from_date', params.from_date);
+    if (params.to_date) sp.set('to_date', params.to_date);
+    if (params.receptionist_id) sp.set('receptionist_id', params.receptionist_id);
+    const qs = sp.toString() ? `?${sp.toString()}` : '';
+    const res = await requestApi(`/billing/receptionist-cash${qs}`);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching receptionist cash report:', err);
     return null;
   }
 }

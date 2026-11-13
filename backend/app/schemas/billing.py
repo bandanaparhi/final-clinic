@@ -85,6 +85,11 @@ class InvoiceBase(BaseModel):
     summary_service: Optional[str] = None
     summary_items: Optional[str] = None
     notes: Optional[str] = None
+    received_by: Optional[str] = None
+    receivedBy: Optional[str] = None
+    created_by_name: Optional[str] = None
+    created_by_role: Optional[str] = None
+    created_by_id: Optional[str] = None
 
 
 class InvoiceCreate(InvoiceBase):
@@ -173,6 +178,11 @@ class InvoiceResponse(BaseModel):
     summary_service: Optional[str] = None
     summary_items: Optional[str] = None
     notes: Optional[str] = None
+    received_by: Optional[str] = None
+    receivedBy: Optional[str] = None
+    created_by_name: Optional[str] = None
+    created_by_role: Optional[str] = None
+    created_by_id: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:
@@ -233,3 +243,9 @@ class BillingAnalyticsResponse(BaseModel):
     cancelled_refunded_count: int
     refunded_amount: float
     payment_methods: List[Dict[str, Any]]
+    receptionist_cash_today: Optional[float] = 0.0
+    receptionist_cash_month: Optional[float] = 0.0
+    receptionist_cash_total: Optional[float] = 0.0
+    receptionist_cash_count: Optional[int] = 0
+    receptionist_name: Optional[str] = "Kavita Sen"
+    receptionist_breakdown: Optional[List[Dict[str, Any]]] = []

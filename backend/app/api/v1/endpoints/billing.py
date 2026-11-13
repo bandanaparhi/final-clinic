@@ -126,6 +126,11 @@ def format_invoice(inv: Invoice) -> Dict[str, Any]:
         "summary_service": summary_service,
         "summary_items": summary_items,
         "notes": inv.notes,
+        "created_by_id": getattr(inv, "created_by_id", None),
+        "created_by_name": getattr(inv, "created_by_name", None) or "Kavita Sen",
+        "created_by_role": getattr(inv, "created_by_role", None) or "receptionist",
+        "received_by": getattr(inv, "received_by", None) or (f"{getattr(inv, 'created_by_name', None) or 'Kavita Sen'} (Receptionist)"),
+        "receivedBy": getattr(inv, "received_by", None) or (f"{getattr(inv, 'created_by_name', None) or 'Kavita Sen'} (Receptionist)"),
         "created_at": inv.created_at,
     }
 
@@ -146,6 +151,10 @@ def format_payment(pay: Payment) -> Dict[str, Any]:
         "status": pay.status,
         "timeAgo": "Just now",
         "notes": pay.notes,
+        "createdById": getattr(pay, "created_by_id", None),
+        "createdByName": getattr(pay, "created_by_name", None) or "Kavita Sen",
+        "createdByRole": getattr(pay, "created_by_role", None) or "receptionist",
+        "receivedBy": getattr(pay, "received_by", None) or (f"{getattr(pay, 'created_by_name', None) or 'Kavita Sen'} (Receptionist)"),
         "createdAt": pay.created_at,
     }
 
@@ -372,7 +381,73 @@ def get_billing_analytics(
                 else:
                     doctors_revenue += paid_amt
 
-    return {
+    # Receptionist Cash Analytics for Admin Tracking
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    receptionist_cash_today = 0.0
+    receptionist_cash_month = 0.0
+    receptionist_cash_total = 0.0
+    receptionist_cash_count = 0
+    receptionist_users = db.query(User).filter(User.role == "receptionist").all()
+    default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
+
+    recep_stats = {}
+    for r in receptionist_users:
+        recep_stats[r.username] = {
+            "id": r.id,
+            "name": r.full_name or r.username,
+            "username": r.username,
+            "today_cash": 0.0,
+            "month_cash": 0.0,
+            "total_cash": 0.0,
+            "count": 0,
+        }
+
+    for inv in invoices:
+        is_cash = (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        if is_cash and inv.payment_status in ("Paid", "Partially Paid"):
+            amt = inv.amount_paid or inv.total or 0.0
+            is_recep = (
+                (inv.created_by_role or "").lower() == "receptionist"
+                or "reception" in (inv.received_by or "").lower()
+                or "kavita" in (inv.created_by_name or "").lower()
+                or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+            )
+            if is_recep:
+                receptionist_cash_total += amt
+                receptionist_cash_count += 1
+                if inv.date == today_str:
+                    receptionist_cash_today += amt
+                if inv.date and inv.date.startswith(f"{cur_year}-{cur_month:02d}"):
+                    receptionist_cash_month += amt
+
+                matched_user = None
+                for r in receptionist_users:
+                    if r.id == inv.created_by_id or r.username in (inv.created_by_name or "") or r.full_name in (inv.created_by_name or ""):
+                        matched_user = r
+                        break
+                if not matched_user and receptionist_users:
+                    matched_user = receptionist_users[0]
+
+                if matched_user:
+                    u_key = matched_user.username
+                    if u_key not in recep_stats:
+                        recep_stats[u_key] = {
+                            "id": matched_user.id,
+                            "name": matched_user.full_name or matched_user.username,
+                            "username": matched_user.username,
+                            "today_cash": 0.0,
+                            "month_cash": 0.0,
+                            "total_cash": 0.0,
+                            "count": 0,
+                        }
+                    recep_stats[u_key]["total_cash"] += amt
+                    recep_stats[u_key]["count"] += 1
+                    if inv.date == today_str:
+                        recep_stats[u_key]["today_cash"] += amt
+                    if inv.date and inv.date.startswith(f"{cur_year}-{cur_month:02d}"):
+                        recep_stats[u_key]["month_cash"] += amt
+
+    result = {
         "total_revenue": total_revenue,
         "total_revenue_month": total_revenue_month,
         "doctors_revenue": doctors_revenue,
@@ -386,9 +461,144 @@ def get_billing_analytics(
         "cancelled_refunded_count": cancelled_refunded_count,
         "refunded_amount": refunded_amount,
         "payment_methods": payment_methods_list,
+        "receptionist_cash_today": round(receptionist_cash_today, 2),
+        "receptionist_cash_month": round(receptionist_cash_month, 2),
+        "receptionist_cash_total": round(receptionist_cash_total, 2),
+        "receptionist_cash_count": receptionist_cash_count,
+        "receptionist_name": default_recep_name,
+        "receptionist_breakdown": list(recep_stats.values()),
     }
     fast_cache.set(cache_key, result, ttl=60.0)
     return result
+
+
+@router.get("/receptionist-cash")
+def get_receptionist_cash_ledger(
+    date: Optional[str] = Query(None, description="Exact date YYYY-MM-DD"),
+    from_date: Optional[str] = Query(None, description="Start date YYYY-MM-DD"),
+    to_date: Optional[str] = Query(None, description="End date YYYY-MM-DD"),
+    receptionist_id: Optional[str] = Query(None, description="Filter by receptionist user ID"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("billing:view")),
+):
+    """
+    Detailed Cash Ledger received by receptionist(s) for admin tracking & daily reconciliation.
+    """
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    receptionist_users = db.query(User).filter(User.role == "receptionist").all()
+    default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
+
+    all_invoices = db.query(Invoice).order_by(Invoice.date.desc(), Invoice.created_at.desc()).all()
+    cash_invoices = []
+
+    for inv in all_invoices:
+        is_cash = (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        if not is_cash:
+            continue
+        if inv.payment_status not in ("Paid", "Partially Paid"):
+            continue
+
+        is_recep = (
+            (inv.created_by_role or "").lower() == "receptionist"
+            or "reception" in (inv.received_by or "").lower()
+            or "kavita" in (inv.created_by_name or "").lower()
+            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+        )
+        if not is_recep:
+            continue
+
+        # Optional date filters
+        if date and inv.date != date:
+            continue
+        if from_date and inv.date < from_date:
+            continue
+        if to_date and inv.date > to_date:
+            continue
+        if receptionist_id and inv.created_by_id != receptionist_id:
+            continue
+
+        cash_invoices.append(inv)
+
+    today_cash = sum((inv.amount_paid or inv.total or 0.0) for inv in cash_invoices if inv.date == today_str)
+    today_count = len([inv for inv in cash_invoices if inv.date == today_str])
+    total_cash = sum((inv.amount_paid or inv.total or 0.0) for inv in cash_invoices)
+    total_count = len(cash_invoices)
+
+    records = []
+    for inv in cash_invoices:
+        records.append({
+            "id": inv.id,
+            "invoice_number": inv.invoice_number,
+            "invoiceNumber": inv.invoice_number,
+            "date": inv.date,
+            "time": inv.time or "10:30 AM",
+            "patient_id": inv.patient_id,
+            "patientId": inv.patient_id,
+            "patient_name": inv.patient_name,
+            "patientName": inv.patient_name,
+            "patient_phone": inv.patient_phone,
+            "patientPhone": inv.patient_phone,
+            "doctor_name": inv.doctor_name or "General OPD",
+            "doctorName": inv.doctor_name or "General OPD",
+            "department": inv.doctor_specialty or inv.summary_service or "General OPD",
+            "invoice_type": inv.invoice_type or "Consultation",
+            "invoiceType": inv.invoice_type or "Consultation",
+            "amount": inv.amount_paid or inv.total or 0.0,
+            "total": inv.total or 0.0,
+            "payment_method": "Cash",
+            "paymentMethod": "Cash",
+            "payment_status": inv.payment_status or "Paid",
+            "paymentStatus": inv.payment_status or "Paid",
+            "received_by": inv.received_by or f"{inv.created_by_name or default_recep_name} (Receptionist)",
+            "receivedBy": inv.received_by or f"{inv.created_by_name or default_recep_name} (Receptionist)",
+            "receptionist_name": inv.created_by_name or default_recep_name,
+            "receptionistName": inv.created_by_name or default_recep_name,
+            "receptionist_id": inv.created_by_id or (receptionist_users[0].id if receptionist_users else "usr_1004"),
+            "receptionistId": inv.created_by_id or (receptionist_users[0].id if receptionist_users else "usr_1004"),
+        })
+
+    by_receptionist = {}
+    for r in receptionist_users:
+        by_receptionist[r.id] = {
+            "id": r.id,
+            "name": r.full_name or r.username,
+            "username": r.username,
+            "role": "receptionist",
+            "today_cash": 0.0,
+            "today_count": 0,
+            "total_cash": 0.0,
+            "total_count": 0,
+        }
+
+    for rec in records:
+        r_id = rec["receptionistId"]
+        if r_id not in by_receptionist:
+            by_receptionist[r_id] = {
+                "id": r_id,
+                "name": rec["receptionistName"],
+                "username": rec["receptionistName"],
+                "role": "receptionist",
+                "today_cash": 0.0,
+                "today_count": 0,
+                "total_cash": 0.0,
+                "total_count": 0,
+            }
+        by_receptionist[r_id]["total_cash"] += rec["amount"]
+        by_receptionist[r_id]["total_count"] += 1
+        if rec["date"] == today_str:
+            by_receptionist[r_id]["today_cash"] += rec["amount"]
+            by_receptionist[r_id]["today_count"] += 1
+
+    return {
+        "today_date": today_str,
+        "today_cash_collected": round(today_cash, 2),
+        "today_cash_count": today_count,
+        "period_cash_collected": round(total_cash, 2),
+        "period_cash_count": total_count,
+        "receptionists": list(by_receptionist.values()),
+        "default_receptionist": default_recep_name,
+        "records": records,
+    }
 
 
 @router.get("/payments", response_model=List[PaymentResponse])
@@ -655,6 +865,10 @@ def create_invoice(
         db.add(new_patient)
         db.flush()
 
+    staff_name = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or getattr(payload, "created_by_name", None) or (current_user.full_name if current_user else "Kavita Sen")
+    staff_role = getattr(payload, "created_by_role", None) or (current_user.role if current_user else "receptionist")
+    received_by_str = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or f"{staff_name} ({staff_role.replace('_', ' ').capitalize()})"
+
     invoice = Invoice(
         id=inv_id,
         invoice_number=inv_number,
@@ -689,6 +903,10 @@ def create_invoice(
         summary_service=summary_service,
         summary_items=summary_items,
         notes=payload.notes,
+        created_by_id=str(current_user.id) if current_user else "usr_1004",
+        created_by_name=staff_name,
+        created_by_role=staff_role,
+        received_by=received_by_str,
     )
 
     db.add(invoice)
@@ -709,6 +927,10 @@ def create_invoice(
             time=payload.time or "10:30 AM",
             status="Completed",
             notes=f"Initial payment for {inv_number}",
+            created_by_id=str(current_user.id) if current_user else "usr_1004",
+            created_by_name=staff_name,
+            created_by_role=staff_role,
+            received_by=received_by_str,
         )
         db.add(payment_record)
 

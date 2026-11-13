@@ -679,6 +679,68 @@ def get_financial_reports(
         })
     payment_methods_list.sort(key=lambda x: x["amount"], reverse=True)
 
+    # 4b. Receptionist Cash Collections for Admin Tracking
+    receptionist_users = db.query(User).filter(User.role == "receptionist").all()
+    default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
+    recep_stats = {}
+    for r in receptionist_users:
+        recep_stats[r.id] = {
+            "id": r.id,
+            "name": r.full_name or r.username,
+            "username": r.username,
+            "total_cash": 0.0,
+            "count": 0,
+        }
+
+    receptionist_cash_total = 0.0
+    receptionist_cash_count = 0
+    receptionist_cash_records = []
+
+    for inv in invoices:
+        is_cash = (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        if not is_cash or inv.payment_status not in ("Paid", "Partially Paid"):
+            continue
+        is_recep = (
+            (inv.created_by_role or "").lower() == "receptionist"
+            or "reception" in (inv.received_by or "").lower()
+            or "kavita" in (inv.created_by_name or "").lower()
+            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+        )
+        if is_recep:
+            amt = inv.amount_paid or inv.total or 0.0
+            receptionist_cash_total += amt
+            receptionist_cash_count += 1
+            rec_by = inv.received_by or f"{inv.created_by_name or default_recep_name} (Receptionist)"
+            rec_name = inv.created_by_name or default_recep_name
+            r_id = inv.created_by_id or (receptionist_users[0].id if receptionist_users else "usr_1004")
+
+            if r_id not in recep_stats:
+                recep_stats[r_id] = {
+                    "id": r_id,
+                    "name": rec_name,
+                    "username": rec_name,
+                    "total_cash": 0.0,
+                    "count": 0,
+                }
+            recep_stats[r_id]["total_cash"] += amt
+            recep_stats[r_id]["count"] += 1
+
+            receptionist_cash_records.append({
+                "id": inv.id,
+                "invoice_number": inv.invoice_number,
+                "date": inv.date,
+                "time": inv.time or "10:30 AM",
+                "patient_name": inv.patient_name,
+                "patient_id": inv.patient_id,
+                "patient_phone": inv.patient_phone,
+                "doctor_name": inv.doctor_name or "General OPD",
+                "amount": round(amt, 2),
+                "payment_status": inv.payment_status,
+                "payment_method": "Cash",
+                "received_by": rec_by,
+                "receptionist_name": rec_name,
+            })
+
     # 5. Invoices Detailed Table (with Search & Pagination)
     filtered_invoices = invoices
     if search:
@@ -711,6 +773,9 @@ def get_financial_reports(
             "balance_due": round(inv.balance_due or 0.0, 2),
             "payment_status": inv.payment_status,
             "payment_method": inv.payment_method or inv.payment_mode,
+            "received_by": getattr(inv, "received_by", None) or f"{getattr(inv, 'created_by_name', None) or default_recep_name} (Receptionist)",
+            "created_by_name": getattr(inv, "created_by_name", None) or default_recep_name,
+            "created_by_role": getattr(inv, "created_by_role", None) or "receptionist",
         }
         for inv in sorted(filtered_invoices, key=lambda x: x.date or "", reverse=True)[start_idx:end_idx]
     ]
@@ -758,6 +823,13 @@ def get_financial_reports(
         "medicine_revenue": medicine_revenue_list,
         "services_revenue": services_revenue_list,
         "payment_methods": payment_methods_list,
+        "receptionist_cash": {
+            "total_cash": round(receptionist_cash_total, 2),
+            "count": receptionist_cash_count,
+            "receptionists": list(recep_stats.values()),
+            "records": receptionist_cash_records,
+            "default_receptionist": default_recep_name,
+        },
         "invoices": {
             "records": paged_invoices,
             "total": total_invoice_records,

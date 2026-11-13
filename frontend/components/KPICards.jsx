@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Users, Wallet, UserCheck } from 'lucide-react';
+import { Users, Wallet, UserCheck, Banknote } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import JobDistributionChart from './JobDistributionChart';
 
@@ -134,11 +134,59 @@ export function DoctorsOnDutyCard() {
   );
 }
 
-export default function KPICards() {
+export function ReceptionistCashCard() {
+  const { dashboardMetrics } = useApp();
+
+  const cashToday = dashboardMetrics?.receptionist_cash_today ?? 0;
+  const cashBills = dashboardMetrics?.receptionist_cash_today_bills ?? 0;
+  const recepName = dashboardMetrics?.receptionist_name || 'Kavita Sen';
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 items-stretch w-full">
+    <Link
+      href="/billing?tab=receptionist_cash"
+      className="bg-white rounded-xl border border-amber-300 p-3.5 sm:p-4 shadow-sm flex flex-col justify-between hover:border-amber-600 hover:shadow-md transition-all cursor-pointer group block h-full min-h-[140px] bg-amber-50/20"
+      title="View Front Desk Receptionist Cash Collections & Ledger"
+    >
+      <div className="flex items-center justify-between">
+        <span className="text-xs sm:text-sm font-bold text-amber-950 group-hover:text-amber-800 transition-colors">
+          Receptionist Cash
+        </span>
+        <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 group-hover:bg-amber-600 group-hover:text-white transition-all">
+          <Banknote className="w-4 h-4 stroke-[2.5]" />
+        </div>
+      </div>
+
+      <div className="my-2 flex items-baseline justify-between leading-none gap-2">
+        <div className="text-2xl sm:text-3xl font-extrabold text-black tracking-tight group-hover:text-amber-700 transition-colors leading-none truncate">
+          ₹{cashToday.toLocaleString()}
+        </div>
+        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 leading-none shrink-0">
+          {cashBills} bill{cashBills === 1 ? '' : 's'}
+        </span>
+      </div>
+
+      <div className="pt-2 border-t border-amber-200/60 flex items-center justify-between text-xs font-semibold leading-none">
+        <span className="text-amber-950 font-bold truncate">By: {recepName}</span>
+        <span className="text-slate-800 shrink-0 font-medium">Front Desk Cash</span>
+      </div>
+    </Link>
+  );
+}
+
+export default function KPICards() {
+  const { user } = useApp();
+  const role = (user?.role || '').toLowerCase();
+  const isAdmin = ['super_admin', 'clinic_admin', 'billing_staff'].includes(role);
+
+  return (
+    <div
+      className={`grid grid-cols-1 sm:grid-cols-2 ${
+        isAdmin ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+      } gap-2.5 sm:gap-3 items-stretch w-full`}
+    >
       <TotalPatientsCard />
       <TodayRevenueCard />
+      {isAdmin && <ReceptionistCashCard />}
       <DoctorsOnDutyCard />
       <JobDistributionChart />
     </div>

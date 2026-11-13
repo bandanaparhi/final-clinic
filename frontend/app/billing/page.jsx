@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { Plus, Banknote } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
@@ -74,6 +74,8 @@ export default function BillingPage() {
         setActiveTab('paid');
       } else if (tab === 'pending') {
         setActiveTab('pending');
+      } else if (tab === 'receptionist_cash' || tab === 'receptionist-cash') {
+        setActiveTab('receptionist_cash');
       }
     }
   }, []);
@@ -115,8 +117,23 @@ export default function BillingPage() {
 
   // Compute counts for tab badges
   const counts = useMemo(() => {
+    const isRecepCash = (i) => {
+      const mode = (i.paymentMethod || i.payment_method || '').toLowerCase();
+      if (mode !== 'cash') return false;
+      const role = (i.createdByRole || i.created_by_role || '').toLowerCase();
+      const rec = (i.receivedBy || i.received_by || '').toLowerCase();
+      const name = (i.createdByName || i.created_by_name || '').toLowerCase();
+      return (
+        role === 'receptionist' ||
+        rec.includes('reception') ||
+        name.includes('kavita') ||
+        (!role && (i.invoiceType === 'Consultation' || i.invoice_type === 'Consultation'))
+      );
+    };
+
     return {
       all: invoices.length,
+      receptionistCash: invoices.filter(isRecepCash).length,
       receipts: invoices.filter((i) => i.status === 'Paid' || (i.amountPaid || 0) > 0).length,
       pending: invoices.filter((i) => i.status === 'Pending' || i.status === 'Partially Paid').length,
       paid: invoices.filter((i) => i.status === 'Paid').length,
@@ -158,6 +175,20 @@ export default function BillingPage() {
   const filteredInvoices = useMemo(() => {
     return invoices.filter((inv) => {
       // 1. Tab filter
+      if (activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') {
+        const mode = (inv.paymentMethod || inv.payment_method || '').toLowerCase();
+        if (mode !== 'cash') return false;
+        const role = (inv.createdByRole || inv.created_by_role || '').toLowerCase();
+        const rec = (inv.receivedBy || inv.received_by || '').toLowerCase();
+        const name = (inv.createdByName || inv.created_by_name || '').toLowerCase();
+        const isRecep = (
+          role === 'receptionist' ||
+          rec.includes('reception') ||
+          name.includes('kavita') ||
+          (!role && (inv.invoiceType === 'Consultation' || inv.invoice_type === 'Consultation'))
+        );
+        if (!isRecep) return false;
+      }
       if (activeTab === 'receipts' && inv.status !== 'Paid' && (inv.amountPaid || 0) <= 0) return false;
       if (activeTab === 'pending' && inv.status !== 'Pending' && inv.status !== 'Partially Paid') return false;
       if (activeTab === 'paid' && inv.status !== 'Paid') return false;
@@ -396,6 +427,55 @@ export default function BillingPage() {
           onTabChange={setActiveTab}
           counts={counts}
         />
+
+        {/* Receptionist Cash Reconciliation Banner */}
+        {(activeTab === 'receptionist_cash' || activeTab === 'receptionist-cash') && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-lg bg-amber-200 text-amber-900 flex items-center justify-center shrink-0 border border-amber-300">
+                <Banknote className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-black text-amber-950 flex items-center gap-2">
+                  <span>Front Desk Receptionist Cash Drawer</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 border border-amber-400">
+                    Physical Cash Register
+                  </span>
+                </p>
+                <p className="text-[11px] font-bold text-amber-900 mt-0.5">
+                  Showing cash collected by front desk receptionist ({analytics?.receptionist_name || 'Kavita Sen'}).
+                  Total cash collected:{' '}
+                  <span className="underline font-black text-slate-950">
+                    ₹{filteredInvoices.reduce((s, i) => s + (Number(i.amountPaid || i.total || 0)), 0).toLocaleString()}
+                  </span>{' '}
+                  across {filteredInvoices.length} receipt{filteredInvoices.length === 1 ? '' : 's'}.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const headers = ['Invoice No,Patient,Date,Amount,Payment Method,Received By'];
+                  const rows = filteredInvoices.map(
+                    (i) =>
+                      `"${i.invoiceNumber}","${i.patientName}","${i.date}",${i.amountPaid || i.total},"Cash","${
+                        i.receivedBy || i.createdByName || 'Kavita Sen (Receptionist)'
+                      }"`
+                  );
+                  const csv = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
+                  const a = document.createElement('a');
+                  a.href = encodeURI(csv);
+                  a.download = `receptionist_cash_register_${Date.now()}.csv`;
+                  a.click();
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-black transition-colors cursor-pointer shadow-xs"
+              >
+                Export Cash Ledger (CSV)
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* 3. Main Full-Width Table & Toolbar */}
         <div className="space-y-3.5 min-w-0 w-full">

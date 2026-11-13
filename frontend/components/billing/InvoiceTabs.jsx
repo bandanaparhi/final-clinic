@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { FileText, Receipt, CheckCircle, Clock } from 'lucide-react';
+import { FileText, Receipt, CheckCircle, Clock, Banknote } from 'lucide-react';
 
 export default function InvoiceTabs({
   activeTab = 'all',
@@ -10,6 +10,7 @@ export default function InvoiceTabs({
 }) {
   const tabs = [
     { id: 'all', label: 'All Invoices & Bills', icon: FileText, count: counts.all },
+    { id: 'receptionist_cash', label: 'Receptionist Cash', icon: Banknote, count: counts.receptionistCash },
     { id: 'receipts', label: 'Payment Receipts', icon: Receipt, count: counts.receipts !== undefined ? counts.receipts : counts.paid },
     { id: 'paid', label: 'Paid Invoices', icon: CheckCircle, count: counts.paid },
     { id: 'pending', label: 'Pending Bills', icon: Clock, count: counts.pending },
