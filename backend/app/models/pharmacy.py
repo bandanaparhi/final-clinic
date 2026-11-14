@@ -121,6 +121,11 @@ class Medicine(Base):
             self.total_mrp = tot_m
             self.margin_percent = round(((tot_m - tot_c) / tot_m * 100), 2)
 
+        ps_val = int(getattr(self, "pack_size", 1) or 1)
+        pkg_val = str(self.packaging_breakdown or "").lower()
+        if ps_val > 1 or "strip" in pkg_val:
+            self.packaging_breakdown = f"{total_units // ps_val} strips + {total_units % ps_val}"
+
 
 class MedicineBatch(Base):
     __tablename__ = "medicine_batches"

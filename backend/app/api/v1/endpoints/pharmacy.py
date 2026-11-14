@@ -42,19 +42,15 @@ def _calculate_strips_multiplier(packaging_breakdown: Optional[str], qty: float,
     """
     pkg = str(packaging_breakdown or "").strip().lower()
     ps = float(pack_size or 1)
+    if ps > 1:
+        return float(qty) / ps
     if "strip" in pkg:
         m = re.search(r"(\d+)\s*strip", pkg)
         loose_m = re.search(r"strip\w*\s*\+\s*(\d+)", pkg)
         if m:
             strips = float(m.group(1))
             loose = float(loose_m.group(1)) if loose_m else 0.0
-            if ps > 1:
-                return strips + (loose / ps)
-            return strips
-        elif ps > 1:
-            return qty / ps
-    elif ps > 1:
-        return qty / ps
+            return strips + (loose / ps if ps > 1 else 0.0)
     return float(qty)
 
 
@@ -124,6 +120,13 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         med.retail_value = round(total_retail_val, 2)
         med.gross_margin = round(max(0.0, total_retail_val - total_purchase_val), 2)
         med.margin_percent = round((med.gross_margin / total_retail_val * 100), 2) if total_retail_val > 0 else 0.0
+
+        ps_med = int(getattr(med, "pack_size", 1) or 1)
+        pkg_med = str(med.packaging_breakdown or "").lower()
+        if ps_med > 1 or "strip" in pkg_med:
+            strips_val = total_units // ps_med
+            loose_val = total_units % ps_med
+            med.packaging_breakdown = f"{strips_val} strips + {loose_val}"
 
         if active_batch:
             med.batch_no = active_batch.batch_number
@@ -1370,17 +1373,17 @@ def dispense_medicines(
     for item in payload.items:
         med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == item.medicine_id).first()
         prev_qty = med.stock_qty or 0
-        pack_sz = getattr(med, "pack_size", 1) or 1
+        pack_sz = int(getattr(med, "pack_size", 1) or 1)
         unit_t = getattr(item, "unit_type", None) or "unit"
         pkg_desc = str(med.packaging_breakdown or "").lower()
-        is_strip = "strip" in pkg_desc or pack_sz > 1
+        is_strip = (pack_sz > 1) or ("strip" in pkg_desc) or (unit_t == "strip")
 
-        if item.units_to_deduct is not None and item.units_to_deduct > 0:
+        if is_strip and unit_t != "loose_unit":
+            rem_to_deduct = int(round(float(item.quantity) * pack_sz))
+        elif item.units_to_deduct is not None and item.units_to_deduct > 0:
             rem_to_deduct = int(item.units_to_deduct)
-        elif unit_t == "strip":
-            rem_to_deduct = int(float(item.quantity) * pack_sz)
         else:
-            rem_to_deduct = int(float(item.quantity))
+            rem_to_deduct = int(round(float(item.quantity)))
 
         allocated_batches = []
 
@@ -1428,6 +1431,11 @@ def dispense_medicines(
         deducted_meta = []
         for b, take in allocated_batches:
             b.batch_quantity = max(0, (b.batch_quantity or 0) - take)
+            if is_strip and pack_sz > 1:
+                b_strips = b.batch_quantity // pack_sz
+                b_loose = b.batch_quantity % pack_sz
+                b.packaging_breakdown = f"{b_strips} strips + {b_loose}"
+
             p_cost = float(b.purchase_price or 0.0)
             p_mrp = float(b.selling_price or b.mrp or 0.0)
             mult = _calculate_strips_multiplier(

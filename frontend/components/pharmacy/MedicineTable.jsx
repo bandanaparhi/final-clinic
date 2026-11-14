@@ -147,18 +147,16 @@ export default function MedicineTable({
                 const pkg = String(med.packagingBreakdown || med.packaging_breakdown || '').toLowerCase();
                 const ps = Number(med.pack_size || med.packSize || 1);
                 let mult = stock;
-                if (pkg.includes('strip')) {
+                if (ps > 1) {
+                  mult = stock / ps;
+                } else if (pkg.includes('strip')) {
                   const match = pkg.match(/(\d+)\s*strip/);
                   const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
                   if (match) {
                     const strips = parseFloat(match[1]);
                     const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
                     mult = ps > 1 ? strips + (loose / ps) : strips;
-                  } else if (ps > 1) {
-                    mult = stock / ps;
                   }
-                } else if (ps > 1) {
-                  mult = stock / ps;
                 }
 
                 const investment = med.purchase_value != null ? Number(med.purchase_value) : mult * buyRate;
@@ -223,17 +221,30 @@ export default function MedicineTable({
 
                     {/* Stock */}
                     <td className="py-3 px-3 whitespace-nowrap">
-                      <span
-                        className={`font-black text-xs sm:text-sm ${
-                          isZero
-                            ? 'text-rose-700'
-                            : isLow
-                            ? 'text-amber-700'
-                            : 'text-black'
-                        }`}
-                      >
-                        {stock}
-                      </span>
+                      <div className="flex flex-col">
+                        <span
+                          className={`font-black text-xs sm:text-sm ${
+                            isZero
+                              ? 'text-rose-700'
+                              : isLow
+                              ? 'text-amber-700'
+                              : 'text-black'
+                          }`}
+                        >
+                          {ps > 1 ? (
+                            <span>
+                              {(stock / ps) % 1 === 0 ? (stock / ps) : (stock / ps).toFixed(1)} strips
+                            </span>
+                          ) : (
+                            <span>{stock} units</span>
+                          )}
+                        </span>
+                        {ps > 1 && (
+                          <span className="text-[10px] text-slate-500 font-normal">
+                            ({stock} tabs)
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Unit MRP */}

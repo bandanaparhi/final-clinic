@@ -1092,17 +1092,22 @@ def deduct_invoice_inventory(
             updated_items.append(item)
             continue
 
-        pack_sz = getattr(med, "pack_size", 1) or 1
+        pack_sz = int(getattr(med, "pack_size", 1) or 1)
+        pkg_desc = str(getattr(med, "packaging_breakdown", "") or "").lower()
         unit_type = str(item.get("unit_type") or item.get("billedUnit") or "").lower()
         desc_lower = (desc or "").lower()
-        units_to_deduct = item.get("units_to_deduct")
+        billed_qty = float(item.get("quantity") or 1)
 
-        if units_to_deduct is not None and int(units_to_deduct) > 0:
-            qty_to_deduct = int(units_to_deduct)
-        elif unit_type == "strip" or "strip" in desc_lower:
-            qty_to_deduct = int(float(item.get("quantity") or 1) * pack_sz)
+        # Rule: if medicine is packaged in strips, 1 strip (pack_sz units) is removed from inventory per quantity;
+        # otherwise (syrups, ointments, injections, single units), 1 quantity is removed from inventory.
+        is_strip = (pack_sz > 1) or ("strip" in pkg_desc) or (unit_type == "strip") or ("strip" in desc_lower)
+
+        if is_strip and unit_type != "loose_unit":
+            qty_to_deduct = int(round(billed_qty * pack_sz))
+        elif item.get("units_to_deduct") is not None and int(item.get("units_to_deduct")) > 0:
+            qty_to_deduct = int(item.get("units_to_deduct"))
         else:
-            qty_to_deduct = int(float(item.get("quantity") or 1))
+            qty_to_deduct = int(round(billed_qty))
 
         if qty_to_deduct <= 0:
             updated_items.append(item)
@@ -1190,6 +1195,10 @@ def deduct_invoice_inventory(
         deducted_batches_meta = []
         for batch, take_qty in allocated_batches:
             batch.batch_quantity = max(0, (batch.batch_quantity or 0) - take_qty)
+            if is_strip and pack_sz > 1:
+                b_strips = batch.batch_quantity // pack_sz
+                b_loose = batch.batch_quantity % pack_sz
+                batch.packaging_breakdown = f"{b_strips} strips + {b_loose}"
 
             p_cost = float(batch.purchase_price or 0.0)
             p_mrp = float(batch.selling_price or batch.mrp or 0.0)
@@ -1218,6 +1227,7 @@ def deduct_invoice_inventory(
                 "unit_mrp": p_mrp,
             })
 
+            disp_unit_label = f"{int(billed_qty)} Strip(s)" if is_strip and unit_type != "loose_unit" else f"{take_qty} unit(s)"
             mov_id = f"MOV-{int(time.time()*1000)}-{batch.id[:6]}-{take_qty}"
             mov = StockMovement(
                 id=mov_id,
@@ -1229,7 +1239,7 @@ def deduct_invoice_inventory(
                 new_stock=max(0, prev_med_stock - take_qty),
                 batch_no=batch.batch_number,
                 reference_no=invoice.invoice_number,
-                notes=f"Dispensed via Invoice {invoice.invoice_number} to Patient: {invoice.patient_name}",
+                notes=f"Dispensed {disp_unit_label} ({take_qty} units from Batch {batch.batch_number}) via Invoice {invoice.invoice_number} to Patient: {invoice.patient_name}",
                 performed_by=current_user_name,
                 created_at=datetime.utcnow(),
             )

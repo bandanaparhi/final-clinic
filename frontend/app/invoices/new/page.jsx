@@ -533,10 +533,16 @@ function NewInvoiceForm() {
   };
 
   const handleAddMedicineItem = (medicineItem) => {
-    setItems((prev) => {
-      // If there's an empty or generic consultation item with no description, we can append cleanly
-      return [...prev, medicineItem];
-    });
+    const isStrip = medicineItem.unit_type === 'strip' || (medicineItem.pack_size && Number(medicineItem.pack_size) > 1);
+    const ps = Number(medicineItem.pack_size || 10);
+    const qty = Number(medicineItem.quantity || 1);
+    const itemWithUnits = {
+      ...medicineItem,
+      unit_type: isStrip ? 'strip' : 'unit',
+      pack_size: ps,
+      units_to_deduct: isStrip ? Math.round(qty * ps) : qty,
+    };
+    setItems((prev) => [...prev, itemWithUnits]);
   };
 
   const handleAddServiceItem = (serviceItem) => {
@@ -701,6 +707,13 @@ function NewInvoiceForm() {
           const price = Number(field === 'unitPrice' ? value : updated.unitPrice) || 0;
           let disc = Number(field === 'discount' ? value : updated.discount) || 0;
 
+          // Dynamic strip vs unit inventory deduction:
+          // If strip medicine: 1 strip (pack_size units) is deducted per quantity
+          // If not strip: 1 unit is deducted per quantity
+          const isStrip = updated.unit_type === 'strip' || (updated.pack_size && Number(updated.pack_size) > 1);
+          const ps = Number(updated.pack_size || 10);
+          updated.units_to_deduct = isStrip ? Math.round(qty * ps) : qty;
+
           if (field === 'discountPercent') {
             const pct = Math.max(0, Math.min(100, Number(value) || 0));
             disc = Math.round((qty * price * pct) / 100);
@@ -769,12 +782,18 @@ function NewInvoiceForm() {
 
   // Quick preset medicines
   const quickPrescribeMedicine = (name, strength, form, price) => {
+    const isStrip = form.toLowerCase().includes('tab') || form.toLowerCase().includes('cap') || form.toLowerCase().includes('strip');
+    const ps = 10;
     const newItem = {
       id: Date.now(),
-      description: `${name} ${strength} (${form})`,
+      description: `${name} ${strength} (${form}) · 1 Strip`,
       category: 'Medicines',
       quantity: 1,
+      unit_type: isStrip ? 'strip' : 'unit',
+      pack_size: ps,
+      units_to_deduct: isStrip ? ps : 1,
       unitPrice: price,
+      stripPrice: price,
       discount: 0,
       discountPercent: 0,
       total: price,
@@ -2219,28 +2238,49 @@ function NewInvoiceForm() {
 
                       {/* Quantity */}
                       <td className="py-3 px-3 text-center">
-                        <input
-                          type="number"
-                          min="1"
-                          max="999"
-                          value={item.quantity}
-                          onChange={(e) => handleItemChange(item.id, 'quantity', e.target.value)}
-                          className="w-16 text-center text-xs px-2 py-1.5 rounded-md border border-slate-200 bg-white focus:outline-none focus:border-[#087E80]"
-                          required
-                        />
+                        <div className="flex flex-col items-center gap-1">
+                          <input
+                            type="number"
+                            min="1"
+                            max="999"
+                            value={item.quantity}
+                            onChange={(e) => handleItemChange(item.id, 'quantity', e.target.value)}
+                            className="w-16 text-center text-xs px-2 py-1.5 rounded-md border border-slate-200 bg-white focus:outline-none focus:border-[#087E80]"
+                            required
+                          />
+                          {item.unit_type === 'strip' ? (
+                            <span
+                              className="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 inline-flex items-center gap-0.5 whitespace-nowrap"
+                              title={`${Number(item.quantity) * Number(item.pack_size || 10)} tablets will be deducted from inventory`}
+                            >
+                              💊 {Number(item.quantity)} Strip{Number(item.quantity) > 1 ? 's' : ''} ({Number(item.quantity) * Number(item.pack_size || 10)} tabs)
+                            </span>
+                          ) : item.category === 'Medicines' || item.category === 'Pharmacy' ? (
+                            <span className="text-[10px] font-medium text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 whitespace-nowrap">
+                              📦 {Number(item.quantity)} Unit{Number(item.quantity) > 1 ? 's' : ''}
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
 
                       {/* Unit Price */}
                       <td className="py-3 px-3 text-right">
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={item.unitPrice}
-                          onChange={(e) => handleItemChange(item.id, 'unitPrice', e.target.value)}
-                          className="w-24 text-right text-xs px-2 py-1.5 rounded-md border border-slate-200 bg-white focus:outline-none focus:border-[#087E80]"
-                          required
-                        />
+                        <div className="flex flex-col items-end gap-0.5">
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value={item.unitPrice}
+                            onChange={(e) => handleItemChange(item.id, 'unitPrice', e.target.value)}
+                            className="w-24 text-right text-xs px-2 py-1.5 rounded-md border border-slate-200 bg-white focus:outline-none focus:border-[#087E80]"
+                            required
+                          />
+                          {item.unit_type === 'strip' && (
+                            <span className="text-[10px] text-emerald-700 font-semibold font-mono">
+                              per strip
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* Discount % */}

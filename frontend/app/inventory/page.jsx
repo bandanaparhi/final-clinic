@@ -190,6 +190,9 @@ export default function InventoryPage() {
   const getStripsMultiplier = (m, stock) => {
     const pkg = String(m.packagingBreakdown || m.packaging_breakdown || '').toLowerCase();
     const ps = Number(m.pack_size || m.packSize || 1);
+    if (ps > 1) {
+      return stock / ps;
+    }
     if (pkg.includes('strip')) {
       const match = pkg.match(/(\d+)\s*strip/);
       const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
@@ -197,11 +200,7 @@ export default function InventoryPage() {
         const strips = parseFloat(match[1]);
         const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
         return ps > 1 ? strips + (loose / ps) : strips;
-      } else if (ps > 1) {
-        return stock / ps;
       }
-    } else if (ps > 1) {
-      return stock / ps;
     }
     return stock;
   };
@@ -535,7 +534,17 @@ export default function InventoryPage() {
                                 : 'text-slate-800'
                             }`}
                           >
-                            {stock} {item.unit || 'units'}
+                            {Number(item.pack_size || item.packSize || 1) > 1 ? (
+                              <span title={`${stock} units in inventory`}>
+                                {(stock / Number(item.pack_size || item.packSize || 1)) % 1 === 0
+                                  ? (stock / Number(item.pack_size || item.packSize || 1))
+                                  : (stock / Number(item.pack_size || item.packSize || 1)).toFixed(1)}{' '}
+                                strip{(stock / Number(item.pack_size || item.packSize || 1)) === 1 ? '' : 's'}{' '}
+                                <span className="text-[10px] text-slate-400 font-normal">({stock}u)</span>
+                              </span>
+                            ) : (
+                              <span>{stock} {item.unit || 'units'}</span>
+                            )}
                           </span>
                         </td>
 
