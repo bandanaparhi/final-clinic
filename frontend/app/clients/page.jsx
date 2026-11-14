@@ -16,14 +16,50 @@ export default function ClientsPage() {
   const {
     clients,
     searchQuery,
+    user: currentUser,
+    jobs,
   } = useApp();
 
   const [searchTerm, setSearchTerm] = useState('');
 
+  const isDoctor = (currentUser?.role || '').toLowerCase() === 'doctor';
+  const doctorId = currentUser?.doctor_id;
+  const doctorName = currentUser?.full_name || currentUser?.name || '';
+  const cleanDocName = doctorName.replace(/^dr\.?\s*/i, '').trim().toLowerCase();
+
+  // For Doctor Role: Strictly filter to patients who have consulted with this doctor
+  const doctorPatients = React.useMemo(() => {
+    if (!isDoctor) return clients;
+    return (clients || []).filter((client) => {
+      // 1. Direct doctor assigned on patient record
+      const cDoc = (client.doctor || '').toLowerCase();
+      if (cleanDocName && cDoc.includes(cleanDocName)) return true;
+      if (doctorId && cDoc.includes(doctorId.toLowerCase())) return true;
+
+      // 2. Patient has an appointment or consultation record with this doctor
+      if (Array.isArray(jobs)) {
+        const hasAptWithDoc = jobs.some((j) => {
+          const jDocId = j.doctorId || j.doctor_id;
+          const jDocName = (j.doctorName || j.doctor_name || '').toLowerCase();
+          const jPtId = j.patientId || j.patient_id;
+          const jPtName = (j.patientName || j.patient_name || '').toLowerCase();
+
+          const docMatch = (doctorId && jDocId === doctorId) || (cleanDocName && jDocName.includes(cleanDocName));
+          const ptMatch = (client.id && jPtId === client.id) || (client.name && jPtName === client.name.toLowerCase());
+          return docMatch && ptMatch;
+        });
+        if (hasAptWithDoc) return true;
+      }
+      return false;
+    });
+  }, [clients, isDoctor, doctorId, cleanDocName, jobs]);
+
+  const baseClients = isDoctor ? doctorPatients : clients;
+
   // Combined search filtering
   const activeSearch = searchTerm || searchQuery || '';
 
-  const filteredClients = clients.filter((client) => {
+  const filteredClients = baseClients.filter((client) => {
     if (!activeSearch.trim()) return true;
     const q = activeSearch.toLowerCase();
     return (
@@ -115,14 +151,18 @@ export default function ClientsPage() {
 
   return (
     <DashboardLayout
-      title="Patients"
-      subtitle="Patient directory, medical history & appointments"
-      searchPlaceholder="Search patients by name, mobile, or UHID..."
+      title={isDoctor ? "My Patients" : "Patients"}
+      subtitle={
+        isDoctor
+          ? "Patients who have consulted or scheduled clinical appointments with you"
+          : "Patient directory, medical history & appointments"
+      }
+      searchPlaceholder={isDoctor ? "Search your consulted patients by name, mobile, or UHID..." : "Search patients by name, mobile, or UHID..."}
       actionButton={headerActionButtons}
     >
       <div className="w-full min-w-0 space-y-4">
         {/* 3 Summary Cards */}
-        <ClientStats />
+        <ClientStats clients={baseClients} isDoctor={isDoctor} />
 
         {/* Toolbar: Search & Export */}
         <ClientToolbar
@@ -132,7 +172,7 @@ export default function ClientsPage() {
         />
 
         {/* Dense Clients Table */}
-        <ClientsTable clients={filteredClients} />
+        <ClientsTable clients={filteredClients} isDoctor={isDoctor} />
 
         {/* Action Drawers and Dialogs */}
         <ClientDetailsDrawer />

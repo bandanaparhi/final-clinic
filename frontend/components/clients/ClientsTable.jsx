@@ -5,14 +5,12 @@ import Link from 'next/link';
 import { Eye, Edit2, Trash2, Phone, MessageCircle, CalendarPlus, UserPlus, Users } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
-export default function ClientsTable({ clients = [], onOpenNewClient }) {
+export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }) {
   const {
     setSelectedClientForDetails,
     setSelectedClientForEdit,
     setSelectedClientForDelete,
   } = useApp();
-
-
 
   return (
     <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
@@ -23,10 +21,12 @@ export default function ClientsTable({ clients = [], onOpenNewClient }) {
               <Users className="w-6 h-6" />
             </div>
             <p className="text-sm text-black font-bold">
-              No patients match your search criteria.
+              {isDoctor ? 'No consulted patients found.' : 'No patients match your search criteria.'}
             </p>
             <p className="text-xs text-slate-500 max-w-sm">
-              Try adjusting your search query, register a new patient, or book an appointment.
+              {isDoctor
+                ? 'You do not have any patient consultation history or appointments yet. Patients who consult with you will automatically appear here.'
+                : 'Try adjusting your search query, register a new patient, or book an appointment.'}
             </p>
             <div className="flex items-center gap-2 mt-3">
               <Link
