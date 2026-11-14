@@ -296,16 +296,24 @@ export default function Sidebar() {
               className="flex items-center gap-2 overflow-hidden hover:opacity-80 transition-opacity cursor-pointer flex-1"
               title="View Profile & Settings"
             >
-              <div className="w-7 h-7 rounded-full bg-[#087E80] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
-                {userInitials}
-              </div>
+              {user?.profile_photo ? (
+                <img
+                  src={user.profile_photo}
+                  alt={user?.full_name || user?.username}
+                  className="w-7 h-7 rounded-full object-cover shrink-0 ring-1 ring-[#087E80] shadow-xs"
+                />
+              ) : (
+                <div className="w-7 h-7 rounded-full bg-[#087E80] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-xs">
+                  {userInitials}
+                </div>
+              )}
               {!isCollapsed && (
                 <div className="truncate">
                   <div className="text-xs font-black text-black truncate leading-tight">
                     {user?.full_name || user?.username || 'User'}
                   </div>
-                  <div className="text-xs font-bold text-slate-800 truncate leading-tight capitalize">
-                    {user?.role_name || user?.role || 'Staff'} · Online
+                  <div className="text-[11px] font-bold text-slate-700 truncate leading-tight capitalize">
+                    {user?.role_name || user?.role || 'Staff'} {user?.department ? `· ${user.department}` : '· Online'}
                   </div>
                 </div>
               )}

@@ -58,7 +58,7 @@ import {
 import { WEEK_DAYS, createDefaultDaySlots } from '@/data/doctorSlots';
 
 function ProfileContent() {
-  const { user } = useApp();
+  const { user, setUser } = useApp();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
 
@@ -67,10 +67,14 @@ function ProfileContent() {
       ? 'availability'
       : tabParam === 'clinical'
       ? 'clinical'
+      : tabParam === 'professional'
+      ? 'professional'
       : tabParam === 'documents'
       ? 'documents'
       : tabParam === 'history'
       ? 'history'
+      : tabParam === 'permissions'
+      ? 'permissions'
       : tabParam === 'security'
       ? 'security'
       : 'account'
@@ -182,27 +186,27 @@ function ProfileContent() {
 
   // Sync profileForm whenever user or doctorData updates
   useEffect(() => {
-    if (doctorData) {
+    if (resolvedDoctorId && doctorData) {
       setProfileForm({
         name: doctorData.name || user?.full_name || '',
         email: doctorData.email || user?.email || '',
         phone: doctorData.phone || user?.phone || '',
-        profile_photo: doctorData.profile_photo || doctorData.profilePhoto || '',
-        gender: doctorData.gender || 'Male',
-        dob: doctorData.dob || '',
-        address: doctorData.address || '',
-        emergency_contact: doctorData.emergency_contact || doctorData.emergencyContact || '',
+        profile_photo: doctorData.profile_photo || doctorData.profilePhoto || user?.profile_photo || '',
+        gender: doctorData.gender || user?.gender || 'Male',
+        dob: doctorData.dob || user?.dob || '',
+        address: doctorData.address || user?.address || '',
+        emergency_contact: doctorData.emergency_contact || doctorData.emergencyContact || user?.emergency_contact || '',
         specialization: doctorData.specialization || 'General Physician',
-        qualifications: doctorData.qualifications || 'MBBS, MD',
-        experience_years: doctorData.experience_years || doctorData.experience || '8 yrs',
+        qualifications: doctorData.qualifications || user?.qualifications || 'MBBS, MD',
+        experience_years: doctorData.experience_years || doctorData.experience || user?.experience || '8 yrs',
         registration_number: doctorData.registration_number || doctorData.registrationNumber || 'DMC-12345',
         medical_council: doctorData.medical_council || doctorData.medicalCouncil || 'Medical Council of India',
         languages: Array.isArray(doctorData.languages)
           ? doctorData.languages.join(', ')
           : typeof doctorData.languages === 'string'
           ? doctorData.languages
-          : 'English, Hindi',
-        bio: doctorData.bio || '',
+          : user?.languages || 'English, Hindi',
+        bio: doctorData.bio || user?.bio || '',
         clinical_expertise: Array.isArray(doctorData.clinical_expertise)
           ? doctorData.clinical_expertise.join(', ')
           : typeof doctorData.clinical_expertise === 'string'
@@ -219,7 +223,7 @@ function ProfileContent() {
           ? doctorData.procedures_offered
           : '',
         services_offered: Array.isArray(doctorData.services_offered) ? doctorData.services_offered : [],
-        department: doctorData.department || 'General OPD',
+        department: doctorData.department || user?.department || 'General OPD',
         room: doctorData.room || 'OPD-101',
         consultation_fee: doctorData.consultation_fee || doctorData.consultationFee || '₹700',
         consultation_duration: doctorData.consultation_duration || doctorData.consultationDuration || 15,
@@ -233,9 +237,41 @@ function ProfileContent() {
         name: user.full_name || user.username || '',
         email: user.email || '',
         phone: user.phone || '',
+        profile_photo: user.profile_photo || '',
+        gender: user.gender || 'Male',
+        dob: user.dob || '',
+        address: user.address || '',
+        emergency_contact: user.emergency_contact || '',
+        department:
+          user.department ||
+          (user.role === 'pharmacist'
+            ? 'Pharmacy & Dispensary'
+            : user.role === 'receptionist'
+            ? 'Front Desk & Patient Services'
+            : user.role === 'billing_staff'
+            ? 'Accounts & Billing'
+            : user.role === 'super_admin'
+            ? 'Clinic Administration'
+            : 'Clinical Operations'),
+        qualifications:
+          user.qualifications ||
+          (user.role === 'pharmacist'
+            ? 'B.Pharm, Registered Pharmacist'
+            : user.role === 'receptionist'
+            ? 'B.A. Healthcare Admin'
+            : user.role === 'billing_staff'
+            ? 'B.Com, Hospital Accounting'
+            : user.role === 'super_admin'
+            ? 'MHA, Hospital Administration'
+            : 'Certified Clinical Staff'),
+        experience_years: user.experience || '5 years',
+        languages: user.languages || 'English, Hindi',
+        bio: user.bio || '',
+        specialization: user.role_name || user.role || 'Staff Member',
+        room: user.department ? `${user.department} Counter` : 'Main Counter',
       }));
     }
-  }, [user, doctorData]);
+  }, [user, doctorData, resolvedDoctorId]);
 
   // Load Audit History for Doctor
   const loadAuditHistory = useCallback(async (docId) => {
@@ -284,27 +320,27 @@ function ProfileContent() {
           profile_photo: profileForm.profile_photo || '',
           gender: profileForm.gender,
           dob: profileForm.dob,
-          address: profileForm.address.trim(),
-          emergency_contact: profileForm.emergency_contact.trim(),
-          specialization: profileForm.specialization.trim(),
-          qualifications: profileForm.qualifications.trim(),
-          experience_years: profileForm.experience_years.trim(),
-          registration_number: profileForm.registration_number.trim(),
-          medical_council: profileForm.medical_council.trim(),
+          address: profileForm.address ? profileForm.address.trim() : '',
+          emergency_contact: profileForm.emergency_contact ? profileForm.emergency_contact.trim() : '',
+          specialization: profileForm.specialization ? profileForm.specialization.trim() : '',
+          qualifications: profileForm.qualifications ? profileForm.qualifications.trim() : '',
+          experience_years: profileForm.experience_years ? profileForm.experience_years.trim() : '',
+          registration_number: profileForm.registration_number ? profileForm.registration_number.trim() : '',
+          medical_council: profileForm.medical_council ? profileForm.medical_council.trim() : '',
           languages: parseList(profileForm.languages),
-          bio: profileForm.bio.trim(),
+          bio: profileForm.bio ? profileForm.bio.trim() : '',
           clinical_expertise: parseList(profileForm.clinical_expertise),
           areas_of_interest: parseList(profileForm.areas_of_interest),
           procedures_offered: parseList(profileForm.procedures_offered),
           services_offered: profileForm.services_offered,
-          department: profileForm.department.trim(),
-          room: profileForm.room.trim(),
-          consultation_fee: profileForm.consultation_fee.trim(),
-          consultationFee: profileForm.consultation_fee.trim(),
+          department: profileForm.department ? profileForm.department.trim() : '',
+          room: profileForm.room ? profileForm.room.trim() : '',
+          consultation_fee: profileForm.consultation_fee ? profileForm.consultation_fee.trim() : '',
+          consultationFee: profileForm.consultation_fee ? profileForm.consultation_fee.trim() : '',
           consultation_duration: Number(profileForm.consultation_duration) || 15,
-          opd_guidelines: profileForm.opd_guidelines.trim(),
-          patient_instructions: profileForm.patient_instructions.trim(),
-          follow_up_instructions: profileForm.follow_up_instructions.trim(),
+          opd_guidelines: profileForm.opd_guidelines ? profileForm.opd_guidelines.trim() : '',
+          patient_instructions: profileForm.patient_instructions ? profileForm.patient_instructions.trim() : '',
+          follow_up_instructions: profileForm.follow_up_instructions ? profileForm.follow_up_instructions.trim() : '',
         };
 
         const updatedDoc = await updateDoctor(resolvedDoctorId, payload);
@@ -313,16 +349,50 @@ function ProfileContent() {
         }
       }
 
-      // 2. Update user account record if own profile
-      if (user?.id && (!resolvedDoctorId || resolvedDoctorId === user.doctor_id)) {
-        await updateUserAccount(user.id, {
+      // 2. Update self-user account record in users table
+      if (user?.id) {
+        const userPayload = {
           full_name: profileForm.name.trim(),
           email: profileForm.email.trim(),
           phone: profileForm.phone.trim(),
-        });
+          profile_photo: profileForm.profile_photo || '',
+          gender: profileForm.gender || 'Male',
+          dob: profileForm.dob || '',
+          address: profileForm.address ? profileForm.address.trim() : '',
+          emergency_contact: profileForm.emergency_contact ? profileForm.emergency_contact.trim() : '',
+          department: profileForm.department ? profileForm.department.trim() : '',
+          qualifications: profileForm.qualifications ? profileForm.qualifications.trim() : '',
+          experience: profileForm.experience_years ? profileForm.experience_years.trim() : '',
+          bio: profileForm.bio ? profileForm.bio.trim() : '',
+          languages:
+            typeof profileForm.languages === 'string'
+              ? profileForm.languages.trim()
+              : Array.isArray(profileForm.languages)
+              ? profileForm.languages.join(', ')
+              : '',
+        };
+
+        const updatedUser = await updateUserAccount(user.id, userPayload);
+        if (updatedUser) {
+          if (typeof setUser === 'function') {
+            setUser((prev) => ({
+              ...prev,
+              ...updatedUser,
+            }));
+          }
+          try {
+            const stored = localStorage.getItem('arogya_user');
+            if (stored) {
+              const parsed = JSON.parse(stored);
+              localStorage.setItem('arogya_user', JSON.stringify({ ...parsed, ...updatedUser }));
+            }
+          } catch (e) {
+            console.warn('Failed to sync localStorage:', e);
+          }
+        }
       }
 
-      setProfileSuccess('Doctor profile details successfully saved and synchronized!');
+      setProfileSuccess('Profile details successfully saved and synchronized across the clinic!');
       setTimeout(() => setProfileSuccess(null), 4000);
       if (resolvedDoctorId) {
         loadAuditHistory(resolvedDoctorId);
@@ -347,18 +417,33 @@ function ProfileContent() {
     reader.onload = async (ev) => {
       const base64 = ev.target.result;
       setProfileForm((prev) => ({ ...prev, profile_photo: base64 }));
-      if (resolvedDoctorId) {
-        try {
+      try {
+        if (resolvedDoctorId && (isDoctor || isSuperAdmin)) {
           const updated = await uploadDoctorPhoto(resolvedDoctorId, base64);
           if (updated) {
             setDoctorData(updated);
           }
-          setProfileSuccess('Profile photo updated successfully!');
-          setTimeout(() => setProfileSuccess(null), 3500);
-          loadAuditHistory(resolvedDoctorId);
-        } catch (err) {
-          setProfileError(err.message || 'Failed to upload photo.');
         }
+        if (user?.id) {
+          const updatedUser = await updateUserAccount(user.id, { profile_photo: base64 });
+          if (updatedUser && typeof setUser === 'function') {
+            setUser((prev) => ({ ...prev, ...updatedUser }));
+            try {
+              const stored = localStorage.getItem('arogya_user');
+              if (stored) {
+                const parsed = JSON.parse(stored);
+                localStorage.setItem('arogya_user', JSON.stringify({ ...parsed, ...updatedUser }));
+              }
+            } catch (_) {}
+          }
+        }
+        setProfileSuccess('Profile photo updated successfully!');
+        setTimeout(() => setProfileSuccess(null), 3500);
+        if (resolvedDoctorId) {
+          loadAuditHistory(resolvedDoctorId);
+        }
+      } catch (err) {
+        setProfileError(err.message || 'Failed to upload photo.');
       }
     };
     reader.readAsDataURL(file);
@@ -455,7 +540,7 @@ function ProfileContent() {
           (d) => d.email && d.email.toLowerCase().trim() === userEmail
         );
 
-        if (!matched && userName) {
+        if (!matched && userName && isDoctor) {
           matched = allDocs.find((d) => {
             const docName = (d.name || '')
               .toLowerCase()
@@ -466,9 +551,12 @@ function ProfileContent() {
           });
         }
 
-        const chosenId = matched ? matched.id : allDocs[0]?.id;
-        if (chosenId && !resolvedDoctorId) {
-          setResolvedDoctorId(chosenId);
+        // Only auto-resolve a doctor if the logged-in user is actually a Doctor!
+        if (isDoctor) {
+          const chosenId = matched ? matched.id : allDocs[0]?.id;
+          if (chosenId && !resolvedDoctorId) {
+            setResolvedDoctorId(chosenId);
+          }
         }
       } catch (err) {
         console.error('Failed to init doctors for profile:', err);
@@ -479,7 +567,7 @@ function ProfileContent() {
     return () => {
       isMounted = false;
     };
-  }, [user]);
+  }, [user, isDoctor]);
 
   // Load Doctor Data & Availability
   useEffect(() => {
@@ -774,10 +862,12 @@ function ProfileContent() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-black tracking-tight flex items-center gap-2">
               <User className="w-7 h-7 text-[#087E80] stroke-[2.5]" />
-              Doctor Profile &amp; Practice Management
+              {resolvedDoctorId ? 'Doctor Profile & Practice Management' : 'My Profile & Workstation Details'}
             </h1>
             <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1">
-              Manage personal credentials, clinical expertise, consultation guidelines, and OPD availability.
+              {resolvedDoctorId
+                ? 'Manage personal credentials, clinical expertise, consultation guidelines, and OPD availability.'
+                : 'Manage your personal contact details, workstation department, educational qualifications, and security.'}
             </p>
           </div>
 
@@ -808,27 +898,38 @@ function ProfileContent() {
                 <Stethoscope className="w-4 h-4 stroke-[2.5]" />
               </div>
               <div>
-                <span className="text-xs font-black text-black block">Super Admin Doctor Switcher</span>
+                <span className="text-xs font-black text-black block">Super Admin Profile Switcher</span>
                 <span className="text-[11px] font-bold text-slate-600">
-                  Select any doctor to view or edit their complete professional profile.
+                  Switch between your own Super Admin account and any doctor's profile.
                 </span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 self-start md:self-auto flex-wrap">
               <select
-                value={resolvedDoctorId || ''}
-                onChange={(e) => setResolvedDoctorId(e.target.value)}
+                value={resolvedDoctorId || 'self'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'self') {
+                    setResolvedDoctorId(null);
+                    setDoctorData(null);
+                  } else {
+                    setResolvedDoctorId(val);
+                  }
+                }}
                 className="px-3 py-2 rounded-xl border border-slate-300 font-extrabold bg-slate-50 text-black text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
               >
-                {allDoctorsList.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.specialization}) — {d.room}
-                  </option>
-                ))}
+                <option value="self">👤 My Super Admin Profile ({user?.full_name || user?.username})</option>
+                <optgroup label="Manage Clinic Doctors">
+                  {allDoctorsList.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.specialization}) — {d.room}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
 
-              {doctorData && (
+              {doctorData && resolvedDoctorId && (
                 <button
                   type="button"
                   onClick={handleToggleAccountStatus}
@@ -860,55 +961,85 @@ function ProfileContent() {
             Personal &amp; Contact
           </button>
 
-          <button
-            onClick={() => setActiveTab('clinical')}
-            className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'clinical'
-                ? 'border-[#087E80] text-[#087E80]'
-                : 'border-transparent text-slate-700 hover:text-black'
-            }`}
-          >
-            <Stethoscope className="w-4 h-4 stroke-[2.5]" />
-            Professional &amp; Clinical Services
-          </button>
+          {resolvedDoctorId ? (
+            <button
+              onClick={() => setActiveTab('clinical')}
+              className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'clinical'
+                  ? 'border-[#087E80] text-[#087E80]'
+                  : 'border-transparent text-slate-700 hover:text-black'
+              }`}
+            >
+              <Stethoscope className="w-4 h-4 stroke-[2.5]" />
+              Professional &amp; Clinical Services
+            </button>
+          ) : (
+            <button
+              onClick={() => setActiveTab('professional')}
+              className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                activeTab === 'professional'
+                  ? 'border-[#087E80] text-[#087E80]'
+                  : 'border-transparent text-slate-700 hover:text-black'
+              }`}
+            >
+              <Briefcase className="w-4 h-4 stroke-[2.5]" />
+              Workstation &amp; Qualifications
+            </button>
+          )}
+
+          {resolvedDoctorId && (
+            <>
+              <button
+                onClick={() => setActiveTab('availability')}
+                className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'availability'
+                    ? 'border-[#087E80] text-[#087E80]'
+                    : 'border-transparent text-slate-700 hover:text-black'
+                }`}
+              >
+                <CalendarClock className="w-4 h-4 stroke-[2.5]" />
+                Working Hours &amp; Availability
+                {availConflicts.length > 0 && (
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-600 animate-pulse" />
+                )}
+              </button>
+
+              <button
+                onClick={() => setActiveTab('documents')}
+                className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'documents'
+                    ? 'border-[#087E80] text-[#087E80]'
+                    : 'border-transparent text-slate-700 hover:text-black'
+                }`}
+              >
+                <Award className="w-4 h-4 stroke-[2.5]" />
+                Certifications &amp; Documents
+              </button>
+
+              <button
+                onClick={() => setActiveTab('history')}
+                className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'history'
+                    ? 'border-[#087E80] text-[#087E80]'
+                    : 'border-transparent text-slate-700 hover:text-black'
+                }`}
+              >
+                <History className="w-4 h-4 stroke-[2.5]" />
+                Profile Audit Trail
+              </button>
+            </>
+          )}
 
           <button
-            onClick={() => setActiveTab('availability')}
+            onClick={() => setActiveTab('permissions')}
             className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'availability'
+              activeTab === 'permissions'
                 ? 'border-[#087E80] text-[#087E80]'
                 : 'border-transparent text-slate-700 hover:text-black'
             }`}
           >
-            <CalendarClock className="w-4 h-4 stroke-[2.5]" />
-            Working Hours &amp; Availability
-            {availConflicts.length > 0 && (
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-600 animate-pulse" />
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('documents')}
-            className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'documents'
-                ? 'border-[#087E80] text-[#087E80]'
-                : 'border-transparent text-slate-700 hover:text-black'
-            }`}
-          >
-            <Award className="w-4 h-4 stroke-[2.5]" />
-            Certifications &amp; Documents
-          </button>
-
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'history'
-                ? 'border-[#087E80] text-[#087E80]'
-                : 'border-transparent text-slate-700 hover:text-black'
-            }`}
-          >
-            <History className="w-4 h-4 stroke-[2.5]" />
-            Profile Audit Trail
+            <Shield className="w-4 h-4 stroke-[2.5]" />
+            Role &amp; Capabilities
           </button>
 
           <button
@@ -955,7 +1086,7 @@ function ProfileContent() {
                   />
                 ) : (
                   <div className="w-24 h-24 rounded-full bg-[#087E80] text-white flex items-center justify-center text-3xl font-black shadow-md ring-4 ring-teal-100 mb-4">
-                    {(profileForm.name || user?.full_name || 'DR')
+                    {(profileForm.name || user?.full_name || 'US')
                       .split(' ')
                       .map((n) => n[0])
                       .join('')
@@ -985,49 +1116,100 @@ function ProfileContent() {
                 {profileForm.name || doctorData?.name || user?.full_name}
               </h2>
               <p className="text-xs font-bold text-teal-800 mt-0.5">
-                {profileForm.specialization} · {doctorData?.id || resolvedDoctorId || 'Doctor'}
+                {resolvedDoctorId
+                  ? `${profileForm.specialization} · ${doctorData?.id || resolvedDoctorId}`
+                  : `${user?.role_name || user?.role || 'Staff Member'} · Staff ID: ${user?.id ? `STF-${String(user.id).padStart(3, '0')}` : 'USR-1'}`}
               </p>
 
               <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-emerald-100 text-emerald-950 border border-emerald-300">
                 <span className="w-2 h-2 rounded-full bg-emerald-600" />
-                {doctorStatus} Account
+                {resolvedDoctorId ? `${doctorStatus} Account` : 'Active Staff Account'}
               </div>
 
               <div className="w-full border-t border-slate-200 mt-6 pt-5 space-y-3 text-left">
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-slate-800 font-bold flex items-center gap-1.5">
-                    <Building className="w-4 h-4 text-black stroke-[2.5]" /> Assigned Cabin
-                  </span>
-                  <span className="font-black text-[#087E80]">{profileForm.room}</span>
-                </div>
+                {resolvedDoctorId ? (
+                  <>
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Building className="w-4 h-4 text-black stroke-[2.5]" /> Assigned Cabin
+                      </span>
+                      <span className="font-black text-[#087E80]">{profileForm.room}</span>
+                    </div>
 
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-slate-800 font-bold flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-black stroke-[2.5]" /> Qualifications
-                  </span>
-                  <span className="font-bold text-black">{profileForm.qualifications}</span>
-                </div>
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-black stroke-[2.5]" /> Qualifications
+                      </span>
+                      <span className="font-bold text-black">{profileForm.qualifications}</span>
+                    </div>
 
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-slate-800 font-bold flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-black stroke-[2.5]" /> Experience
-                  </span>
-                  <span className="font-bold text-black">{profileForm.experience_years}</span>
-                </div>
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-black stroke-[2.5]" /> Experience
+                      </span>
+                      <span className="font-bold text-black">{profileForm.experience_years}</span>
+                    </div>
 
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-slate-800 font-bold flex items-center gap-1.5">
-                    <FileCheck className="w-4 h-4 text-black stroke-[2.5]" /> Registration No.
-                  </span>
-                  <span className="font-mono font-bold text-slate-900">{profileForm.registration_number}</span>
-                </div>
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <FileCheck className="w-4 h-4 text-black stroke-[2.5]" /> Registration No.
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">{profileForm.registration_number}</span>
+                    </div>
 
-                <div className="flex items-center justify-between text-xs sm:text-sm">
-                  <span className="text-slate-800 font-bold flex items-center gap-1.5">
-                    <Globe className="w-4 h-4 text-black stroke-[2.5]" /> Consultation Fee
-                  </span>
-                  <span className="font-black text-black">{profileForm.consultation_fee}</span>
-                </div>
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Globe className="w-4 h-4 text-black stroke-[2.5]" /> Consultation Fee
+                      </span>
+                      <span className="font-black text-black">{profileForm.consultation_fee}</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Building className="w-4 h-4 text-black stroke-[2.5]" /> Department / Unit
+                      </span>
+                      <span className="font-black text-[#087E80] truncate max-w-[140px] text-right">
+                        {profileForm.department || user?.department || 'Operations'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-black stroke-[2.5]" /> Qualifications
+                      </span>
+                      <span className="font-bold text-black truncate max-w-[140px] text-right">
+                        {profileForm.qualifications || user?.qualifications || 'Certified'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-black stroke-[2.5]" /> Experience
+                      </span>
+                      <span className="font-bold text-black">{profileForm.experience_years || user?.experience || '5 yrs'}</span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Globe className="w-4 h-4 text-black stroke-[2.5]" /> Spoken Languages
+                      </span>
+                      <span className="font-bold text-slate-900 truncate max-w-[140px] text-right">
+                        {profileForm.languages || user?.languages || 'English, Hindi'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs sm:text-sm">
+                      <span className="text-slate-800 font-bold flex items-center gap-1.5">
+                        <Phone className="w-4 h-4 text-black stroke-[2.5]" /> Emergency Contact
+                      </span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {profileForm.emergency_contact || user?.emergency_contact || 'None'}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -1044,10 +1226,10 @@ function ProfileContent() {
 
               <form onSubmit={handleSaveProfile} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Doctor Full Name */}
+                  {/* Full Name */}
                   <div>
                     <label className="block text-xs font-extrabold text-slate-900 mb-1">
-                      Full Doctor Name *
+                      {resolvedDoctorId ? 'Full Doctor Name *' : 'Full Name *'}
                     </label>
                     <input
                       type="text"
@@ -1055,7 +1237,7 @@ function ProfileContent() {
                       value={profileForm.name}
                       onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-                      placeholder="e.g. Dr. Rajesh Sharma"
+                      placeholder={resolvedDoctorId ? 'e.g. Dr. Rajesh Sharma' : 'e.g. Suresh Gupta'}
                     />
                   </div>
 
@@ -1086,7 +1268,7 @@ function ProfileContent() {
                       value={profileForm.email}
                       onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-                      placeholder="doctor@clinic.com"
+                      placeholder="user@clinic.com"
                     />
                   </div>
 
@@ -1135,14 +1317,14 @@ function ProfileContent() {
                   {/* Residential / Clinic Address */}
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-extrabold text-slate-900 mb-1">
-                      Clinic / Residential Address
+                      {resolvedDoctorId ? 'Clinic / Residential Address' : 'Residential / Permanent Address'}
                     </label>
                     <textarea
                       rows={2}
                       value={profileForm.address}
                       onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
-                      placeholder="Room 101, Medical Block A, Main Campus"
+                      placeholder="Flat / House No., Street, City, State, PIN"
                     />
                   </div>
                 </div>
@@ -1982,6 +2164,227 @@ function ProfileContent() {
                 </table>
               </div>
             )}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 2B: STAFF PROFESSIONAL WORKSTATION & QUALIFICATIONS                  */}
+        {/* ========================================================================= */}
+        {activeTab === 'professional' && !resolvedDoctorId && (
+          <div className="bg-white rounded-2xl border border-slate-300 p-6 shadow-sm space-y-6">
+            <div className="pb-4 border-b border-slate-200">
+              <h3 className="text-lg font-black text-black tracking-tight flex items-center gap-2">
+                <Briefcase className="w-5 h-5 text-[#087E80] stroke-[2.5]" />
+                Professional Workstation, Qualifications &amp; Bio
+              </h3>
+              <p className="text-xs sm:text-sm font-bold text-slate-700 mt-0.5">
+                Manage your clinical department, qualifications, years of experience, spoken languages, and professional background.
+              </p>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="space-y-6">
+              {/* Row 1: Role / Designation, Department, Staff Code */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                    Primary Role / Designation
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value={user?.role_name || user?.role || 'Staff Member'}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 bg-slate-100 cursor-not-allowed capitalize"
+                  />
+                  <span className="text-[10px] font-bold text-slate-500 mt-1 block">Assigned by System Administrator</span>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                    Department / Unit *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.department}
+                    onChange={(e) => setProfileForm({ ...profileForm, department: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                    placeholder="e.g. Pharmacy Counter 1, Front Desk, Billing"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                    Staff ID / Employee Code
+                  </label>
+                  <input
+                    type="text"
+                    disabled
+                    value={user?.id ? `STF-${String(user.id).padStart(3, '0')}` : 'STF-001'}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono font-bold text-slate-700 bg-slate-100 cursor-not-allowed"
+                  />
+                  <span className="text-[10px] font-bold text-slate-500 mt-1 block">Permanent Staff ID</span>
+                </div>
+              </div>
+
+              {/* Row 2: Qualifications, Years of Experience, Languages */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                    Educational Qualifications &amp; Degrees *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.qualifications}
+                    onChange={(e) => setProfileForm({ ...profileForm, qualifications: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                    placeholder="e.g. B.Pharm, D.Pharm / B.Com, Tally / MHA"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                    Years of Professional Experience *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.experience_years}
+                    onChange={(e) => setProfileForm({ ...profileForm, experience_years: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                    placeholder="e.g. 5 years, 3+ yrs in Healthcare"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                    Languages Spoken (comma-separated) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={profileForm.languages}
+                    onChange={(e) => setProfileForm({ ...profileForm, languages: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                    placeholder="e.g. English, Hindi, Bengali"
+                  />
+                </div>
+              </div>
+
+              {/* Row 3: Professional Biography */}
+              <div>
+                <label className="block text-xs font-extrabold text-slate-900 mb-1">
+                  Professional Biography &amp; Role Summary
+                </label>
+                <textarea
+                  rows={4}
+                  value={profileForm.bio}
+                  onChange={(e) => setProfileForm({ ...profileForm, bio: e.target.value })}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-black focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                  placeholder="Describe your background, responsibilities, counter duties, or specialized healthcare training..."
+                />
+              </div>
+
+              {/* Workstation Info Box */}
+              <div className="p-4 bg-teal-50/70 border border-teal-200 rounded-xl space-y-2">
+                <span className="text-xs font-black text-teal-950 flex items-center gap-2">
+                  <Building className="w-4 h-4 text-[#087E80] stroke-[2.5]" />
+                  Active Workstation &amp; Shift Assignment
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+                  <div>
+                    <span className="text-slate-600 font-bold block">Assigned Workstation:</span>
+                    <span className="font-extrabold text-slate-900">{profileForm.department || 'Main Counter'}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-600 font-bold block">Standard Shift Hours:</span>
+                    <span className="font-extrabold text-slate-900">09:00 AM – 06:00 PM (IST)</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-600 font-bold block">Account Status:</span>
+                    <span className="font-extrabold text-emerald-800">● Active &amp; Verified</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={profileSaving}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs sm:text-sm font-black transition cursor-pointer disabled:opacity-50 shadow-sm"
+                >
+                  <Save className="w-4 h-4 stroke-[2.5]" />
+                  <span>{profileSaving ? 'Saving Changes...' : 'Save Workstation Details'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 5B: ROLE & SYSTEM CAPABILITIES                                       */}
+        {/* ========================================================================= */}
+        {activeTab === 'permissions' && (
+          <div className="bg-white rounded-2xl border border-slate-300 p-6 shadow-sm space-y-6">
+            <div className="pb-4 border-b border-slate-200">
+              <h3 className="text-lg font-black text-black tracking-tight flex items-center gap-2">
+                <Shield className="w-5 h-5 text-[#087E80] stroke-[2.5]" />
+                Role &amp; System Capabilities
+              </h3>
+              <p className="text-xs sm:text-sm font-bold text-slate-700 mt-0.5">
+                Overview of security permissions and operational access granted to your user account.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-xs font-bold text-slate-600 block">Assigned Role</span>
+                <span className="text-base font-black text-black capitalize block mt-1">
+                  {user?.role_name || user?.role || 'Staff'}
+                </span>
+              </div>
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-xs font-bold text-slate-600 block">Super Admin Privilege</span>
+                <span className="text-base font-black text-black block mt-1">
+                  {user?.is_super_admin ? 'Yes (Full Access)' : 'Standard Access'}
+                </span>
+              </div>
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl">
+                <span className="text-xs font-bold text-slate-600 block">Account Status</span>
+                <span className="text-base font-black text-emerald-700 block mt-1 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4" /> Active &amp; Authenticated
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-sm font-black text-black mb-3">
+                Granted Operational Capabilities
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                {(user?.permissions && user.permissions.length > 0
+                  ? user.permissions
+                  : [
+                      'inventory:read',
+                      'inventory:manage',
+                      'billing:create',
+                      'billing:read',
+                      'patients:read',
+                      'appointments:read',
+                    ]
+                ).map((perm, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 bg-teal-50/50 border border-teal-200 rounded-xl flex items-center gap-2.5"
+                  >
+                    <CheckSquare className="w-4 h-4 text-[#087E80] shrink-0" />
+                    <span className="text-xs font-mono font-bold text-slate-900 truncate">
+                      {perm}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
 

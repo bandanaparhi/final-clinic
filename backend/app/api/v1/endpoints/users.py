@@ -54,6 +54,16 @@ def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str
         created_at=user.created_at,
         last_login_at=user.last_login_at,
         permissions=perms,
+        profile_photo=user.profile_photo,
+        gender=user.gender,
+        dob=user.dob,
+        address=user.address,
+        emergency_contact=user.emergency_contact,
+        department=user.department,
+        qualifications=user.qualifications,
+        experience=user.experience,
+        bio=user.bio,
+        languages=user.languages,
     )
 
 
@@ -505,6 +515,27 @@ def update_user(
     if payload.phone is not None:
         target_user.phone = payload.phone.strip() if payload.phone else None
 
+    if payload.profile_photo is not None:
+        target_user.profile_photo = payload.profile_photo
+    if payload.gender is not None:
+        target_user.gender = payload.gender
+    if payload.dob is not None:
+        target_user.dob = payload.dob
+    if payload.address is not None:
+        target_user.address = payload.address
+    if payload.emergency_contact is not None:
+        target_user.emergency_contact = payload.emergency_contact
+    if payload.department is not None:
+        target_user.department = payload.department
+    if payload.qualifications is not None:
+        target_user.qualifications = payload.qualifications
+    if payload.experience is not None:
+        target_user.experience = payload.experience
+    if payload.bio is not None:
+        target_user.bio = payload.bio
+    if payload.languages is not None:
+        target_user.languages = payload.languages
+
     if payload.doctor_id is not None:
         target_user.doctor_id = payload.doctor_id or None
 
@@ -518,6 +549,24 @@ def update_user(
                 linked_doc.email = payload.email.strip()
             if payload.phone is not None:
                 linked_doc.phone = payload.phone.strip() if payload.phone else ""
+            if payload.profile_photo is not None:
+                linked_doc.profile_photo = payload.profile_photo
+            if payload.gender is not None:
+                linked_doc.gender = payload.gender
+            if payload.dob is not None:
+                linked_doc.dob = payload.dob
+            if payload.address is not None:
+                linked_doc.address = payload.address
+            if payload.emergency_contact is not None:
+                linked_doc.emergency_contact = payload.emergency_contact
+            if payload.department is not None:
+                linked_doc.department = payload.department
+            if payload.qualifications is not None:
+                linked_doc.qualifications = payload.qualifications
+            if payload.experience is not None:
+                linked_doc.experience_years = payload.experience
+            if payload.bio is not None:
+                linked_doc.bio = payload.bio
             fast_cache.invalidate_prefix("doctors")
 
     target_user.updated_at = datetime.utcnow()

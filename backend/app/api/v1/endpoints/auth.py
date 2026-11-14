@@ -45,6 +45,16 @@ def format_user_response(user: User, db: Session) -> UserResponse:
         created_at=user.created_at,
         last_login_at=user.last_login_at,
         permissions=perms,
+        profile_photo=user.profile_photo,
+        gender=user.gender,
+        dob=user.dob,
+        address=user.address,
+        emergency_contact=user.emergency_contact,
+        department=user.department,
+        qualifications=user.qualifications,
+        experience=user.experience,
+        bio=user.bio,
+        languages=user.languages,
     )
 
 

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, UniqueConstraint, JSON
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, UniqueConstraint, JSON, Text
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from app.db.base import Base
@@ -58,6 +58,16 @@ class User(Base):
     is_super_admin = Column(Boolean, default=False, nullable=False)
     must_change_password = Column(Boolean, default=False, nullable=False)
     created_by_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    profile_photo = Column(Text, nullable=True)
+    gender = Column(String(30), nullable=True)
+    dob = Column(String(30), nullable=True)
+    address = Column(Text, nullable=True)
+    emergency_contact = Column(String(50), nullable=True)
+    department = Column(String(150), nullable=True)
+    qualifications = Column(Text, nullable=True)
+    experience = Column(String(50), nullable=True)
+    bio = Column(Text, nullable=True)
+    languages = Column(String(200), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
     last_login_at = Column(DateTime(timezone=True), nullable=True)

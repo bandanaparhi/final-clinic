@@ -65,6 +65,17 @@ class UserUpdate(BaseModel):
     role: Optional[str] = None
     doctor_id: Optional[str] = None
     is_active: Optional[bool] = None
+    is_super_admin: Optional[bool] = None
+    profile_photo: Optional[str] = None
+    gender: Optional[str] = None
+    dob: Optional[str] = None
+    address: Optional[str] = None
+    emergency_contact: Optional[str] = None
+    department: Optional[str] = None
+    qualifications: Optional[str] = None
+    experience: Optional[str] = None
+    bio: Optional[str] = None
+    languages: Optional[str] = None
 
     @field_validator("email", mode="before")
     def clean_email(cls, v):
@@ -97,6 +108,16 @@ class UserResponse(BaseModel):
     created_at: Optional[datetime] = None
     last_login_at: Optional[datetime] = None
     permissions: List[str] = []
+    profile_photo: Optional[str] = None
+    gender: Optional[str] = None
+    dob: Optional[str] = None
+    address: Optional[str] = None
+    emergency_contact: Optional[str] = None
+    department: Optional[str] = None
+    qualifications: Optional[str] = None
+    experience: Optional[str] = None
+    bio: Optional[str] = None
+    languages: Optional[str] = None
 
     class Config:
         from_attributes = True
