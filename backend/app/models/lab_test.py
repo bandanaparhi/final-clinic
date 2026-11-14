@@ -60,3 +60,4 @@ class LabTestAuditLog(Base):
     details = Column(Text, nullable=True)
     old_values = Column(JSON, nullable=True)
     new_values = Column(JSON, nullable=True)
+

@@ -98,3 +98,4 @@ class LabTestStats(BaseModel):
     total_price_sum: float
     total_savings_amount: float
     category_counts: Dict[str, int]
+

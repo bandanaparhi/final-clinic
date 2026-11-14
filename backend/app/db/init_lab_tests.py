@@ -231,3 +231,4 @@ def init_lab_tests():
 
 if __name__ == "__main__":
     init_lab_tests()
+

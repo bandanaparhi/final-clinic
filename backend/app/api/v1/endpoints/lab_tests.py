@@ -459,3 +459,4 @@ def delete_lab_test(
     db.commit()
 
     return {"message": f"Lab test '{test_id}' successfully deleted.", "test_id": test_id}
+
