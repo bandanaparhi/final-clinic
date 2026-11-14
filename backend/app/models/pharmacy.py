@@ -44,6 +44,12 @@ class Medicine(Base):
     rack_location = Column(String, default="Shelf A-1")
     sku = Column(String, nullable=True)
     status = Column(String, default="In Stock")  # 'In Stock', 'Low Stock', 'Out of Stock', 'Expired'
+    s_no = Column(Integer, nullable=True)
+    packaging_breakdown = Column(String, nullable=True)
+    total_cost = Column(Numeric(12, 2), nullable=True)
+    total_mrp = Column(Numeric(12, 2), nullable=True)
+    margin_percent = Column(Numeric(6, 2), nullable=True)
+    gst_rate = Column(Numeric(5, 2), nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -132,6 +138,12 @@ class MedicineBatch(Base):
     
     minimum_stock_level = Column(Integer, default=20)
     stock_status = Column(String, default="Active")  # 'Active', 'Low Stock', 'Out of Stock', 'Expired'
+    s_no = Column(Integer, nullable=True)
+    packaging_breakdown = Column(String, nullable=True)
+    total_cost = Column(Numeric(12, 2), nullable=True)
+    total_mrp = Column(Numeric(12, 2), nullable=True)
+    margin_percent = Column(Numeric(6, 2), nullable=True)
+    gst_rate = Column(Numeric(5, 2), nullable=True)
     
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

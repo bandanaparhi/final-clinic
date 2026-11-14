@@ -1,6 +1,10 @@
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime, date, timedelta
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from decimal import Decimal
+import io
+import csv
+import openpyxl
+from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
 from sqlalchemy.orm import Session, joinedload
 from sqlalchemy import or_, func
 
@@ -94,9 +98,14 @@ def _enrich_medicine(med: Medicine) -> Medicine:
             med.selling_price = active_batch.selling_price
             med.mrp = active_batch.mrp
             med.hsn_code = active_batch.hsn_code or med.hsn_code
+            med.packaging_breakdown = active_batch.packaging_breakdown or med.packaging_breakdown
+            med.s_no = active_batch.s_no or med.s_no
             med.cgst_percent = active_batch.cgst_percent
             med.sgst_percent = active_batch.sgst_percent
             med.igst_percent = active_batch.igst_percent
+            med.gst_rate = active_batch.gst_rate or med.gst_rate
+            med.total_cost = round(total_purchase_val, 2)
+            med.total_mrp = round(total_retail_val, 2)
 
         min_lvl = med.min_stock_level or med.reorder_level or 20
         if all_expired and batches:
@@ -158,7 +167,7 @@ def get_medicines(
 
     if search:
         search_term = f"%{search.strip()}%"
-        # Search by medicine name, generic name, item code, HSN code, batch number, or manufacturer
+        # Search by medicine name, generic name, item code, HSN code, batch number, manufacturer, packaging or IDs
         query = query.outerjoin(MedicineBatch).filter(
             or_(
                 Medicine.name.ilike(search_term),
@@ -168,7 +177,11 @@ def get_medicines(
                 Medicine.batch_no.ilike(search_term),
                 Medicine.manufacturer.ilike(search_term),
                 Medicine.id.ilike(search_term),
+                Medicine.packaging_breakdown.ilike(search_term),
                 MedicineBatch.batch_number.ilike(search_term),
+                MedicineBatch.id.ilike(search_term),
+                MedicineBatch.hsn_code.ilike(search_term),
+                MedicineBatch.packaging_breakdown.ilike(search_term),
             )
         ).distinct()
 
@@ -186,14 +199,34 @@ def get_medicines(
         if status_filter and status_filter.upper() not in ["ALL", ""]:
             sf = status_filter.strip().upper()
             curr_status = (med.status or "").upper()
+            today = date.today()
+            thresh = today + timedelta(days=90)
+
             if sf in ["LOW_STOCK", "LOW STOCK"] and curr_status != "LOW STOCK":
                 continue
             elif sf in ["OUT_OF_STOCK", "OUT OF STOCK"] and curr_status != "OUT OF STOCK":
                 continue
-            elif sf in ["IN_STOCK", "IN STOCK", "ADEQUATE STOCK"] and curr_status != "IN STOCK":
+            elif sf in ["IN_STOCK", "IN STOCK", "ADEQUATE STOCK", "ADEQUATE"] and curr_status != "IN STOCK":
                 continue
-            elif sf in ["EXPIRED"] and curr_status != "EXPIRED":
-                continue
+            elif sf in ["EXPIRED"]:
+                is_exp = curr_status == "EXPIRED" or any(b.expiry_date and b.expiry_date < today for b in (med.batches or []))
+                if not is_exp:
+                    continue
+            elif sf in ["EXPIRING_SOON", "EXPIRING SOON", "EXPIRING"]:
+                is_soon = any(b.expiry_date and today <= b.expiry_date <= thresh for b in (med.batches or []))
+                if not is_soon and med.expiry_date:
+                    try:
+                        ed = datetime.strptime(med.expiry_date, "%Y-%m-%d").date()
+                        is_soon = today <= ed <= thresh
+                    except Exception:
+                        pass
+                if not is_soon:
+                    continue
+            elif sf in ["SAFE", "NOT_EXPIRING", "SAFE STOCK"]:
+                is_exp = curr_status == "EXPIRED" or any(b.expiry_date and b.expiry_date < today for b in (med.batches or []))
+                is_soon = any(b.expiry_date and today <= b.expiry_date <= thresh for b in (med.batches or []))
+                if is_exp or is_soon or (med.stock_qty or 0) <= 0:
+                    continue
 
         results.append(med)
 
@@ -1003,3 +1036,473 @@ def dispense_medicines(
     fast_cache.invalidate_prefix("dashboard")
     fast_cache.invalidate_prefix("billing")
     return record
+
+
+@router.post("/import")
+@router.post("/medicines/import")
+async def import_medicines(
+    file: UploadFile = File(...),
+    preview_only: bool = Query(False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("pharmacy:edit")),
+):
+    """
+    Import medicines and batches from an Excel (.xlsx/.xls) or CSV (.csv) file.
+    Supports preview mode, validation, duplicate prevention, and batch upsert.
+    """
+    filename = (file.filename or "").lower()
+    contents = await file.read()
+    
+    parsed_rows = []
+    
+    if filename.endswith(".xlsx") or filename.endswith(".xls"):
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(contents), data_only=True)
+            ws = wb.active
+            
+            # Find header row
+            header_idx = -1
+            col_map = {}
+            for r_idx, row in enumerate(ws.iter_rows(values_only=True)):
+                row_str = [str(c).strip().lower() if c is not None else "" for c in row]
+                # Match table column header row (must contain medicine name and batch, avoiding summary cards like TOTAL MEDICINE ITEMS)
+                if (any("medicine name" in c or "item / drug" in c for c in row_str) or 
+                    (any("medicine" in c or "drug" in c for c in row_str) and any("batch" in c for c in row_str))) and not any("total medicine" in c for c in row_str):
+                    header_idx = r_idx
+                    for c_idx, val in enumerate(row_str):
+                        if "name" in val or "medicine" in val:
+                            col_map["name"] = c_idx
+                        elif "hsn" in val:
+                            col_map["hsn"] = c_idx
+                        elif "batch" in val:
+                            col_map["batch"] = c_idx
+                        elif "stock" in val and "free" not in val:
+                            col_map["stock"] = c_idx
+                        elif "free" in val:
+                            col_map["free"] = c_idx
+                        elif "pack" in val:
+                            col_map["pack"] = c_idx
+                        elif ("cost" in val or "buy" in val or "purchase" in val) and "total" not in val and "cost" not in col_map:
+                            col_map["cost"] = c_idx
+                        elif ("mrp" in val or "sell" in val or "price" in val) and "total" not in val and "mrp" not in col_map:
+                            col_map["mrp"] = c_idx
+                        elif "gst" in val or "tax" in val:
+                            col_map["gst"] = c_idx
+                        elif "mfg" in val or "manufacturing" in val:
+                            col_map["mfg"] = c_idx
+                        elif "exp" in val or "expiry" in val:
+                            col_map["expiry"] = c_idx
+                        elif "package" in val or "packaging" in val:
+                            col_map["packaging"] = c_idx
+                        elif "status" in val:
+                            col_map["status"] = c_idx
+                        elif "s.no" in val or "sno" in val or "sr" in val or "s_no" in val:
+                            col_map["s_no"] = c_idx
+                    break
+                    
+            if header_idx == -1 or "name" not in col_map:
+                col_map = {
+                    "s_no": 1, "name": 2, "hsn": 3, "batch": 4, "stock": 5, "free": 6,
+                    "pack": 7, "cost": 8, "mrp": 9, "gst": 13, "mfg": 14, "expiry": 15,
+                    "packaging": 16, "status": 17
+                }
+                header_idx = 7
+                
+            for r_idx, row in enumerate(ws.iter_rows(values_only=True)):
+                if r_idx <= header_idx:
+                    continue
+                name_idx = col_map.get("name", 2)
+                if name_idx >= len(row):
+                    continue
+                name_val = row[name_idx]
+                if not name_val or not str(name_val).strip():
+                    continue
+                name_clean = str(name_val).strip()
+                if name_clean.lower() in ["medicine name", "name", "total"] or "total medicine" in name_clean.lower():
+                    continue
+                
+                mfg_val = row[col_map.get("mfg", 14)] if col_map.get("mfg", 14) < len(row) else None
+                mfg_d = None
+                if hasattr(mfg_val, "date"):
+                    mfg_d = mfg_val.date()
+                elif isinstance(mfg_val, date):
+                    mfg_d = mfg_val
+                elif isinstance(mfg_val, str) and len(mfg_val) >= 10:
+                    try:
+                        mfg_d = datetime.strptime(mfg_val[:10], "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+                        
+                exp_val = row[col_map.get("expiry", 15)] if col_map.get("expiry", 15) < len(row) else None
+                exp_d = None
+                if hasattr(exp_val, "date"):
+                    exp_d = exp_val.date()
+                elif isinstance(exp_val, date):
+                    exp_d = exp_val
+                elif isinstance(exp_val, str) and len(exp_val) >= 10:
+                    try:
+                        exp_d = datetime.strptime(exp_val[:10], "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+
+                stock_num = 0
+                st_idx = col_map.get("stock", 5)
+                if st_idx < len(row) and row[st_idx] is not None:
+                    try:
+                        stock_num = int(row[st_idx])
+                    except (ValueError, TypeError):
+                        pass
+
+                free_num = 0
+                fr_idx = col_map.get("free", 6)
+                if fr_idx < len(row) and row[fr_idx] is not None:
+                    try:
+                        free_num = int(row[fr_idx])
+                    except (ValueError, TypeError):
+                        pass
+
+                cost_num = 0.0
+                c_idx = col_map.get("cost", 8)
+                if c_idx < len(row) and row[c_idx] is not None:
+                    try:
+                        cost_num = round(float(row[c_idx]), 2)
+                    except (ValueError, TypeError):
+                        pass
+
+                mrp_num = 0.0
+                m_idx = col_map.get("mrp", 9)
+                if m_idx < len(row) and row[m_idx] is not None:
+                    try:
+                        mrp_num = round(float(row[m_idx]), 2)
+                    except (ValueError, TypeError):
+                        pass
+
+                gst_val = 0.0
+                g_idx = col_map.get("gst", 13)
+                if g_idx < len(row) and row[g_idx] is not None:
+                    try:
+                        raw_g = float(row[g_idx])
+                        gst_val = round(raw_g * 100, 1) if raw_g <= 1.0 else round(raw_g, 1)
+                    except (ValueError, TypeError):
+                        pass
+
+                hsn_str = ""
+                h_idx = col_map.get("hsn", 3)
+                if h_idx < len(row) and row[h_idx] is not None:
+                    hsn_str = str(int(row[h_idx])) if isinstance(row[h_idx], (int, float)) and row[h_idx] > 0 else str(row[h_idx]).strip()
+
+                batch_str = ""
+                b_idx = col_map.get("batch", 4)
+                if b_idx < len(row) and row[b_idx] is not None:
+                    batch_str = str(row[b_idx]).strip()
+                    if batch_str.endswith(".0"):
+                        batch_str = batch_str[:-2]
+
+                pkg_str = ""
+                p_idx = col_map.get("packaging", 16)
+                if p_idx < len(row) and row[p_idx] is not None:
+                    pkg_str = str(row[p_idx]).strip()
+
+                status_str = "In Stock"
+                s_idx = col_map.get("status", 17)
+                if s_idx < len(row) and row[s_idx] is not None:
+                    status_str = str(row[s_idx]).strip()
+
+                parsed_rows.append({
+                    "s_no": r_idx - header_idx,
+                    "name": str(name_val).strip(),
+                    "hsn": hsn_str,
+                    "batch": batch_str,
+                    "stock": stock_num,
+                    "free": free_num,
+                    "pack": 10,
+                    "cost": cost_num,
+                    "mrp": mrp_num,
+                    "gst": gst_val,
+                    "mfg": mfg_d,
+                    "expiry": exp_d,
+                    "packaging": pkg_str,
+                    "status": status_str,
+                })
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to read Excel workbook: {str(e)}")
+            
+    elif filename.endswith(".csv"):
+        try:
+            csv_str = contents.decode("utf-8", errors="ignore")
+            reader = csv.reader(io.StringIO(csv_str))
+            raw_rows = list(reader)
+            if not raw_rows:
+                raise HTTPException(status_code=400, detail="Uploaded CSV file is empty")
+            
+            header_idx = -1
+            col_map = {}
+            for r_idx, row in enumerate(raw_rows):
+                row_str = [str(c).strip().lower() for c in row]
+                if any("medicine" in c or "drug" in c or "name" in c for c in row_str) and any("stock" in c or "batch" in c for c in row_str):
+                    header_idx = r_idx
+                    for c_idx, val in enumerate(row_str):
+                        if "name" in val or "medicine" in val:
+                            col_map["name"] = c_idx
+                        elif "hsn" in val:
+                            col_map["hsn"] = c_idx
+                        elif "batch" in val:
+                            col_map["batch"] = c_idx
+                        elif "stock" in val and "free" not in val:
+                            col_map["stock"] = c_idx
+                        elif "free" in val:
+                            col_map["free"] = c_idx
+                        elif "pack" in val:
+                            col_map["pack"] = c_idx
+                        elif ("cost" in val or "buy" in val or "purchase" in val) and "total" not in val and "cost" not in col_map:
+                            col_map["cost"] = c_idx
+                        elif ("mrp" in val or "sell" in val or "price" in val) and "total" not in val and "mrp" not in col_map:
+                            col_map["mrp"] = c_idx
+                        elif "gst" in val or "tax" in val:
+                            col_map["gst"] = c_idx
+                        elif "mfg" in val or "manufacturing" in val:
+                            col_map["mfg"] = c_idx
+                        elif "exp" in val or "expiry" in val:
+                            col_map["expiry"] = c_idx
+                        elif "package" in val or "packaging" in val:
+                            col_map["packaging"] = c_idx
+                        elif "status" in val:
+                            col_map["status"] = c_idx
+                    break
+                    
+            if header_idx == -1 or "name" not in col_map:
+                header_idx = 0
+                col_map = {"name": 0, "batch": 1, "stock": 2, "cost": 3, "mrp": 4}
+                
+            for r_idx, row in enumerate(raw_rows):
+                if r_idx <= header_idx:
+                    continue
+                name_idx = col_map.get("name", 0)
+                if name_idx >= len(row) or not row[name_idx].strip():
+                    continue
+                    
+                stock_num = int(row[col_map["stock"]]) if "stock" in col_map and col_map["stock"] < len(row) and row[col_map["stock"]].strip().isdigit() else 0
+                cost_num = float(row[col_map["cost"]]) if "cost" in col_map and col_map["cost"] < len(row) and row[col_map["cost"]].replace(".", "", 1).isdigit() else 0.0
+                mrp_num = float(row[col_map["mrp"]]) if "mrp" in col_map and col_map["mrp"] < len(row) and row[col_map["mrp"]].replace(".", "", 1).isdigit() else 0.0
+                
+                parsed_rows.append({
+                    "s_no": r_idx - header_idx,
+                    "name": row[name_idx].strip(),
+                    "hsn": row[col_map["hsn"]].strip() if "hsn" in col_map and col_map["hsn"] < len(row) else "",
+                    "batch": row[col_map["batch"]].strip() if "batch" in col_map and col_map["batch"] < len(row) else "",
+                    "stock": stock_num,
+                    "free": int(row[col_map["free"]]) if "free" in col_map and col_map["free"] < len(row) and row[col_map["free"]].strip().isdigit() else 0,
+                    "pack": 10,
+                    "cost": cost_num,
+                    "mrp": mrp_num,
+                    "gst": float(row[col_map["gst"]]) if "gst" in col_map and col_map["gst"] < len(row) and row[col_map["gst"]].replace(".", "", 1).isdigit() else 0.0,
+                    "mfg": None,
+                    "expiry": None,
+                    "packaging": row[col_map["packaging"]].strip() if "packaging" in col_map and col_map["packaging"] < len(row) else "",
+                    "status": "In Stock",
+                })
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to read CSV file: {str(e)}")
+    else:
+        raise HTTPException(status_code=400, detail="Only Excel (.xlsx, .xls) and CSV (.csv) files are supported")
+
+    # Validation & Duplicate Check
+    valid_records = []
+    errors = []
+    duplicates = []
+    
+    # Pre-fetch existing medicines & batches from DB
+    existing_meds = {m.name.strip().upper(): m for m in db.query(Medicine).options(joinedload(Medicine.batches)).all()}
+    
+    for r in parsed_rows:
+        if not r["name"]:
+            errors.append(f"Row {r['s_no']}: Medicine name is missing.")
+            continue
+        if r["stock"] < 0:
+            errors.append(f"Row {r['s_no']} ({r['name']}): Stock cannot be negative.")
+            continue
+        if r["cost"] < 0 or r["mrp"] < 0:
+            errors.append(f"Row {r['s_no']} ({r['name']}): Price cannot be negative.")
+            continue
+            
+        med_upper = r["name"].upper()
+        is_existing_med = med_upper in existing_meds
+        is_dup_batch = False
+        if is_existing_med:
+            for b in existing_meds[med_upper].batches or []:
+                if b.batch_number and r["batch"] and b.batch_number.upper() == r["batch"].upper():
+                    is_dup_batch = True
+                    break
+        if is_dup_batch:
+            duplicates.append(f"{r['name']} - Batch {r['batch']}")
+            
+        valid_records.append({
+            **r,
+            "is_existing_medicine": is_existing_med,
+            "is_duplicate_batch": is_dup_batch,
+        })
+        
+    if preview_only:
+        return {
+            "preview": True,
+            "filename": file.filename,
+            "total_rows_found": len(parsed_rows),
+            "valid_records_count": len(valid_records),
+            "duplicates_count": len(duplicates),
+            "errors_count": len(errors),
+            "errors": errors[:15],
+            "sample_rows": valid_records[:20],
+        }
+        
+    # Execute Database Upsert inside transaction
+    new_meds_count = 0
+    new_batches_count = 0
+    updated_batches_count = 0
+    
+    # Find max existing medicine index
+    max_med_idx = 100
+    for m in existing_meds.values():
+        if m.id and m.id.startswith("MED-"):
+            try:
+                num = int(m.id.split("-")[1])
+                if num > max_med_idx:
+                    max_med_idx = num
+            except Exception:
+                pass
+                
+    max_batch_idx = 100
+    for b in db.query(MedicineBatch.id).all():
+        if b[0] and b[0].startswith("BATCH-"):
+            try:
+                num = int(b[0].split("-")[1])
+                if num > max_batch_idx:
+                    max_batch_idx = num
+            except Exception:
+                pass
+
+    for r in valid_records:
+        med_upper = r["name"].upper()
+        med = existing_meds.get(med_upper)
+        
+        if not med:
+            max_med_idx += 1
+            med_id = f"MED-{max_med_idx}"
+            half_gst = round(r["gst"] / 2.0, 2)
+            
+            med = Medicine(
+                id=med_id,
+                name=r["name"],
+                generic_name=r["name"],
+                category="General Medicine",
+                dosage_form="Tablet",
+                strength="",
+                pack_size=r["pack"],
+                stock_qty=r["stock"],
+                free_qty=r["free"],
+                min_stock_level=20,
+                reorder_level=20,
+                unit_price=r["mrp"],
+                selling_price=Decimal(str(r["mrp"])),
+                cost_price=r["cost"],
+                purchase_price=Decimal(str(r["cost"])),
+                mrp=Decimal(str(r["mrp"])),
+                gst_percent=r["gst"],
+                cgst_percent=Decimal(str(half_gst)),
+                sgst_percent=Decimal(str(half_gst)),
+                igst_percent=Decimal("0.00"),
+                batch_no=r["batch"],
+                expiry_date=r["expiry"].strftime("%Y-%m-%d") if r["expiry"] else "",
+                manufacturing_date=r["mfg"],
+                manufacturer="Standard Pharma",
+                rack_location="Shelf A-1",
+                hsn_code=r["hsn"],
+                packaging_breakdown=r["packaging"],
+                sku=f"SKU-{med_id}",
+                status=r["status"],
+                s_no=r["s_no"],
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow(),
+            )
+            db.add(med)
+            db.flush()
+            existing_meds[med_upper] = med
+            new_meds_count += 1
+            
+        # Check if batch exists
+        target_batch = None
+        for b in med.batches or []:
+            if b.batch_number and r["batch"] and b.batch_number.upper() == r["batch"].upper():
+                target_batch = b
+                break
+                
+        half_gst = round(r["gst"] / 2.0, 2)
+        tot_c = round(r["stock"] * r["cost"], 2)
+        tot_m = round(r["stock"] * r["mrp"], 2)
+        m_pct = round(((tot_m - tot_c) / tot_m * 100), 2) if tot_m > 0 else 0.0
+
+        if target_batch:
+            # Update existing batch stock safely
+            target_batch.batch_quantity += r["stock"]
+            target_batch.free_quantity += r["free"]
+            target_batch.purchase_price = Decimal(str(r["cost"]))
+            target_batch.mrp = Decimal(str(r["mrp"]))
+            target_batch.selling_price = Decimal(str(r["mrp"]))
+            target_batch.total_cost = Decimal(str(target_batch.batch_quantity * r["cost"]))
+            target_batch.total_mrp = Decimal(str(target_batch.batch_quantity * r["mrp"]))
+            target_batch.margin_percent = Decimal(str(m_pct))
+            target_batch.updated_at = datetime.utcnow()
+            updated_batches_count += 1
+        else:
+            # Create new batch under medicine
+            max_batch_idx += 1
+            b_id = f"BATCH-{max_batch_idx}"
+            new_batch = MedicineBatch(
+                id=b_id,
+                medicine_id=med.id,
+                batch_number=r["batch"] or f"BAT-{max_batch_idx}",
+                hsn_code=r["hsn"],
+                batch_quantity=r["stock"],
+                free_quantity=r["free"],
+                pack_size=r["pack"],
+                purchase_price=Decimal(str(r["cost"])),
+                mrp=Decimal(str(r["mrp"])),
+                selling_price=Decimal(str(r["mrp"])),
+                cgst_percent=Decimal(str(half_gst)),
+                sgst_percent=Decimal(str(half_gst)),
+                igst_percent=Decimal("0.00"),
+                manufacturing_date=r["mfg"],
+                expiry_date=r["expiry"],
+                minimum_stock_level=20,
+                stock_status=r["status"],
+                s_no=r["s_no"],
+                packaging_breakdown=r["packaging"],
+                total_cost=Decimal(str(tot_c)),
+                total_mrp=Decimal(str(tot_m)),
+                margin_percent=Decimal(str(m_pct)),
+                gst_rate=Decimal(str(r["gst"])),
+                created_at=datetime.utcnow(),
+                updated_at=datetime.utcnow(),
+            )
+            db.add(new_batch)
+            if not med.batches:
+                med.batches = []
+            med.batches.append(new_batch)
+            new_batches_count += 1
+
+        med.recalculate_stock_and_status()
+
+    db.commit()
+    fast_cache.invalidate_prefix("pharmacy")
+    fast_cache.invalidate_prefix("dashboard")
+    
+    return {
+        "success": True,
+        "message": f"Successfully processed {len(valid_records)} records.",
+        "total_records": len(parsed_rows),
+        "imported_records": len(valid_records),
+        "new_medicines_created": new_meds_count,
+        "new_batches_created": new_batches_count,
+        "existing_batches_updated": updated_batches_count,
+        "errors_count": len(errors),
+        "errors": errors,
+    }

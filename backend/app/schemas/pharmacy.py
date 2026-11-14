@@ -22,6 +22,12 @@ class MedicineBatchBase(BaseModel):
     expiry_date: Optional[date] = None
     minimum_stock_level: Optional[int] = 20
     stock_status: Optional[str] = "Active"
+    s_no: Optional[int] = None
+    packaging_breakdown: Optional[str] = None
+    total_cost: Optional[float] = 0.0
+    total_mrp: Optional[float] = 0.0
+    margin_percent: Optional[float] = 0.0
+    gst_rate: Optional[float] = 0.0
 
 
 class MedicineBatchCreate(MedicineBatchBase):
@@ -45,6 +51,12 @@ class MedicineBatchUpdate(BaseModel):
     expiry_date: Optional[date] = None
     minimum_stock_level: Optional[int] = None
     stock_status: Optional[str] = None
+    s_no: Optional[int] = None
+    packaging_breakdown: Optional[str] = None
+    total_cost: Optional[float] = None
+    total_mrp: Optional[float] = None
+    margin_percent: Optional[float] = None
+    gst_rate: Optional[float] = None
 
 
 class MedicineBatchResponse(MedicineBatchBase):
@@ -95,6 +107,11 @@ class MedicineBase(BaseModel):
     rack_location: Optional[str] = "Shelf A-1"
     sku: Optional[str] = None
     status: Optional[str] = "In Stock"
+    s_no: Optional[int] = None
+    packaging_breakdown: Optional[str] = None
+    total_cost: Optional[float] = 0.0
+    total_mrp: Optional[float] = 0.0
+    gst_rate: Optional[float] = 0.0
     purchase_value: Optional[float] = 0.0
     retail_value: Optional[float] = 0.0
     gross_margin: Optional[float] = 0.0

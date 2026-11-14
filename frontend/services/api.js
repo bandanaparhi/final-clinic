@@ -992,6 +992,16 @@ export function normalizeMedicine(m) {
     gross_margin: m.gross_margin ?? m.grossMargin ?? Math.max(0, (m.retail_value ?? (stockQty * (m.unit_price ?? 0))) - (m.purchase_value ?? (stockQty * (m.cost_price ?? 0)))),
     marginPercent: m.margin_percent ?? m.marginPercent ?? 0,
     margin_percent: m.margin_percent ?? m.marginPercent ?? 0,
+    sNo: m.s_no ?? m.sNo ?? null,
+    s_no: m.s_no ?? m.sNo ?? null,
+    packagingBreakdown: m.packaging_breakdown || m.packagingBreakdown || m.packaging || '',
+    packaging_breakdown: m.packaging_breakdown || m.packagingBreakdown || m.packaging || '',
+    totalCost: m.total_cost ?? m.totalCost ?? (stockQty * (m.cost_price ?? m.purchase_price ?? 0)),
+    total_cost: m.total_cost ?? m.totalCost ?? (stockQty * (m.cost_price ?? m.purchase_price ?? 0)),
+    totalMrp: m.total_mrp ?? m.totalMrp ?? (stockQty * (m.unit_price ?? m.selling_price ?? 0)),
+    total_mrp: m.total_mrp ?? m.totalMrp ?? (stockQty * (m.unit_price ?? m.selling_price ?? 0)),
+    gstRate: m.gst_rate ?? m.gstRate ?? (m.gst_percent ?? 12),
+    gst_rate: m.gst_rate ?? m.gstRate ?? (m.gst_percent ?? 12),
   };
 }
 
@@ -1153,6 +1163,27 @@ export async function deleteMedicine(medId) {
     return res.ok;
   } catch (err) {
     console.error('Error deleting medicine:', err);
+    throw err;
+  }
+}
+
+export async function importMedicines(file, previewOnly = false) {
+  try {
+    const formData = new FormData();
+    formData.append('file', file);
+    const qs = previewOnly ? '?preview_only=true' : '';
+    const res = await requestApi(`/pharmacy/import${qs}`, {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Import failed: ${err}`);
+    }
+    const data = await res.json();
+    return data;
+  } catch (err) {
+    console.error('Error importing medicines:', err);
     throw err;
   }
 }

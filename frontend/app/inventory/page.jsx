@@ -16,9 +16,13 @@ import {
   TrendingUp,
   Boxes,
   Percent,
+  Upload,
+  Eye,
 } from 'lucide-react';
 import StockInDrawer from '@/components/pharmacy/StockInDrawer';
 import ManageMedicinePriceModal from '@/components/inventory/ManageMedicinePriceModal';
+import InventoryItemDetailsDrawer from '@/components/inventory/InventoryItemDetailsDrawer';
+import ImportMedicineModal from '@/components/inventory/ImportMedicineModal';
 import { getMedicines, receiveStockIn, updateMedicine, getCachedData } from '@/services/api';
 
 export default function InventoryPage() {
@@ -30,6 +34,9 @@ export default function InventoryPage() {
   const [selectedMedId, setSelectedMedId] = useState(null);
   const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
   const [priceTargetMedicine, setPriceTargetMedicine] = useState(null);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [detailsItem, setDetailsItem] = useState(null);
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
   const showToast = (msg) => {
@@ -126,14 +133,40 @@ export default function InventoryPage() {
         const matchName = item.name?.toLowerCase().includes(q);
         const matchCat = item.category?.toLowerCase().includes(q);
         const matchBatch = (item.batchNumber || item.batch_no)?.toLowerCase().includes(q);
-        if (!matchName && !matchCat && !matchBatch) return false;
+        const matchHsn = (item.hsnCode || item.hsn_code)?.toLowerCase().includes(q);
+        const matchId = (item.id)?.toLowerCase().includes(q);
+        const matchPackaging = (item.packagingBreakdown || item.packaging_breakdown || item.packaging)?.toLowerCase().includes(q);
+        const matchInBatches = (item.batches || []).some((b) =>
+          b.batch_number?.toLowerCase().includes(q) ||
+          b.id?.toLowerCase().includes(q) ||
+          b.hsn_code?.toLowerCase().includes(q) ||
+          b.packaging_breakdown?.toLowerCase().includes(q)
+        );
+        if (!matchName && !matchCat && !matchBatch && !matchHsn && !matchId && !matchPackaging && !matchInBatches) return false;
       }
       const stock = Number(item.stockQuantity ?? item.stock_qty ?? 0);
       const min = Number(item.minimumStock ?? item.reorder_level ?? 20);
 
+      // Expiry check
+      const expStr = item.expiryDate || item.expiry_date;
+      const today = new Date();
+      let isExpired = false;
+      let isExpiringSoon = false;
+      if (expStr) {
+        const expDate = new Date(expStr);
+        if (!isNaN(expDate.getTime())) {
+          const diffDays = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
+          if (diffDays < 0) isExpired = true;
+          else if (diffDays <= 90) isExpiringSoon = true;
+        }
+      }
+
       if (filterType === 'LOW_STOCK') return stock > 0 && stock <= min;
       if (filterType === 'OUT_OF_STOCK') return stock === 0;
       if (filterType === 'IN_STOCK') return stock > min;
+      if (filterType === 'EXPIRED') return isExpired;
+      if (filterType === 'EXPIRING_SOON') return isExpiringSoon;
+      if (filterType === 'SAFE') return !isExpired && !isExpiringSoon && stock > 0;
       return true;
     });
   }, [medicines, search, filterType]);
@@ -158,6 +191,14 @@ export default function InventoryPage() {
             <p className="text-[11px] text-slate-500">Live storage &amp; pricing monitoring from PostgreSQL database</p>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors shadow-2xs shrink-0"
+              title="Import Excel (.xlsx) or CSV (.csv) database"
+            >
+              <Upload className="w-3.5 h-3.5 text-[#087E80]" />
+              <span>Import Excel / CSV</span>
+            </button>
             <Link
               href="/pharmacy"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
@@ -243,26 +284,31 @@ export default function InventoryPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search item by name, category, or batch..."
+              placeholder="Search by name, batch, HSN, medicine ID, or packaging..."
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
             />
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            {['ALL', 'LOW_STOCK', 'OUT_OF_STOCK', 'IN_STOCK'].map((type) => (
+            {[
+              { id: 'ALL', label: 'All Items' },
+              { id: 'LOW_STOCK', label: 'Low Stock' },
+              { id: 'OUT_OF_STOCK', label: 'Out of Stock' },
+              { id: 'IN_STOCK', label: 'Adequate Stock' },
+              { id: 'EXPIRING_SOON', label: 'Expiring Soon' },
+              { id: 'EXPIRED', label: 'Expired' },
+              { id: 'SAFE', label: 'Safe Stock' },
+            ].map((f) => (
               <button
-                key={type}
-                onClick={() => setFilterType(type)}
+                key={f.id}
+                onClick={() => setFilterType(f.id)}
                 className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
-                  filterType === type
+                  filterType === f.id
                     ? 'bg-[#087E80] text-white'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                 }`}
               >
-                {type === 'ALL' && 'All Items'}
-                {type === 'LOW_STOCK' && 'Low Stock'}
-                {type === 'OUT_OF_STOCK' && 'Out of Stock'}
-                {type === 'IN_STOCK' && 'Adequate Stock'}
+                {f.label}
               </button>
             ))}
           </div>
@@ -396,15 +442,26 @@ export default function InventoryPage() {
                           )}
                         </td>
 
-                        {/* Actions: Manage Price & Restock */}
+                        {/* Actions: Details, Manage Price & Restock */}
                         <td className="py-3 text-right">
-                          <div className="flex items-center justify-end gap-2">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              onClick={() => {
+                                setDetailsItem(item);
+                                setIsDetailsOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors"
+                              title="View Full Item Details"
+                            >
+                              <Eye className="w-3 h-3 text-[#087E80]" />
+                              <span>Details</span>
+                            </button>
                             <button
                               onClick={() => {
                                 setPriceTargetMedicine(item);
                                 setIsPriceModalOpen(true);
                               }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors"
                               title="Edit Buy &amp; Sell Prices"
                             >
                               <Tag className="w-3 h-3" />
@@ -449,6 +506,30 @@ export default function InventoryPage() {
           medicines={medicines}
           selectedMedicineId={selectedMedId}
           onSubmitStockIn={handleConfirmStockIn}
+        />
+
+        {/* View Details Drawer */}
+        <InventoryItemDetailsDrawer
+          isOpen={isDetailsOpen}
+          onClose={() => {
+            setIsDetailsOpen(false);
+            setDetailsItem(null);
+          }}
+          item={detailsItem}
+          onManagePrice={(med) => {
+            setPriceTargetMedicine(med);
+            setIsPriceModalOpen(true);
+          }}
+        />
+
+        {/* Import Excel / CSV Modal */}
+        <ImportMedicineModal
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          onImportSuccess={() => {
+            showToast('Medicine database imported successfully!');
+            loadInventory();
+          }}
         />
       </div>
     </DashboardLayout>
