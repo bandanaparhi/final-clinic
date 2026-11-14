@@ -594,10 +594,12 @@ export function normalizeDoctor(doc) {
   };
 }
 
-export async function getDoctors() {
+export async function getDoctors(options = {}) {
   const cacheKey = 'doctors:list';
-  const cached = getCachedData(cacheKey);
-  if (cached) return cached;
+  if (!options?.bypassCache) {
+    const cached = getCachedData(cacheKey);
+    if (cached) return cached;
+  }
 
   try {
     const res = await requestApi('/doctors/', {
@@ -615,7 +617,7 @@ export async function getDoctors() {
   }
 }
 
-export async function getDoctorById(doctorId) {
+export async function getDoctorById(doctorId, options = {}) {
   try {
     if (!doctorId) return null;
     const res = await requestApi(`/doctors/${doctorId}`, {
@@ -926,7 +928,13 @@ export async function updateDoctor(doctorId, doctorData) {
     const updated = await res.json();
     invalidateClientCache('doctors');
     invalidateClientCache('dashboard');
-    return normalizeDoctor(updated);
+    const normalized = normalizeDoctor(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('clinic:doctor_updated', { detail: normalized }));
+      } catch (_) {}
+    }
+    return normalized;
   } catch (err) {
     console.error('Error updating doctor:', err);
     throw err;
@@ -957,7 +965,13 @@ export async function updateDoctorStatus(doctorId, status, available) {
     const updated = await res.json();
     invalidateClientCache('doctors');
     invalidateClientCache('dashboard');
-    return normalizeDoctor(updated);
+    const normalized = normalizeDoctor(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('clinic:doctor_updated', { detail: normalized }));
+      } catch (_) {}
+    }
+    return normalized;
   } catch (err) {
     console.error(`Error updating doctor status ${doctorId}:`, err);
     throw err;
@@ -1000,7 +1014,13 @@ export async function uploadDoctorPhoto(doctorId, photo) {
     const updated = await res.json();
     invalidateClientCache('doctors');
     invalidateClientCache('dashboard');
-    return normalizeDoctor(updated);
+    const normalized = normalizeDoctor(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('clinic:doctor_updated', { detail: normalized }));
+      } catch (_) {}
+    }
+    return normalized;
   } catch (err) {
     console.error('Error uploading doctor photo:', err);
     throw err;

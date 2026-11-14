@@ -620,6 +620,12 @@ def update_doctor(
                     )
                 )
             setattr(doc, field, value)
+            if isinstance(value, (list, dict)):
+                from sqlalchemy.orm.attributes import flag_modified
+                try:
+                    flag_modified(doc, field)
+                except Exception:
+                    pass
 
     for entry in audit_entries:
         db.add(entry)

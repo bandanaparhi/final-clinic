@@ -44,6 +44,7 @@ import {
   getAppointments,
   getPatients,
   getDoctors,
+  getDoctorById,
   getMedicines,
   createConsultation,
   getConsultations,
@@ -142,10 +143,26 @@ function ConsultationContent() {
   const [medicinesDb, setMedicinesDb] = useState([]);
   const [historyList, setHistoryList] = useState([]);
 
+  const isDoctorUser =
+    (currentUser?.role || '').toLowerCase() === 'doctor' ||
+    (currentUser?.role_name || '').toLowerCase() === 'doctor' ||
+    Boolean(currentUser?.doctor_id);
+
   // Top Level View Mode: 'table' (Consultation Table) vs 'console' (Clinical Console)
   const [viewMode, setViewMode] = useState(
-    appointmentIdParam || patientIdParam ? 'console' : 'table'
+    appointmentIdParam || patientIdParam || isDoctorUser ? 'console' : 'table'
   );
+
+  useEffect(() => {
+    if (currentUser) {
+      const isDoc =
+        (currentUser.role || '').toLowerCase() === 'doctor' ||
+        Boolean(currentUser.doctor_id);
+      if (isDoc && !appointmentIdParam && !patientIdParam) {
+        setViewMode('console');
+      }
+    }
+  }, [currentUser, appointmentIdParam, patientIdParam]);
   const [allAppointments, setAllAppointments] = useState([]);
   const [allConsultationsDb, setAllConsultationsDb] = useState([]);
   const [tableDoctorFilter, setTableDoctorFilter] = useState('ALL');
@@ -466,7 +483,11 @@ function ConsultationContent() {
 
   const handleDoctorChange = async (newDocId) => {
     setSelectedDoctorId(newDocId);
-    const docObj = (allDoctors || []).find((d) => d.id === newDocId);
+    let docObj = (allDoctors || []).find((d) => d.id === newDocId);
+    try {
+      const freshDoc = await getDoctorById(newDocId);
+      if (freshDoc) docObj = freshDoc;
+    } catch (e) {}
     if (docObj) {
       setConsultingDoctor(docObj);
     }
@@ -486,13 +507,17 @@ function ConsultationContent() {
       const aptOpts = forceRefresh ? { bypassCache: true } : {};
       const [apts, docs, cns] = await Promise.all([
         getAppointments(aptOpts, aptOpts),
-        getDoctors(),
+        getDoctors({ bypassCache: forceRefresh }),
         getConsultations({ doctor_id: 'ALL' }).catch(() => []),
       ]);
       setAllAppointments(apts || []);
       setAllDoctors(docs || []);
       setAllConsultationsDb(cns || []);
       if (consultingDoctor?.id) {
+        const freshInDocs = (docs || []).find((d) => d.id === consultingDoctor.id);
+        if (freshInDocs) {
+          setConsultingDoctor(freshInDocs);
+        }
         await loadTodayQueueForDoctor(consultingDoctor.id, forceRefresh);
       }
     } catch (e) {
@@ -510,7 +535,7 @@ function ConsultationContent() {
         const [aptsData, ptsData, docsData, medsData, cnsData] = await Promise.all([
           getAppointments(),
           getPatients(),
-          getDoctors(),
+          getDoctors({ bypassCache: true }),
           getMedicines(),
           getConsultations({ doctor_id: 'ALL' }).catch(() => []),
         ]);
@@ -531,13 +556,23 @@ function ConsultationContent() {
 
         let targetDoctor = null;
         if (isDocRole) {
+          const userEmail = (currentUser?.email || '').toLowerCase().trim();
+          const userName = (currentUser?.full_name || '')
+            .toLowerCase()
+            .replace('dr. ', '')
+            .replace('dr.', '')
+            .trim();
+
           targetDoctor =
-            (docsData || []).find(
-              (d) =>
-                d.id === currentUser?.doctor_id ||
-                d.name?.toLowerCase() === (currentUser?.full_name || '').toLowerCase() ||
-                d.email?.toLowerCase() === (currentUser?.email || '').toLowerCase()
-            ) || docsData?.[0];
+            (docsData || []).find((d) => {
+              if (currentUser?.doctor_id && d.id === currentUser.doctor_id) return true;
+              if (userEmail && (d.email || '').toLowerCase().trim() === userEmail) return true;
+              if (userName) {
+                const docClean = (d.name || '').toLowerCase().replace('dr. ', '').replace('dr.', '').trim();
+                return docClean.includes(userName) || userName.includes(docClean);
+              }
+              return false;
+            }) || docsData?.[0];
         } else {
           // If appointmentIdParam was supplied, check doctor in that appointment
           const paramApt = (aptsData || []).find((a) => a.id === appointmentIdParam);
@@ -545,11 +580,33 @@ function ConsultationContent() {
             targetDoctor = (docsData || []).find((d) => d.id === paramApt.doctor_id);
           }
           if (!targetDoctor) {
-            targetDoctor = docsData?.[0];
+            // Check if Super Admin name matches any doctor (e.g. Dr. Abhisek Anand matches Dr. Abhishek Anand DOC-108)
+            const adminName = (currentUser?.full_name || '')
+              .toLowerCase()
+              .replace('dr. ', '')
+              .replace('dr.', '')
+              .trim();
+            if (adminName) {
+              targetDoctor = (docsData || []).find((d) => {
+                const docClean = (d.name || '').toLowerCase().replace('dr. ', '').replace('dr.', '').trim();
+                return docClean.includes('abhis') || adminName.includes(docClean) || docClean.includes(adminName);
+              });
+            }
+            if (!targetDoctor) {
+              targetDoctor = docsData?.[0];
+            }
           }
         }
 
-        if (targetDoctor) {
+        if (targetDoctor?.id) {
+          try {
+            const freshDoc = await getDoctorById(targetDoctor.id);
+            if (freshDoc) {
+              targetDoctor = freshDoc;
+            }
+          } catch (docErr) {
+            console.warn('Failed to fetch fresh doctor record:', docErr);
+          }
           setConsultingDoctor(targetDoctor);
           setSelectedDoctorId(targetDoctor.id);
         }
@@ -586,10 +643,14 @@ function ConsultationContent() {
             doctorTodayApts.find((a) => a.status === 'Scheduled') ||
             doctorTodayApts[0];
         } else if (aptsData && aptsData.length > 0) {
-          targetApt =
-            aptsData.find((a) => a.status === 'In Consultation') ||
-            aptsData.find((a) => a.status === 'Scheduled') ||
-            aptsData[0];
+          if (isDocRole) {
+            targetApt = (aptsData || []).find((a) => a.doctor_id === targetDoctor?.id);
+          } else {
+            targetApt =
+              aptsData.find((a) => a.status === 'In Consultation') ||
+              aptsData.find((a) => a.status === 'Scheduled') ||
+              aptsData[0];
+          }
         }
 
         if (targetApt) {
@@ -597,6 +658,15 @@ function ConsultationContent() {
         } else if (ptsData && ptsData.length > 0) {
           const firstPt = ptsData[0];
           setPatient(firstPt);
+          setAppointment(null);
+          setConsultationId(null);
+          setConsultationStatus('draft');
+          setComplaints('');
+          setDiagnosisPrimary(firstPt.diagnosis || '');
+          setDiagnosisSecondary('');
+          setDiagnosisNotes('');
+          setAdvice('');
+          setPrescriptions([]);
           if (firstPt.vitals && typeof firstPt.vitals === 'object') {
             setVitals((prev) => ({ ...prev, ...firstPt.vitals }));
           }
@@ -627,6 +697,16 @@ function ConsultationContent() {
   useEffect(() => {
     let isSubscribed = true;
 
+    const handleDoctorUpdated = (e) => {
+      if (!isSubscribed) return;
+      const updatedDoc = e.detail;
+      if (!updatedDoc) return;
+      setAllDoctors((prev) => prev.map((d) => (d.id === updatedDoc.id ? updatedDoc : d)));
+      if (consultingDoctor?.id === updatedDoc.id) {
+        setConsultingDoctor(updatedDoc);
+      }
+    };
+
     const handleRealtimeUpdate = (e) => {
       if (!isSubscribed) return;
       const detail = e.detail || {};
@@ -652,6 +732,7 @@ function ConsultationContent() {
       }
     };
 
+    window.addEventListener('clinic:doctor_updated', handleDoctorUpdated);
     window.addEventListener('clinic:appointment_created', handleRealtimeUpdate);
     window.addEventListener('clinic:appointment_updated', handleRealtimeUpdate);
     window.addEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
@@ -668,10 +749,16 @@ function ConsultationContent() {
     }, 3000);
 
     // Immediate sync on tab focus or visibility change
-    const handleVisibilityOrFocus = () => {
+    const handleVisibilityOrFocus = async () => {
       if (!isSubscribed) return;
       const targetDocId = consultingDoctor?.id || selectedDoctorId;
       if (targetDocId) {
+        try {
+          const freshDoc = await getDoctorById(targetDocId);
+          if (freshDoc && isSubscribed) {
+            setConsultingDoctor(freshDoc);
+          }
+        } catch (_) {}
         loadTodayQueueForDoctor(targetDocId, true);
       }
       refreshAllConsultations(true);
@@ -682,6 +769,7 @@ function ConsultationContent() {
 
     return () => {
       isSubscribed = false;
+      window.removeEventListener('clinic:doctor_updated', handleDoctorUpdated);
       window.removeEventListener('clinic:appointment_created', handleRealtimeUpdate);
       window.removeEventListener('clinic:appointment_updated', handleRealtimeUpdate);
       window.removeEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
@@ -758,23 +846,27 @@ function ConsultationContent() {
 
   // Dynamic Quick Select Presets customized per Consulting Doctor
   const activeQuickComplaints = useMemo(() => {
-    if (
-      consultingDoctor?.quick_complaints &&
-      Array.isArray(consultingDoctor.quick_complaints) &&
-      consultingDoctor.quick_complaints.length > 0
-    ) {
-      return consultingDoctor.quick_complaints;
+    const raw = consultingDoctor?.quick_complaints;
+    const arr = Array.isArray(raw)
+      ? raw
+      : typeof raw === 'string'
+      ? (() => { try { return JSON.parse(raw); } catch (e) { return []; } })()
+      : [];
+    if (arr.length > 0) {
+      return arr.filter(Boolean);
     }
     return COMMON_COMPLAINTS;
   }, [consultingDoctor?.quick_complaints]);
 
   const activeQuickAdvice = useMemo(() => {
-    if (
-      consultingDoctor?.quick_advice &&
-      Array.isArray(consultingDoctor.quick_advice) &&
-      consultingDoctor.quick_advice.length > 0
-    ) {
-      return consultingDoctor.quick_advice;
+    const raw = consultingDoctor?.quick_advice;
+    const arr = Array.isArray(raw)
+      ? raw
+      : typeof raw === 'string'
+      ? (() => { try { return JSON.parse(raw); } catch (e) { return []; } })()
+      : [];
+    if (arr.length > 0) {
+      return arr.filter(Boolean);
     }
     return COMMON_ADVICE;
   }, [consultingDoctor?.quick_advice]);
@@ -1208,9 +1300,21 @@ function ConsultationContent() {
       };
     }
     await selectAppointmentFromQueue(targetApt);
-    if (row.doctorId) {
-      const doc = (allDoctors || []).find((d) => d.id === row.doctorId);
-      if (doc) setConsultingDoctor(doc);
+    const isDoc =
+      (currentUser?.role || '').toLowerCase() === 'doctor' ||
+      (currentUser?.role_name || '').toLowerCase() === 'doctor' ||
+      Boolean(currentUser?.doctor_id);
+
+    if (!isDoc && row.doctorId) {
+      let doc = (allDoctors || []).find((d) => d.id === row.doctorId);
+      try {
+        const freshDoc = await getDoctorById(row.doctorId);
+        if (freshDoc) doc = freshDoc;
+      } catch (_) {}
+      if (doc) {
+        setConsultingDoctor(doc);
+        setSelectedDoctorId(doc.id);
+      }
     }
     setViewMode('console');
     window.scrollTo({ top: 0, behavior: 'smooth' });
