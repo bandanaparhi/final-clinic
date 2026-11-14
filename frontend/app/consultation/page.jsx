@@ -2903,36 +2903,21 @@ function ConsultationContent() {
                 </h3>
               </div>
               <span className="text-[11px] font-bold text-slate-600">
-                Primary condition &amp; differential diagnoses
+                Primary clinical condition
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-black text-black mb-1">
-                  Primary Clinical Diagnosis <span className="text-rose-600">*</span>:
-                </label>
-                <input
-                  type="text"
-                  value={diagnosisPrimary}
-                  onChange={(e) => setDiagnosisPrimary(e.target.value)}
-                  placeholder="e.g. Acute Viral Upper Respiratory Infection, Allergic Bronchitis"
-                  className="w-full px-3.5 py-2 text-xs font-black text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-black text-black mb-1">
-                  Secondary / Additional Diagnoses:
-                </label>
-                <input
-                  type="text"
-                  value={diagnosisSecondary}
-                  onChange={(e) => setDiagnosisSecondary(e.target.value)}
-                  placeholder="e.g. Mild dehydration, Essential hypertension (comma-separated)"
-                  className="w-full px-3.5 py-2 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-1 focus:ring-[#087E80] focus:outline-none"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-black text-black mb-1">
+                Clinical Diagnosis <span className="text-rose-600">*</span>:
+              </label>
+              <input
+                type="text"
+                value={diagnosisPrimary}
+                onChange={(e) => setDiagnosisPrimary(e.target.value)}
+                placeholder="e.g. Acute Viral Upper Respiratory Infection, Allergic Bronchitis"
+                className="w-full px-3.5 py-2 text-xs font-black text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none"
+              />
             </div>
           </div>
 

@@ -731,20 +731,21 @@ export default function PrescriptionPrintModal({
 
                 {/* =============================================================== */}
                 {/* DOCTOR MANUAL SIGNATURE UNDERLINE & DETAILS                     */}
-                {/* Positioned right above the doctor details for manual pen sign   */}
+                {/* When letterhead background is visible, the image already has   */}
+                {/* the doctor credentials and single signature underline. When   */}
+                {/* toggled off (stationery mode), render the 1 clean line + info. */}
                 {/* =============================================================== */}
-                <div
-                  className="absolute text-center pointer-events-none z-20"
-                  style={{
-                    right: '3.8%',
-                    bottom: '8.8%',
-                    width: '21%',
-                  }}
-                >
-                  {/* Underline for doctor's manual physical signature */}
-                  <div className="border-b-2 border-[#0B3B48] w-full mb-1"></div>
-                  {/* In case letterhead background is toggled off, preserve doctor credential details */}
-                  {!showLetterheadBg && (
+                {!showLetterheadBg && (
+                  <div
+                    className="absolute text-center pointer-events-none z-20"
+                    style={{
+                      right: '3.8%',
+                      bottom: '8.8%',
+                      width: '21%',
+                    }}
+                  >
+                    {/* Single underline for doctor's manual physical signature */}
+                    <div className="border-b-2 border-[#0B3B48] w-full mb-1"></div>
                     <div className="text-right">
                       <div className="text-xs font-black text-[#0B3B48] leading-tight">
                         {consultation.doctor_name || doctor?.name || 'Dr. Abhishek Anand'}
@@ -756,8 +757,8 @@ export default function PrescriptionPrintModal({
                         {doctor?.specialization || 'Pediatric Surgery'}
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             ) : (
               /* ================================================================= */
@@ -1038,15 +1039,15 @@ export default function PrescriptionPrintModal({
                   </div>
                 )}
 
-                {/* Doctor Signature & Legal Stamp Footer */}
-                <div className="pt-6 flex items-end justify-between border-t border-slate-300 text-xs">
+                {/* Doctor Signature & Legal Stamp Footer (Single clean signature line) */}
+                <div className="pt-6 flex items-end justify-between text-xs">
                   <div className="text-[10px] text-slate-600 max-w-xs leading-tight">
                     <p>Generated via Goclinicbox Electronic Medical Records (EMR).</p>
                     <p>Valid digital prescription under National Medical Commission guidelines.</p>
                   </div>
 
                   <div className="text-right">
-                    {/* Blank clearance above underline for doctor's physical manual signature */}
+                    {/* Single clean line with clearance for doctor's physical manual signature */}
                     <div className="inline-block border-b-2 border-slate-900 w-52 mb-1.5 h-14">
                       {/* Empty space reserved for manual physical signature with pen */}
                     </div>
