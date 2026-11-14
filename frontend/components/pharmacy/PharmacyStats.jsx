@@ -22,8 +22,25 @@ export default function PharmacyStats({ medicines = [] }) {
     const price = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
     const cost = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
 
-    const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : qty * cost;
-    const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : qty * price;
+    const pkg = String(m.packagingBreakdown || m.packaging_breakdown || '').toLowerCase();
+    const ps = Number(m.pack_size || m.packSize || 1);
+    let mult = qty;
+    if (pkg.includes('strip')) {
+      const match = pkg.match(/(\d+)\s*strip/);
+      const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
+      if (match) {
+        const strips = parseFloat(match[1]);
+        const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
+        mult = ps > 1 ? strips + (loose / ps) : strips;
+      } else if (ps > 1) {
+        mult = qty / ps;
+      }
+    } else if (ps > 1) {
+      mult = qty / ps;
+    }
+
+    const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : mult * cost;
+    const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : mult * price;
 
     totalValue += itemRetailVal;
     totalInvestment += itemCostVal;

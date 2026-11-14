@@ -59,8 +59,27 @@ export default function InventoryItemDetailsDrawer({
   // Pricing calculations
   const unitCost = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
   const unitMrp = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
-  const totalCost = item.purchase_value != null ? Number(item.purchase_value) : Math.round(paidStock * unitCost * 100) / 100;
-  const totalMrp = item.retail_value != null ? Number(item.retail_value) : Math.round(paidStock * unitMrp * 100) / 100;
+
+  // Helper for strips multiplier fallback
+  const pkg = String(item.packagingBreakdown || item.packaging_breakdown || '').toLowerCase();
+  const ps = Number(item.pack_size || item.packSize || 1);
+  let mult = paidStock;
+  if (pkg.includes('strip')) {
+    const match = pkg.match(/(\d+)\s*strip/);
+    const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
+    if (match) {
+      const strips = parseFloat(match[1]);
+      const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
+      mult = ps > 1 ? strips + (loose / ps) : strips;
+    } else if (ps > 1) {
+      mult = paidStock / ps;
+    }
+  } else if (ps > 1) {
+    mult = paidStock / ps;
+  }
+
+  const totalCost = item.purchase_value != null ? Number(item.purchase_value) : Math.round(mult * unitCost * 100) / 100;
+  const totalMrp = item.retail_value != null ? Number(item.retail_value) : Math.round(mult * unitMrp * 100) / 100;
   const totalProfit = item.gross_margin != null ? Number(item.gross_margin) : Math.max(0, Math.round((totalMrp - totalCost) * 100) / 100);
   const marginPct = item.margin_percent != null && Number(item.margin_percent) > 0
     ? Number(item.margin_percent)

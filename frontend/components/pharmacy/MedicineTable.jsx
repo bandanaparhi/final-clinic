@@ -144,8 +144,25 @@ export default function MedicineTable({
                 const isZero = stock === 0;
                 const unitRate = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? med.unit_price ?? 0);
                 const buyRate = Number(med.costPrice ?? med.cost_price ?? med.purchasePrice ?? med.purchase_price ?? 0);
-                const investment = med.purchase_value != null ? Number(med.purchase_value) : stock * buyRate;
-                const retailVal = med.retail_value != null ? Number(med.retail_value) : stock * unitRate;
+                const pkg = String(med.packagingBreakdown || med.packaging_breakdown || '').toLowerCase();
+                const ps = Number(med.pack_size || med.packSize || 1);
+                let mult = stock;
+                if (pkg.includes('strip')) {
+                  const match = pkg.match(/(\d+)\s*strip/);
+                  const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
+                  if (match) {
+                    const strips = parseFloat(match[1]);
+                    const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
+                    mult = ps > 1 ? strips + (loose / ps) : strips;
+                  } else if (ps > 1) {
+                    mult = stock / ps;
+                  }
+                } else if (ps > 1) {
+                  mult = stock / ps;
+                }
+
+                const investment = med.purchase_value != null ? Number(med.purchase_value) : mult * buyRate;
+                const retailVal = med.retail_value != null ? Number(med.retail_value) : mult * unitRate;
                 const profit = med.gross_margin != null ? Number(med.gross_margin) : Math.max(0, retailVal - investment);
                 const marginPct = med.margin_percent != null && Number(med.margin_percent) > 0
                   ? Number(med.margin_percent)

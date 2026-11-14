@@ -34,6 +34,30 @@ from app.core.cache import fast_cache
 router = APIRouter()
 
 
+def _calculate_strips_multiplier(packaging_breakdown: Optional[str], qty: float, pack_size: Optional[int]) -> float:
+    """
+    Computes pricing multiplier for Total MRP and Total Purchase Cost:
+    Rule: Multiply selling price with strips; if not then multiply with quantity.
+    Handles 'X strips + Y', 'X strips', and pack_size > 1.
+    """
+    pkg = str(packaging_breakdown or "").strip().lower()
+    ps = float(pack_size or 1)
+    if "strip" in pkg:
+        m = re.search(r"(\d+)\s*strip", pkg)
+        loose_m = re.search(r"strip\w*\s*\+\s*(\d+)", pkg)
+        if m:
+            strips = float(m.group(1))
+            loose = float(loose_m.group(1)) if loose_m else 0.0
+            if ps > 1:
+                return strips + (loose / ps)
+            return strips
+        elif ps > 1:
+            return qty / ps
+    elif ps > 1:
+        return qty / ps
+    return float(qty)
+
+
 def _enrich_medicine(med: Medicine) -> Medicine:
     """
     Computes real-time batch aggregations, total units, valuation, and dynamic status.
@@ -59,8 +83,16 @@ def _enrich_medicine(med: Medicine) -> Medicine:
 
             p_price = float(b.purchase_price or 0.0)
             s_price = float(b.selling_price or b.mrp or 0.0)
-            b_cost = round(b_qty * p_price, 2)
-            b_mrp = round(b_qty * s_price, 2)
+
+            # Rule: for total mrp multiply selling price with strips, if not then multiply with quantity
+            mult = _calculate_strips_multiplier(
+                b.packaging_breakdown or med.packaging_breakdown,
+                b_qty,
+                b.pack_size or med.pack_size or 1,
+            )
+
+            b_cost = round(mult * p_price, 2)
+            b_mrp = round(mult * s_price, 2)
             b_margin = round(max(0.0, b_mrp - b_cost), 2)
             b_pct = round((b_margin / b_mrp * 100), 2) if b_mrp > 0 else 0.0
 
@@ -68,6 +100,8 @@ def _enrich_medicine(med: Medicine) -> Medicine:
             b.retail_value = b_mrp
             b.gross_margin = b_margin
             b.margin_percent = b_pct
+            b.total_cost = b_cost
+            b.total_mrp = b_mrp
 
             total_purchase_val += b_cost
             total_retail_val += b_mrp
@@ -125,11 +159,23 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         cost = float(med.cost_price or med.purchase_price or 0.0)
         sell = float(med.unit_price or med.selling_price or med.mrp or 0.0)
 
+        mult = _calculate_strips_multiplier(
+            med.packaging_breakdown,
+            stock,
+            med.pack_size or 1,
+        )
+        cost_val = round(mult * cost, 2)
+        sell_val = round(mult * sell, 2)
+        margin_val = round(max(0.0, sell_val - cost_val), 2)
+        pct_val = round((margin_val / sell_val * 100), 2) if sell_val > 0 else 0.0
+
         med.total_stock = stock
-        med.purchase_value = round(stock * cost, 2)
-        med.retail_value = round(stock * sell, 2)
-        med.gross_margin = round(max(0.0, med.retail_value - med.purchase_value), 2)
-        med.margin_percent = round((med.gross_margin / med.retail_value * 100), 2) if med.retail_value > 0 else 0.0
+        med.purchase_value = cost_val
+        med.retail_value = sell_val
+        med.gross_margin = margin_val
+        med.margin_percent = pct_val
+        med.total_cost = cost_val
+        med.total_mrp = sell_val
 
         today_str = today.strftime("%Y-%m-%d")
         if med.expiry_date and med.expiry_date < today_str:
@@ -2027,8 +2073,9 @@ async def import_medicines(
                     target_batch = b
                 
         half_gst = round(r["gst"] / 2.0, 2)
-        tot_c = round(r["stock"] * r["cost"], 2)
-        tot_m = round(r["stock"] * (r["sell"] or r["mrp"]), 2)
+        mult = _calculate_strips_multiplier(r.get("packaging"), r["stock"], r.get("pack", 10))
+        tot_c = round(mult * r["cost"], 2)
+        tot_m = round(mult * (r["sell"] or r["mrp"]), 2)
         m_pct = round(((tot_m - tot_c) / tot_m * 100), 2) if tot_m > 0 else 0.0
 
         if target_batch:
@@ -2050,8 +2097,14 @@ async def import_medicines(
                 target_batch.packaging_breakdown = r["packaging"]
             if r.get("s_no"):
                 target_batch.s_no = r["s_no"]
-            target_batch.total_cost = Decimal(str(target_batch.batch_quantity * r["cost"]))
-            target_batch.total_mrp = Decimal(str(target_batch.batch_quantity * (r["sell"] or r["mrp"])))
+            
+            t_mult = _calculate_strips_multiplier(
+                target_batch.packaging_breakdown or r.get("packaging"),
+                target_batch.batch_quantity,
+                target_batch.pack_size or r.get("pack", 10),
+            )
+            target_batch.total_cost = Decimal(str(round(t_mult * r["cost"], 2)))
+            target_batch.total_mrp = Decimal(str(round(t_mult * (r["sell"] or r["mrp"]), 2)))
             target_batch.margin_percent = Decimal(str(m_pct))
             target_batch.updated_at = datetime.utcnow()
             verified_batches_count += 1

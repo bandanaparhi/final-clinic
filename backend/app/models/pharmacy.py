@@ -113,6 +113,14 @@ class Medicine(Base):
         else:
             self.status = "In Stock"
 
+        # Aggregate valuation
+        tot_c = sum(float(b.total_cost or 0) for b in self.batches)
+        tot_m = sum(float(b.total_mrp or 0) for b in self.batches)
+        if tot_m > 0:
+            self.total_cost = tot_c
+            self.total_mrp = tot_m
+            self.margin_percent = round(((tot_m - tot_c) / tot_m * 100), 2)
+
 
 class MedicineBatch(Base):
     __tablename__ = "medicine_batches"

@@ -186,6 +186,26 @@ export default function InventoryPage() {
     }
   };
 
+  // Helper to compute strips multiplier (Rule: multiply with strips if strips packaging, else quantity)
+  const getStripsMultiplier = (m, stock) => {
+    const pkg = String(m.packagingBreakdown || m.packaging_breakdown || '').toLowerCase();
+    const ps = Number(m.pack_size || m.packSize || 1);
+    if (pkg.includes('strip')) {
+      const match = pkg.match(/(\d+)\s*strip/);
+      const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
+      if (match) {
+        const strips = parseFloat(match[1]);
+        const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
+        return ps > 1 ? strips + (loose / ps) : strips;
+      } else if (ps > 1) {
+        return stock / ps;
+      }
+    } else if (ps > 1) {
+      return stock / ps;
+    }
+    return stock;
+  };
+
   // Financial Overview of Stock Valuation
   const inventoryStats = useMemo(() => {
     let totalSellingVal = 0;
@@ -198,8 +218,9 @@ export default function InventoryPage() {
       const buy = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
       const sell = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
 
-      const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : stock * buy;
-      const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : stock * sell;
+      const mult = getStripsMultiplier(m, stock);
+      const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : mult * buy;
+      const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : mult * sell;
 
       totalSellingVal += itemRetailVal;
       totalBuyingVal += itemCostVal;
@@ -456,8 +477,9 @@ export default function InventoryPage() {
                     const buyPrice = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
                     const sellPrice = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
                     
-                    const totalCost = item.purchase_value != null ? Number(item.purchase_value) : stock * buyPrice;
-                    const totalMRP = item.retail_value != null ? Number(item.retail_value) : stock * sellPrice;
+                    const mult = getStripsMultiplier(item, stock);
+                    const totalCost = item.purchase_value != null ? Number(item.purchase_value) : mult * buyPrice;
+                    const totalMRP = item.retail_value != null ? Number(item.retail_value) : mult * sellPrice;
                     const totalProfit = item.gross_margin != null ? Number(item.gross_margin) : Math.max(0, totalMRP - totalCost);
                     const marginPct = item.margin_percent != null && Number(item.margin_percent) > 0
                       ? Number(item.margin_percent)
