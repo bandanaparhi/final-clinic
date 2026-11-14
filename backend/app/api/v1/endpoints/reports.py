@@ -834,6 +834,106 @@ def get_financial_reports(
             "processed_by": "Billing Staff",
         })
 
+    # 7. Patient-wise Medicine Profit Report (How much patient pay, clinic acquisition cost, clinic profit)
+    all_med_records = db.query(Medicine).all()
+    med_cost_map = {}
+    for m in all_med_records:
+        cost = float(m.cost_price or m.purchase_price or 0.0)
+        sell = float(m.selling_price or m.mrp or 0.0)
+        if cost <= 0 and sell > 0:
+            cost = sell * 0.70
+        med_cost_map[m.name.lower().strip()] = cost
+
+    patient_med_stats: Dict[str, Dict[str, Any]] = {}
+    for inv in invoices:
+        if inv.payment_status in ("Cancelled",):
+            continue
+        p_id = inv.patient_id or "PT-WALKIN"
+        p_name = inv.patient_name or "Walk-in Patient"
+        p_phone = inv.patient_phone or ""
+
+        med_items = []
+        if inv.items:
+            for it in inv.items:
+                cat = str(it.get("category", "")).lower()
+                if "med" in cat or "pharm" in cat or inv.invoice_type in ("Pharmacy", "Medicines"):
+                    tot = float(it.get("total") or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
+                    qty = float(it.get("quantity") or 1.0)
+                    desc = str(it.get("description", "Medicine")).strip()
+
+                    matched_cost = None
+                    desc_lower = desc.lower()
+                    for mn, mc in med_cost_map.items():
+                        if mn in desc_lower or desc_lower in mn:
+                            matched_cost = mc * qty
+                            break
+                    cost = matched_cost if matched_cost is not None else (tot * 0.70)
+                    profit = max(0.0, tot - cost)
+
+                    med_items.append({
+                        "name": desc,
+                        "quantity": int(qty),
+                        "paid": round(tot, 2),
+                        "cost": round(cost, 2),
+                        "profit": round(profit, 2),
+                        "margin_percent": round((profit / tot * 100) if tot > 0 else 0.0, 1),
+                        "date": inv.date or "",
+                        "invoice_number": inv.invoice_number or inv.id,
+                    })
+        elif inv.invoice_type in ("Pharmacy", "Medicines") or (inv.subtotal_medicines and inv.subtotal_medicines > 0):
+            tot = float(inv.subtotal_medicines or inv.amount_paid or inv.total or 0.0)
+            cost = tot * 0.70
+            profit = max(0.0, tot - cost)
+            med_items.append({
+                "name": "Dispensed Medications",
+                "quantity": 1,
+                "paid": round(tot, 2),
+                "cost": round(cost, 2),
+                "profit": round(profit, 2),
+                "margin_percent": round((profit / tot * 100) if tot > 0 else 0.0, 1),
+                "date": inv.date or "",
+                "invoice_number": inv.invoice_number or inv.id,
+            })
+
+        if med_items:
+            if p_id not in patient_med_stats:
+                patient_med_stats[p_id] = {
+                    "patient_id": p_id,
+                    "patient_name": p_name,
+                    "patient_phone": p_phone,
+                    "total_medicine_paid": 0.0,
+                    "total_medicine_cost": 0.0,
+                    "total_profit": 0.0,
+                    "invoices_count": 0,
+                    "items": [],
+                    "latest_date": inv.date or "",
+                }
+            patient_med_stats[p_id]["invoices_count"] += 1
+            for item in med_items:
+                patient_med_stats[p_id]["total_medicine_paid"] += item["paid"]
+                patient_med_stats[p_id]["total_medicine_cost"] += item["cost"]
+                patient_med_stats[p_id]["total_profit"] += item["profit"]
+                patient_med_stats[p_id]["items"].append(item)
+            if inv.date and inv.date > patient_med_stats[p_id]["latest_date"]:
+                patient_med_stats[p_id]["latest_date"] = inv.date
+
+    patient_wise_profit_list = list(patient_med_stats.values())
+    tot_med_paid_sum = 0.0
+    tot_med_cost_sum = 0.0
+    tot_med_profit_sum = 0.0
+
+    for r in patient_wise_profit_list:
+        r["total_medicine_paid"] = round(r["total_medicine_paid"], 2)
+        r["total_medicine_cost"] = round(r["total_medicine_cost"], 2)
+        r["total_profit"] = round(r["total_profit"], 2)
+        r["margin_percent"] = round((r["total_profit"] / r["total_medicine_paid"] * 100) if r["total_medicine_paid"] > 0 else 0.0, 1)
+        tot_med_paid_sum += r["total_medicine_paid"]
+        tot_med_cost_sum += r["total_medicine_cost"]
+        tot_med_profit_sum += r["total_profit"]
+
+    patient_wise_profit_list.sort(key=lambda x: x["total_profit"], reverse=True)
+    overall_profit_margin = round((tot_med_profit_sum / tot_med_paid_sum * 100) if tot_med_paid_sum > 0 else 0.0, 1)
+
     return {
         "summary": {
             "total_invoiced": round(total_invoiced, 2),
@@ -862,6 +962,16 @@ def get_financial_reports(
             "total_pages": max(1, (total_invoice_records + page_size - 1) // page_size),
         },
         "refunds": refund_records,
+        "patient_wise_profit": {
+            "summary": {
+                "total_patients": len(patient_wise_profit_list),
+                "total_medicine_paid": round(tot_med_paid_sum, 2),
+                "total_medicine_cost": round(tot_med_cost_sum, 2),
+                "total_profit": round(tot_med_profit_sum, 2),
+                "overall_margin_percent": overall_profit_margin,
+            },
+            "records": patient_wise_profit_list,
+        },
     }
 
 
