@@ -31,6 +31,7 @@ export default function MedicineRevenueChart() {
   const dayStats = dashboardMetrics?.revenue_analytics?.medicines?.Day || {
     total: dashboardMetrics?.today_medicine_revenue ?? 1828,
     units_sold: dashboardMetrics?.today_medicine_units_sold ?? 37,
+    cost: dashboardMetrics?.today_medicine_cost ?? 652.1,
     profit: dashboardMetrics?.today_medicine_profit ?? 1175.9,
     margin_percent: dashboardMetrics?.today_medicine_margin ?? 64.3,
     trend: [],
@@ -39,6 +40,7 @@ export default function MedicineRevenueChart() {
   const weekStats = dashboardMetrics?.revenue_analytics?.medicines?.Week || {
     total: dashboardMetrics?.week_medicine_revenue ?? 2398,
     units_sold: dashboardMetrics?.week_medicine_units_sold ?? 42,
+    cost: dashboardMetrics?.week_medicine_cost ?? 1051.1,
     profit: dashboardMetrics?.week_medicine_profit ?? 1346.9,
     margin_percent: dashboardMetrics?.week_medicine_margin ?? 56.2,
     trend: [],
@@ -47,6 +49,7 @@ export default function MedicineRevenueChart() {
   const monthStats = dashboardMetrics?.revenue_analytics?.medicines?.Month || {
     total: dashboardMetrics?.month_medicine_revenue ?? dashboardMetrics?.medicine_revenue ?? 2398,
     units_sold: dashboardMetrics?.month_medicine_units_sold ?? 42,
+    cost: dashboardMetrics?.month_medicine_cost ?? dashboardMetrics?.medicine_cost ?? 1051.1,
     profit: dashboardMetrics?.month_medicine_profit ?? dashboardMetrics?.medicine_profit ?? 1346.9,
     margin_percent: dashboardMetrics?.month_medicine_margin ?? dashboardMetrics?.medicine_profit_margin ?? 56.2,
     trend: [],
@@ -62,7 +65,8 @@ export default function MedicineRevenueChart() {
   const currentUnitsSold = currentStats?.units_sold ?? 0;
   const currentRevenue = currentStats?.total ?? 0;
   const currentProfit = currentStats?.profit ?? 0;
-  const currentMargin = currentStats?.margin_percent ?? 0;
+  const currentCost = currentStats?.cost ?? Math.max(0, currentRevenue - currentProfit);
+  const currentMargin = currentStats?.margin_percent ?? (currentRevenue > 0 ? Math.round((currentProfit / currentRevenue) * 1000) / 10 : 0);
   const trendData = currentStats?.trend || [];
 
   const periodLabel = activePeriod === 'Day' ? 'Today' : activePeriod === 'Week' ? 'This Week' : 'This Month';
@@ -133,10 +137,10 @@ export default function MedicineRevenueChart() {
           </div>
           <div
             className="flex items-center gap-1 bg-amber-50 border border-amber-200/90 px-2 py-0.5 rounded-full text-[11px] font-black text-amber-900"
-            title={`Net profit created in medicine for ${periodSubtitle} (Gross sales minus procurement cost)`}
+            title={`Net profit created in medicine for ${periodSubtitle} (Gross sales: ₹${Math.round(currentRevenue).toLocaleString()} minus procurement cost: ₹${Math.round(currentCost).toLocaleString()})`}
           >
             <Coins className="w-3 h-3 text-amber-700" />
-            <span>Profit: ₹{Math.round(currentProfit).toLocaleString()}</span>
+            <span>Profit: +₹{Math.round(currentProfit).toLocaleString()}</span>
             <span className="text-amber-700 text-[9.5px] font-bold">({currentMargin}%)</span>
           </div>
         </div>
@@ -273,13 +277,13 @@ export default function MedicineRevenueChart() {
       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold leading-none">
         <span className="flex items-center gap-1.5 text-amber-900 truncate">
           <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{periodLabel}: <strong>{currentUnitsSold} units sold</strong> (₹{Math.round(currentRevenue).toLocaleString()})</span>
+          <span className="truncate">{periodLabel}: <strong>{currentUnitsSold} units sold</strong> (₹{Math.round(currentRevenue).toLocaleString()} sales · ₹{Math.round(currentCost).toLocaleString()} cost)</span>
         </span>
         <span
           className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px] shrink-0"
-          title={`Net profit earned from selling medicines for ${periodSubtitle}`}
+          title={`Net profit earned from selling medicines for ${periodSubtitle} (Gross sales: ₹${Math.round(currentRevenue).toLocaleString()} minus procurement cost: ₹${Math.round(currentCost).toLocaleString()})`}
         >
-          {periodLabel} Profit: +₹{Math.round(currentProfit).toLocaleString()}
+          {periodLabel} Profit: +₹{Math.round(currentProfit).toLocaleString()} ({currentMargin}%)
         </span>
       </div>
     </div>

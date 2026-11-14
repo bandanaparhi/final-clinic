@@ -543,9 +543,6 @@ def get_billing_analytics(
                 else:
                     doctors_revenue += paid_amt
 
-    if clinic_services_revenue <= 0 and doctors_revenue > 0:
-        clinic_services_revenue = doctors_revenue
-
     # Receptionist Cash & UPI Analytics for Front Desk & Admin Tracking
     today_str = datetime.now().strftime("%Y-%m-%d")
     receptionist_cash_today = 0.0

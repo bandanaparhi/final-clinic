@@ -114,25 +114,26 @@ export function TotalPatientsCard() {
 export function TotalRevenueCard() {
   const { dashboardMetrics, invoices } = useApp();
 
-  const totalRevenue = dashboardMetrics?.total_revenue ?? 7988;
-  const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
-  const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 0;
-  const totalBills = dashboardMetrics?.total_bills ?? (invoices?.length || 13);
+  const totalRevenue = dashboardMetrics?.total_revenue ?? 8298;
+  const todayRevenue = dashboardMetrics?.today_revenue ?? 7728;
+  const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 7;
+  const totalBills = dashboardMetrics?.total_bills ?? (invoices?.length || 14);
 
   // 1. Total money earned by the doctor
   const doctorEarnings = dashboardMetrics?.doctor_earnings ??
     dashboardMetrics?.revenue_analytics?.doctors?.Month?.total ?? 5900;
 
-  // 2. Profit created in the medicine
-  const medicineProfit = dashboardMetrics?.medicine_profit ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ?? 1215;
+  // 2. Pharmacy sales & profit created in medicine
   const medicineRetail = dashboardMetrics?.medicine_revenue ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ?? 2088;
-  const medicineMargin = dashboardMetrics?.medicine_profit_margin ?? 58.2;
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ?? 2398;
+  const medicineProfit = dashboardMetrics?.medicine_profit ??
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ?? 1346.9;
+  const medicineMargin = dashboardMetrics?.medicine_profit_margin ?? 56.2;
+  const medicineCost = dashboardMetrics?.medicine_cost ?? Math.max(0, medicineRetail - medicineProfit);
 
-  // 3. Clinical service
+  // 3. Clinical service / procedures (genuine procedures, excluding doctor consultation)
   const clinicalService = dashboardMetrics?.clinical_service_revenue ??
-    dashboardMetrics?.revenue_analytics?.services?.Month?.total ?? 5900;
+    dashboardMetrics?.revenue_analytics?.services?.Month?.total ?? 0;
 
   return (
     <Link
@@ -163,7 +164,7 @@ export function TotalRevenueCard() {
         </span>
       </div>
 
-      {/* 3 Revenue Pillars: Doctor Earned | Medicine Profit | Clinical Service */}
+      {/* 3 Revenue Pillars: Doctor Earned | Medicine Retail | Med Profit */}
       <div className="pt-2 border-t border-slate-200 grid grid-cols-3 gap-1 text-[9.5px] leading-tight">
         {/* 1. Doctor Earned */}
         <div className="bg-teal-50/80 border border-teal-200/90 rounded p-1 flex flex-col justify-between" title="Doctor consultation fees & professional earnings">
@@ -176,27 +177,44 @@ export function TotalRevenueCard() {
           </span>
         </div>
 
-        {/* 2. Medicine Profit */}
-        <div className="bg-amber-50/80 border border-amber-200/90 rounded p-1 flex flex-col justify-between" title={`Profit created in medicine (Retail: ₹${Math.round(medicineRetail).toLocaleString()} | Margin: ${medicineMargin}%)`}>
+        {/* 2. Medicine Retail Sales */}
+        <div className="bg-amber-50/80 border border-amber-200/90 rounded p-1 flex flex-col justify-between" title={`Pharmacy retail medicine sales: ₹${Math.round(medicineRetail).toLocaleString()} (Acquisition Cost: ₹${Math.round(medicineCost).toLocaleString()})`}>
           <span className="text-amber-900 font-extrabold flex items-center gap-0.5 truncate">
             <Pill className="w-2.5 h-2.5 text-amber-700 shrink-0" />
-            <span className="truncate">Med Profit</span>
+            <span className="truncate">Med Sales</span>
           </span>
           <span className="font-mono font-black text-amber-950 text-[11px] mt-0.5">
-            ₹{Math.round(medicineProfit).toLocaleString()}
+            ₹{Math.round(medicineRetail).toLocaleString()}
           </span>
         </div>
 
-        {/* 3. Clinical Service */}
-        <div className="bg-sky-50/80 border border-sky-200/90 rounded p-1 flex flex-col justify-between" title="Clinical services, OPD procedures, care & diagnostics">
-          <span className="text-sky-900 font-extrabold flex items-center gap-0.5 truncate">
-            <Activity className="w-2.5 h-2.5 text-sky-700 shrink-0" />
-            <span className="truncate">Services</span>
-          </span>
-          <span className="font-mono font-black text-sky-950 text-[11px] mt-0.5">
-            ₹{Math.round(clinicalService).toLocaleString()}
-          </span>
-        </div>
+        {/* 3. Medicine Profit Created or Clinical Services */}
+        {clinicalService > 0 ? (
+          <div className="bg-sky-50/80 border border-sky-200/90 rounded p-1 flex flex-col justify-between" title="Clinical services, OPD procedures, care & diagnostics">
+            <span className="text-sky-900 font-extrabold flex items-center gap-0.5 truncate">
+              <Activity className="w-2.5 h-2.5 text-sky-700 shrink-0" />
+              <span className="truncate">Services</span>
+            </span>
+            <span className="font-mono font-black text-sky-950 text-[11px] mt-0.5">
+              ₹{Math.round(clinicalService).toLocaleString()}
+            </span>
+          </div>
+        ) : (
+          <div className="bg-emerald-50/90 border border-emerald-300/80 rounded p-1 flex flex-col justify-between" title={`Net clinic profit created from medicine sales: +₹${Math.round(medicineProfit).toLocaleString()} (${medicineMargin}% margin on ₹${Math.round(medicineRetail).toLocaleString()} sales)`}>
+            <span className="text-emerald-950 font-extrabold flex items-center gap-0.5 truncate">
+              <Coins className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+              <span className="truncate">Med Profit</span>
+            </span>
+            <div className="flex items-baseline justify-between mt-0.5">
+              <span className="font-mono font-black text-emerald-900 text-[11px]">
+                +₹{Math.round(medicineProfit).toLocaleString()}
+              </span>
+              <span className="text-[8.5px] font-bold text-emerald-700">
+                {medicineMargin}%
+              </span>
+            </div>
+          </div>
+        )}
       </div>
     </Link>
   );

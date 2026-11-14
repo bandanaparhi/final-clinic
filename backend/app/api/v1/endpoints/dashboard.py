@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 from datetime import datetime, date, timezone, timedelta
+import re
 
 from app.db.session import get_db
 from app.models.patient import Patient
@@ -209,20 +210,25 @@ def get_dashboard_metrics(
     for inv in pharma_cash_invoices_today:
         items = inv.items or inv.medicines or []
         for it in items:
-            desc = (it.get("description") or it.get("name") or "").strip().lower()
+            desc = (it.get("description") or it.get("name") or "").strip()
+            clean_name = re.sub(r'\s*\([^)]*\)', '', desc).strip() or desc
+            clean_name = re.sub(r'\s*·.*$', '', clean_name).strip() or clean_name
+            clean_lower = clean_name.lower()
+            desc_lower = desc.lower()
             qty = float(it.get("quantity") or 1.0)
             price = float(it.get("total") or it.get("total_price") or it.get("net_total") or 0.0)
             matched_med = None
             for m_name, m_obj in meds_lookup.items():
-                if m_name in desc or desc in m_name:
+                if m_name == clean_lower or m_name in desc_lower or clean_lower in m_name:
                     matched_med = m_obj
                     break
             unit_cost = 0.0
             if matched_med:
-                unit_cost = float(matched_med.cost_price or matched_med.unit_cost or matched_med.purchase_price or (matched_med.price * 0.7) or 0.0)
+                unit_cost = float(matched_med.cost_price or matched_med.purchase_price or (float(matched_med.selling_price or matched_med.mrp or 0.0) * 0.70) or 0.0)
             else:
-                unit_cost = float(it.get("cost") or it.get("cost_price") or (price / max(1.0, qty) * 0.7))
-            pharma_cash_cost_today += (unit_cost * qty)
+                unit_cost = float(it.get("cost") or it.get("cost_price") or (price / max(1.0, qty) * 0.70))
+            cost = unit_cost * qty
+            pharma_cash_cost_today += min(price, max(0.0, cost))
 
     pharmacist_cash_profit_today = max(0.0, pharmacist_cash_today - pharma_cash_cost_today)
     pharmacist_cash_margin = round((pharmacist_cash_profit_today / max(1.0, pharmacist_cash_today)) * 100, 1) if pharmacist_cash_today > 0 else 0.0
@@ -262,7 +268,7 @@ def get_dashboard_metrics(
                 elif "rajesh" in doc_name.lower():
                     doc_name = "Dr. Rajesh Sharma"
                 else:
-                    continue
+                    doc_name = "Dr. Abhishek Anand"
 
                 # Doctor consultation / professional fee amount
                 consult_amt = 0.0
@@ -293,20 +299,27 @@ def get_dashboard_metrics(
                 med_cost += med_val * 0.70
                 if med_val > 0:
                     med_qty += 1
-                if srv_val > 0:
-                    srv_totals["Consultation"] = srv_totals.get("Consultation", 0.0) + srv_val
+                if srv_val > 0 and inv.invoice_type not in ("Consultation", "General OPD", "OPD"):
+                    srv_totals["Clinical Services"] = srv_totals.get("Clinical Services", 0.0) + srv_val
             else:
                 for it in items:
                     cat = (it.get("category") or "").strip().lower()
+                    desc = (it.get("description") or it.get("name") or "").strip()
                     tot = float(it.get("total") or it.get("total_price") or it.get("net_total") or 0.0)
                     qty = float(it.get("quantity") or 1.0)
+
+                    # 1. Pharmacy / Medicines items
                     if is_pharmacy_invoice or "med" in cat or "pharm" in cat:
                         med_rev += tot
                         med_qty += int(qty)
-                        desc = (it.get("description") or it.get("name") or "").strip()
+                        clean_name = re.sub(r'\s*\([^)]*\)', '', desc).strip() or desc
+                        clean_name = re.sub(r'\s*·.*$', '', clean_name).strip() or clean_name
+                        clean_lower = clean_name.lower()
+                        desc_lower = desc.lower()
+
                         matched = None
                         for m_name, m_obj in meds_lookup.items():
-                            if m_name in desc.lower() or desc.lower() in m_name:
+                            if m_name == clean_lower or m_name in desc_lower or clean_lower in m_name:
                                 matched = m_obj
                                 break
                         if matched:
@@ -314,16 +327,23 @@ def get_dashboard_metrics(
                             cost = unit_cost * qty
                         else:
                             cost = tot * 0.70
+                        cost = min(tot, max(0.0, cost))
                         med_cost += cost
                         item_profit = max(0.0, tot - cost)
                         
-                        # Accumulate medicine item statistics
-                        clean_desc = desc or "Prescribed Medicine"
-                        if clean_desc not in med_items_dict:
-                            med_items_dict[clean_desc] = {"name": clean_desc, "units_sold": 0, "revenue": 0.0, "profit": 0.0}
-                        med_items_dict[clean_desc]["units_sold"] += int(qty)
-                        med_items_dict[clean_desc]["revenue"] += tot
-                        med_items_dict[clean_desc]["profit"] += item_profit
+                        # Accumulate medicine item statistics with clean normalized name
+                        if clean_name not in med_items_dict:
+                            med_items_dict[clean_name] = {"name": clean_name, "units_sold": 0, "revenue": 0.0, "cost": 0.0, "profit": 0.0}
+                        med_items_dict[clean_name]["units_sold"] += int(qty)
+                        med_items_dict[clean_name]["revenue"] += tot
+                        med_items_dict[clean_name]["cost"] += cost
+                        med_items_dict[clean_name]["profit"] += item_profit
+
+                    # 2. Consultation items (Already counted in doctor_earnings, DO NOT duplicate into clinical service)
+                    elif any(k in cat for k in ("consult", "doctor", "opd")) or any(k in desc.lower() for k in ("consult", "doctor", "opd fee")):
+                        continue
+
+                    # 3. Genuine clinical services & procedures (ECG, Dressing, Injections, Nursing, Lab, Minor OT, etc.)
                     else:
                         c_name = it.get("category") or "Clinical Services"
                         srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
@@ -356,8 +376,9 @@ def get_dashboard_metrics(
                 "doctor_earnings": round(total_doc, 2),
                 "medicine_profit": round(med_profit, 2),
                 "medicine_revenue": round(med_rev, 2),
+                "medicine_cost": round(med_cost, 2),
                 "clinical_service": round(total_srv, 2),
-                "total_revenue": round(total_doc + med_rev, 2),
+                "total_revenue": round(total_doc + med_rev + total_srv, 2),
             },
         }
 
@@ -498,6 +519,7 @@ def get_dashboard_metrics(
             "Day": {
                 "total": day_breakdown["medicine_revenue"]["total"],
                 "units_sold": day_breakdown["medicine_revenue"]["units_sold"],
+                "cost": day_breakdown["medicine_revenue"]["cost"],
                 "profit": day_breakdown["medicine_revenue"]["profit"],
                 "margin_percent": day_breakdown["medicine_revenue"]["margin_percent"],
                 "items": day_breakdown["medicine_revenue"]["items"],
@@ -506,6 +528,7 @@ def get_dashboard_metrics(
             "Week": {
                 "total": week_breakdown["medicine_revenue"]["total"],
                 "units_sold": week_breakdown["medicine_revenue"]["units_sold"],
+                "cost": week_breakdown["medicine_revenue"]["cost"],
                 "profit": week_breakdown["medicine_revenue"]["profit"],
                 "margin_percent": week_breakdown["medicine_revenue"]["margin_percent"],
                 "items": week_breakdown["medicine_revenue"]["items"],
@@ -514,6 +537,7 @@ def get_dashboard_metrics(
             "Month": {
                 "total": month_breakdown["medicine_revenue"]["total"],
                 "units_sold": month_breakdown["medicine_revenue"]["units_sold"],
+                "cost": month_breakdown["medicine_revenue"]["cost"],
                 "profit": month_breakdown["medicine_revenue"]["profit"],
                 "margin_percent": month_breakdown["medicine_revenue"]["margin_percent"],
                 "items": month_breakdown["medicine_revenue"]["items"],
@@ -611,18 +635,22 @@ def get_dashboard_metrics(
         "medicine_profit_margin": round(float(all_breakdown["medicine_revenue"]["margin_percent"]), 1),
         "medicine_revenue": round(float(all_breakdown["medicine_revenue"]["total"]), 2),
         "medicine_revenue_today": round(float(day_breakdown["medicine_revenue"]["total"]), 2),
+        "medicine_cost": round(float(all_breakdown["medicine_revenue"]["cost"]), 2),
         "today_medicine_units_sold": day_breakdown["medicine_revenue"]["units_sold"],
         "today_medicine_revenue": round(float(day_breakdown["medicine_revenue"]["total"]), 2),
+        "today_medicine_cost": round(float(day_breakdown["medicine_revenue"]["cost"]), 2),
         "today_medicine_profit": round(float(day_breakdown["medicine_revenue"]["profit"]), 2),
         "today_medicine_margin": round(float(day_breakdown["medicine_revenue"]["margin_percent"]), 1),
         "today_medicine_items": day_breakdown["medicine_revenue"]["items"],
         "week_medicine_units_sold": week_breakdown["medicine_revenue"]["units_sold"],
         "week_medicine_revenue": round(float(week_breakdown["medicine_revenue"]["total"]), 2),
+        "week_medicine_cost": round(float(week_breakdown["medicine_revenue"]["cost"]), 2),
         "week_medicine_profit": round(float(week_breakdown["medicine_revenue"]["profit"]), 2),
         "week_medicine_margin": round(float(week_breakdown["medicine_revenue"]["margin_percent"]), 1),
         "week_medicine_items": week_breakdown["medicine_revenue"]["items"],
         "month_medicine_units_sold": month_breakdown["medicine_revenue"]["units_sold"],
         "month_medicine_revenue": round(float(month_breakdown["medicine_revenue"]["total"]), 2),
+        "month_medicine_cost": round(float(month_breakdown["medicine_revenue"]["cost"]), 2),
         "month_medicine_profit": round(float(month_breakdown["medicine_revenue"]["profit"]), 2),
         "month_medicine_margin": round(float(month_breakdown["medicine_revenue"]["margin_percent"]), 1),
         "month_medicine_items": month_breakdown["medicine_revenue"]["items"],
