@@ -558,14 +558,8 @@ export default function UserManagementPage() {
     }
   };
 
-  // Summary counts
+  // Summary count
   const totalCount = users.length;
-  const activeCount = users.filter((u) => u.is_active).length;
-  const adminCount = users.filter((u) => u.role === 'super_admin' || u.role === 'clinic_admin').length;
-  const clinicalStaffCount = users.filter((u) => u.role === 'doctor').length;
-  const supportStaffCount = users.filter(
-    (u) => u.role === 'receptionist' || u.role === 'pharmacist' || u.role === 'billing_staff'
-  ).length;
 
   return (
     <DashboardLayout
@@ -633,49 +627,6 @@ export default function UserManagementPage() {
             </button>
           </div>
         )}
-
-        {/* Top KPI Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300 shadow-sm">
-            <span className="text-xs font-bold text-slate-800 block uppercase tracking-wider">
-              Total Users
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl sm:text-3xl font-extrabold text-black">{totalCount}</span>
-              <span className="text-xs text-emerald-800 font-extrabold">{activeCount} active</span>
-            </div>
-          </div>
-
-          <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300 shadow-sm">
-            <span className="text-xs font-bold text-slate-800 block uppercase tracking-wider">
-              Administrators
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl sm:text-3xl font-extrabold text-indigo-900">{adminCount}</span>
-              <span className="text-xs text-slate-800 font-bold">Super &amp; Clinic</span>
-            </div>
-          </div>
-
-          <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300 shadow-sm">
-            <span className="text-xs font-bold text-slate-800 block uppercase tracking-wider">
-              Doctors / Clinicians
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl sm:text-3xl font-extrabold text-teal-900">{clinicalStaffCount}</span>
-              <span className="text-xs text-slate-800 font-bold">Consultants</span>
-            </div>
-          </div>
-
-          <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300 shadow-sm">
-            <span className="text-xs font-bold text-slate-800 block uppercase tracking-wider">
-              Operational Staff
-            </span>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl sm:text-3xl font-extrabold text-emerald-900">{supportStaffCount}</span>
-              <span className="text-xs text-slate-800 font-bold">Reception, Rx, Billing</span>
-            </div>
-          </div>
-        </div>
 
         {/* Tabs & Search Filter Bar */}
         <div className="bg-white rounded-xl border border-slate-300 p-3.5 shadow-sm space-y-3">
