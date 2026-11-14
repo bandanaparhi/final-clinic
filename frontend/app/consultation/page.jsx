@@ -37,6 +37,8 @@ import {
   Check,
   Sparkles,
   Settings,
+  FlaskConical,
+  X,
 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
@@ -46,6 +48,7 @@ import {
   getDoctors,
   getDoctorById,
   getMedicines,
+  getLabTests,
   createConsultation,
   getConsultations,
   getPatientConsultationHistory,
@@ -212,9 +215,26 @@ function ConsultationContent() {
     clinical_findings: '',
   });
 
-  // D. Investigation (Optional & Collapsible)
+  // D. Investigation (Optional & Collapsible) & Lab Tests Autocomplete
   const [investigations, setInvestigations] = useState('');
   const [showInvestigations, setShowInvestigations] = useState(false);
+  const [labTestsDb, setLabTestsDb] = useState([]);
+  const [selectedLabTests, setSelectedLabTests] = useState([]);
+  const [labSearchQuery, setLabSearchQuery] = useState('');
+  const [isLabDropdownOpen, setIsLabDropdownOpen] = useState(false);
+  const [investigationNotes, setInvestigationNotes] = useState('');
+  const labSearchRef = useRef(null);
+
+  // Close lab test dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (labSearchRef.current && !labSearchRef.current.contains(e.target)) {
+        setIsLabDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // E. Diagnosis
   const [diagnosisPrimary, setDiagnosisPrimary] = useState('');
@@ -393,6 +413,10 @@ function ConsultationContent() {
     setAdvice('');
     setShowInvestigations(false);
     setInvestigations('');
+    setSelectedLabTests([]);
+    setInvestigationNotes('');
+    setLabSearchQuery('');
+    setIsLabDropdownOpen(false);
 
     if (targetApt.id) {
       try {
@@ -407,6 +431,43 @@ function ConsultationContent() {
           if (existing.investigations) {
             setInvestigations(existing.investigations);
             setShowInvestigations(true);
+
+            // Separate bulleted lab tests from freeform notes
+            const lines = existing.investigations.split('\n');
+            const parsedTests = [];
+            const notesLines = [];
+
+            lines.forEach((line) => {
+              const trimmed = line.trim();
+              if (trimmed.startsWith('• ') || trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+                const content = trimmed.replace(/^[•\-\*]\s*/, '').trim();
+                const codeMatch = content.match(/\[([A-Z0-9_\-]+)\]/);
+                const testCode = codeMatch ? codeMatch[1] : null;
+
+                const priceMatch = content.match(/·\s*₹?\s*([0-9.]+)/);
+                const price = priceMatch ? Number(priceMatch[1]) : 0;
+
+                let testName = content.split(/\[|\(|·/)[0].trim();
+                if (!testName) testName = content;
+
+                parsedTests.push({
+                  id: `loaded_${testCode || testName}_${Date.now()}_${Math.random()}`,
+                  test_code: testCode || 'CUSTOM',
+                  test_name: testName,
+                  sample_type: 'As Advised',
+                  price: price,
+                });
+              } else if (trimmed) {
+                notesLines.push(trimmed);
+              }
+            });
+
+            if (parsedTests.length > 0) {
+              setSelectedLabTests(parsedTests);
+              setInvestigationNotes(notesLines.join('\n'));
+            } else {
+              setInvestigationNotes(existing.investigations);
+            }
           }
           if (existing.diagnosis) {
             setDiagnosisPrimary(existing.diagnosis.primary || '');
@@ -532,12 +593,13 @@ function ConsultationContent() {
     async function loadData() {
       setIsLoading(true);
       try {
-        const [aptsData, ptsData, docsData, medsData, cnsData] = await Promise.all([
+        const [aptsData, ptsData, docsData, medsData, cnsData, labsData] = await Promise.all([
           getAppointments(),
           getPatients(),
           getDoctors({ bypassCache: true }),
           getMedicines(),
           getConsultations({ doctor_id: 'ALL' }).catch(() => []),
+          getLabTests({ status: 'active' }).catch(() => []),
         ]);
 
         if (!isMounted) return;
@@ -547,6 +609,7 @@ function ConsultationContent() {
         setMedicinesDb(medsData || []);
         setPatientsDb(ptsData || []);
         setAllDoctors(docsData || []);
+        setLabTestsDb(Array.isArray(labsData) ? labsData : []);
 
         // 1. Resolve Doctor
         const isDocRole =
@@ -667,6 +730,9 @@ function ConsultationContent() {
           setDiagnosisNotes('');
           setAdvice('');
           setPrescriptions([]);
+          setInvestigations('');
+          setSelectedLabTests([]);
+          setInvestigationNotes('');
           if (firstPt.vitals && typeof firstPt.vitals === 'object') {
             setVitals((prev) => ({ ...prev, ...firstPt.vitals }));
           }
@@ -871,6 +937,127 @@ function ConsultationContent() {
     return COMMON_ADVICE;
   }, [consultingDoctor?.quick_advice]);
 
+  // Synchronize structured tests and free-form notes into investigations string
+  const syncInvestigationsText = useCallback((tests, notes) => {
+    const testLines = (tests || []).map((t) => {
+      const parts = [`• ${t.test_name}`];
+      if (t.test_code && t.test_code !== 'CUSTOM') parts.push(`[${t.test_code}]`);
+      if (t.sample_type && t.sample_type !== 'As Advised') parts.push(`(${t.sample_type})`);
+      if (t.price && Number(t.price) > 0) parts.push(`· ₹${t.price}`);
+      return parts.join(' ');
+    });
+
+    const parts = [];
+    if (testLines.length > 0) {
+      parts.push(testLines.join('\n'));
+    }
+    if (notes && notes.trim()) {
+      parts.push(notes.trim());
+    }
+    setInvestigations(parts.join('\n\n'));
+  }, []);
+
+  const handleAddLabTest = useCallback((test) => {
+    if (!test) return;
+    const isAlreadySelected = selectedLabTests.some(
+      (t) => (t.id && t.id === test.id) || (t.test_code && t.test_code === test.test_code) || t.test_name?.toLowerCase() === test.test_name?.toLowerCase()
+    );
+    if (isAlreadySelected) {
+      showToast(`"${test.test_name}" is already in the selected investigations.`, 'info');
+      setLabSearchQuery('');
+      setIsLabDropdownOpen(false);
+      return;
+    }
+
+    const newSelection = [...selectedLabTests, test];
+    setSelectedLabTests(newSelection);
+    setLabSearchQuery('');
+    setIsLabDropdownOpen(false);
+    setShowInvestigations(true);
+    syncInvestigationsText(newSelection, investigationNotes);
+    showToast(`Added ${test.test_name} to investigations.`, 'success');
+  }, [selectedLabTests, investigationNotes, syncInvestigationsText]);
+
+  const handleRemoveLabTest = useCallback((idxToRemove) => {
+    const newSelection = selectedLabTests.filter((_, idx) => idx !== idxToRemove);
+    setSelectedLabTests(newSelection);
+    syncInvestigationsText(newSelection, investigationNotes);
+  }, [selectedLabTests, investigationNotes, syncInvestigationsText]);
+
+  const handleAddCustomLabTest = useCallback((customName) => {
+    const trimmed = (customName || labSearchQuery).trim();
+    if (!trimmed) return;
+    const customTest = {
+      id: `custom_${Date.now()}`,
+      test_code: 'CUSTOM',
+      test_name: trimmed,
+      category: 'Diagnostic Investigation',
+      sample_type: 'As Advised',
+      price: 0,
+      fasting_required: false,
+    };
+    handleAddLabTest(customTest);
+  }, [labSearchQuery, handleAddLabTest]);
+
+  const handleNotesChange = useCallback((val) => {
+    setInvestigationNotes(val);
+    syncInvestigationsText(selectedLabTests, val);
+  }, [selectedLabTests, syncInvestigationsText]);
+
+  // Filtered Lab Tests for Live Autocomplete Search as Each Letter is Typed
+  const filteredLabTests = useMemo(() => {
+    const q = labSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+
+    return (labTestsDb || [])
+      .filter((test) => {
+        const name = (test.test_name || '').toLowerCase();
+        const code = (test.test_code || '').toLowerCase();
+        const cat = (test.category || '').toLowerCase();
+        const sample = (test.sample_type || '').toLowerCase();
+        return (
+          name.includes(q) ||
+          code.includes(q) ||
+          cat.includes(q) ||
+          sample.includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aCode = (a.test_code || '').toLowerCase();
+        const bCode = (b.test_code || '').toLowerCase();
+        const aName = (a.test_name || '').toLowerCase();
+        const bName = (b.test_name || '').toLowerCase();
+
+        const aCodeStarts = aCode.startsWith(q);
+        const bCodeStarts = bCode.startsWith(q);
+        if (aCodeStarts && !bCodeStarts) return -1;
+        if (!aCodeStarts && bCodeStarts) return 1;
+
+        const aNameStarts = aName.startsWith(q);
+        const bNameStarts = bName.startsWith(q);
+        if (aNameStarts && !bNameStarts) return -1;
+        if (!aNameStarts && bNameStarts) return 1;
+
+        return aName.localeCompare(bName);
+      })
+      .slice(0, 15);
+  }, [labTestsDb, labSearchQuery]);
+
+  // Popular tests chips for quick 1-click selection
+  const popularLabTests = useMemo(() => {
+    if (!labTestsDb || labTestsDb.length === 0) return [];
+    const popularKeywords = ['cbc', 'thyroid', 'lipid', 'fasting blood sugar', 'vitamin d', 'vitamin b12', 'urine', 'lft', 'kft', 'hba1c'];
+    const matched = [];
+    for (const kw of popularKeywords) {
+      const found = labTestsDb.find((t) => t.test_name?.toLowerCase().includes(kw) || t.test_code?.toLowerCase().includes(kw));
+      if (found && !matched.some((m) => m.id === found.id)) {
+        matched.push(found);
+      }
+      if (matched.length >= 8) break;
+    }
+    return matched.length > 0 ? matched : labTestsDb.slice(0, 8);
+  }, [labTestsDb]);
+
   // Add quick complaint chip
   const handleAddComplaintChip = (chip) => {
     setComplaints((prev) => {
@@ -1050,6 +1237,9 @@ function ConsultationContent() {
         setPrescriptions([]);
         setAdvice('');
         setInvestigations('');
+        setSelectedLabTests([]);
+        setInvestigationNotes('');
+        setLabSearchQuery('');
         setShowInvestigations(false);
         showToast(
           `Consultation for ${completedPatientName} finished! All consultations for today are completed.`,
@@ -2395,23 +2585,30 @@ function ConsultationContent() {
           </div>
 
           {/* ========================================================================= */}
-          {/* SECTION D – INVESTIGATION & REPORTS (OPTIONAL & COLLAPSIBLE)               */}
+          {/* SECTION D – 3. INVESTIGATION & LABORATORY REPORTS (AUTOCOMPLETE & MULTI-SELECT) */}
           {/* ========================================================================= */}
-          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-2">
+          <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-3">
             <div
-              className="flex items-center justify-between cursor-pointer"
+              className="flex items-center justify-between cursor-pointer select-none"
               onClick={() => setShowInvestigations(!showInvestigations)}
             >
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700">
-                  <FileText className="w-4 h-4 stroke-[2.5]" />
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 shrink-0">
+                  <FlaskConical className="w-4 h-4 stroke-[2.5]" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-black">
-                    3. Investigation &amp; Laboratory Reports
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-black text-black">
+                      3. Investigation &amp; Laboratory Reports
+                    </h3>
+                    {selectedLabTests.length > 0 && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 border border-blue-200">
+                        {selectedLabTests.length} {selectedLabTests.length === 1 ? 'Test' : 'Tests'} Selected
+                      </span>
+                    )}
+                  </div>
                   <span className="text-[11px] font-bold text-slate-600 block">
-                    Optional · Record blood tests, radiology, or ECG findings
+                    Type to search &amp; select multiple laboratory tests from the clinic catalog, or enter clinical imaging notes.
                   </span>
                 </div>
               </div>
@@ -2420,7 +2617,7 @@ function ConsultationContent() {
                 type="button"
                 className="text-xs font-bold text-[#087E80] hover:underline flex items-center gap-1 cursor-pointer"
               >
-                <span>{showInvestigations ? 'Hide' : 'Add Investigation'}</span>
+                <span>{showInvestigations ? 'Hide' : selectedLabTests.length > 0 ? `View Tests (${selectedLabTests.length})` : 'Add Investigation'}</span>
                 {showInvestigations ? (
                   <ChevronUp className="w-4 h-4 stroke-[2.5]" />
                 ) : (
@@ -2430,14 +2627,264 @@ function ConsultationContent() {
             </div>
 
             {showInvestigations && (
-              <div className="pt-2 animate-in fade-in duration-150">
-                <textarea
-                  rows={2}
-                  value={investigations}
-                  onChange={(e) => setInvestigations(e.target.value)}
-                  placeholder="Enter laboratory investigations (CBC, LFT, KFT), imaging notes (X-Ray chest, USG abdomen), or pending diagnostic tests..."
-                  className="w-full px-3.5 py-2 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none placeholder-slate-400"
-                />
+              <div className="pt-2 space-y-3 border-t border-slate-200/80 animate-in fade-in duration-150">
+                {/* Quick 1-Click Popular Tests Chips */}
+                {popularLabTests.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[11px] font-black text-slate-700 mr-1 flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                      Quick Tests:
+                    </span>
+                    {popularLabTests.map((test) => {
+                      const isAdded = selectedLabTests.some(
+                        (t) => (t.id && t.id === test.id) || (t.test_code && t.test_code === test.test_code)
+                      );
+                      return (
+                        <button
+                          key={test.id}
+                          type="button"
+                          onClick={() => {
+                            if (isAdded) {
+                              const idx = selectedLabTests.findIndex(
+                                (t) => (t.id && t.id === test.id) || (t.test_code && t.test_code === test.test_code)
+                              );
+                              if (idx !== -1) handleRemoveLabTest(idx);
+                            } else {
+                              handleAddLabTest(test);
+                            }
+                          }}
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border transition-all cursor-pointer flex items-center gap-1 ${
+                            isAdded
+                              ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
+                              : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700'
+                          }`}
+                          title={`${test.test_name} · ₹${test.price}`}
+                        >
+                          {isAdded ? <Check className="w-3 h-3 stroke-[3]" /> : <Plus className="w-3 h-3 stroke-[2.5]" />}
+                          <span>{test.test_name.length > 26 ? test.test_name.slice(0, 26) + '...' : test.test_name}</span>
+                          {test.price > 0 && <span className="opacity-75 font-mono text-[10px]">₹{test.price}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Live Autocomplete Typeahead Search Input */}
+                <div className="relative" ref={labSearchRef}>
+                  <div className="relative flex items-center">
+                    <Search className="w-4 h-4 absolute left-3.5 text-slate-400 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={labSearchQuery}
+                      onChange={(e) => {
+                        setLabSearchQuery(e.target.value);
+                        setIsLabDropdownOpen(true);
+                      }}
+                      onFocus={() => setIsLabDropdownOpen(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (filteredLabTests.length > 0) {
+                            handleAddLabTest(filteredLabTests[0]);
+                          } else if (labSearchQuery.trim()) {
+                            handleAddCustomLabTest(labSearchQuery);
+                          }
+                        } else if (e.key === 'Escape') {
+                          setIsLabDropdownOpen(false);
+                        }
+                      }}
+                      placeholder="Type test name or code (e.g., CBC, Thyroid, Lipid, Vitamin D, HbA1c, LFT)..."
+                      className="w-full pl-10 pr-9 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 focus:outline-none placeholder-slate-400 bg-white shadow-2xs"
+                    />
+                    {labSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLabSearchQuery('');
+                          setIsLabDropdownOpen(false);
+                        }}
+                        className="absolute right-3 p-1 rounded-full text-slate-400 hover:text-black hover:bg-slate-100 cursor-pointer"
+                        title="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Autocomplete Dropdown List */}
+                  {isLabDropdownOpen && labSearchQuery.trim().length > 0 && (
+                    <div className="absolute z-30 left-0 right-0 mt-1.5 bg-white border border-slate-300 rounded-xl shadow-xl max-h-72 overflow-y-auto divide-y divide-slate-100">
+                      <div className="px-3.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] font-black text-slate-600">
+                        <span>Matching Diagnostic Tests ({filteredLabTests.length})</span>
+                        <span className="text-[10px] font-normal text-slate-500">Click test to add · Multiple can be selected</span>
+                      </div>
+
+                      {filteredLabTests.length === 0 ? (
+                        <div className="p-4 text-center space-y-2">
+                          <p className="text-xs font-bold text-slate-600">
+                            No catalogue tests found matching &quot;<span className="text-black">{labSearchQuery}</span>&quot;
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCustomLabTest(labSearchQuery)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                          >
+                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>Add as Custom Investigation: &quot;{labSearchQuery}&quot;</span>
+                          </button>
+                        </div>
+                      ) : (
+                        filteredLabTests.map((test) => {
+                          const isSelected = selectedLabTests.some(
+                            (t) => (t.id && t.id === test.id) || (t.test_code && t.test_code === test.test_code) || t.test_name?.toLowerCase() === test.test_name?.toLowerCase()
+                          );
+                          return (
+                            <div
+                              key={test.id}
+                              onClick={() => handleAddLabTest(test)}
+                              className={`px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                                isSelected ? 'bg-blue-50/70 hover:bg-blue-100/60' : 'hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-xs font-black text-black">
+                                    {test.test_name}
+                                  </span>
+                                  {test.test_code && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                                      {test.test_code}
+                                    </span>
+                                  )}
+                                  {test.category && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                      {test.category}
+                                    </span>
+                                  )}
+                                  {test.fasting_required && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200">
+                                      Fasting Req.
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[11px] font-bold text-slate-500 mt-0.5 flex items-center gap-2">
+                                  {test.sample_type && <span>Sample: {test.sample_type}</span>}
+                                  {test.turnaround_time && <span>· TAT: {test.turnaround_time}</span>}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2.5 shrink-0">
+                                {test.price > 0 && (
+                                  <div className="text-right">
+                                    <span className="text-xs font-black text-emerald-800 block">
+                                      ₹{test.price}
+                                    </span>
+                                    {test.mrp > test.price && (
+                                      <span className="text-[10px] text-slate-400 line-through block font-mono">
+                                        ₹{test.mrp}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                <button
+                                  type="button"
+                                  className={`px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1 transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white'
+                                  }`}
+                                >
+                                  {isSelected ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                                      <span>Added</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                                      <span>Add</span>
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* Selected Tests Display (Interactive Chips/Badges) */}
+                {selectedLabTests.length > 0 && (
+                  <div className="p-3 bg-gradient-to-br from-blue-50/50 to-slate-50 border border-blue-200/90 rounded-xl space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-black text-black flex items-center gap-1.5">
+                        <FlaskConical className="w-3.5 h-3.5 text-blue-700" />
+                        <span>Selected Tests for Investigation ({selectedLabTests.length}):</span>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-emerald-800 bg-white px-2 py-0.5 rounded-md border border-slate-200">
+                          Total Est: ₹{selectedLabTests.reduce((acc, t) => acc + (Number(t.price) || 0), 0)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedLabTests([]);
+                            syncInvestigationsText([], investigationNotes);
+                          }}
+                          className="text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                        >
+                          Clear All
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {selectedLabTests.map((t, idx) => (
+                        <div
+                          key={t.id || idx}
+                          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white border border-blue-300 text-xs font-bold text-black shadow-2xs group hover:border-blue-400 transition"
+                        >
+                          {t.test_code && t.test_code !== 'CUSTOM' && (
+                            <span className="text-[10px] font-mono font-black text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                              {t.test_code}
+                            </span>
+                          )}
+                          <span>{t.test_name}</span>
+                          {t.price > 0 && (
+                            <span className="text-[10px] font-extrabold text-emerald-700 font-mono">
+                              ₹{t.price}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveLabTest(idx)}
+                            className="w-4 h-4 rounded-full hover:bg-red-50 text-slate-400 hover:text-red-700 inline-flex items-center justify-center cursor-pointer transition text-xs font-black ml-0.5"
+                            title="Remove test"
+                          >
+                            <X className="w-3 h-3 stroke-[2.5]" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Additional Clinical Notes / Radiology */}
+                <div className="space-y-1">
+                  <label className="text-[11px] font-black text-slate-700 block">
+                    Additional Clinical Notes / Radiology (X-Ray, Ultrasound, ECG, CT/MRI):
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={investigationNotes}
+                    onChange={(e) => handleNotesChange(e.target.value)}
+                    placeholder="Enter imaging notes, ultrasound report, X-Ray chest findings, or special patient instructions..."
+                    className="w-full px-3.5 py-2 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 focus:outline-none placeholder-slate-400 bg-white"
+                  />
+                </div>
               </div>
             )}
           </div>

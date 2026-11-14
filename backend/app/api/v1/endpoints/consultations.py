@@ -27,7 +27,11 @@ def generate_consultation_id(db: Session) -> str:
     """Generate sequential consultation ID e.g. CNS-2026-1001."""
     year = datetime.utcnow().year
     count = db.query(Consultation).count()
-    return f"CNS-{year}-{1001 + count}"
+    cid = f"CNS-{year}-{1001 + count}"
+    while db.query(Consultation).filter(Consultation.id == cid).first():
+        count += 1
+        cid = f"CNS-{year}-{1001 + count}"
+    return cid
 
 
 @router.get("", response_model=List[ConsultationResponse])

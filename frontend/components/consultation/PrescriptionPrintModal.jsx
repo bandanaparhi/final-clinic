@@ -613,13 +613,13 @@ export default function PrescriptionPrintModal({
                           </div>
                         )}
                         {investigations && (
-                          <div>
-                            <span className="text-[8px] uppercase font-black text-[#087E80] tracking-wider inline mr-1.5">
+                          <div className="mt-0.5">
+                            <span className="text-[8px] uppercase font-black text-[#087E80] tracking-wider block mb-0.5">
                               Investigations Advised:
                             </span>
-                            <span className="font-bold text-slate-900">
+                            <div className="font-bold text-slate-900 whitespace-pre-line pl-1 text-[9px] leading-relaxed">
                               {investigations}
-                            </span>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -927,13 +927,13 @@ export default function PrescriptionPrintModal({
                       </div>
                     )}
                     {investigations && (
-                      <div>
-                        <span className="text-[10px] uppercase font-black text-[#087E80] inline mr-1.5">
+                      <div className="mt-1">
+                        <span className="text-[10px] uppercase font-black text-[#087E80] tracking-wider block mb-0.5">
                           Investigations Advised:
                         </span>
-                        <span className="font-bold text-slate-900">
+                        <div className="font-bold text-slate-900 whitespace-pre-line pl-1 text-[9.5px] leading-relaxed">
                           {investigations}
-                        </span>
+                        </div>
                       </div>
                     )}
                   </div>
