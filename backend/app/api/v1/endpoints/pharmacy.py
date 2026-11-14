@@ -3,6 +3,7 @@ from datetime import datetime, date, timedelta
 from decimal import Decimal
 import io
 import csv
+import uuid
 import openpyxl
 from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
 from sqlalchemy.orm import Session, joinedload
@@ -10,7 +11,7 @@ from sqlalchemy import or_, func
 
 from app.db.session import get_db
 from app.models.pharmacy import Medicine, MedicineBatch, StockMovement, DispensingRecord
-from app.models.auth import User
+from app.models.auth import User, AuditLog
 from app.api.deps import require_permission
 from app.schemas.pharmacy import (
     MedicineCreate,
@@ -25,6 +26,7 @@ from app.schemas.pharmacy import (
     StockMovementResponse,
     DispensingRecordResponse,
     PharmacyAnalyticsResponse,
+    InventoryAuditResponse,
 )
 from app.core.cache import fast_cache
 
@@ -480,44 +482,246 @@ def update_medicine(
     current_user: User = Depends(require_permission("pharmacy:edit")),
 ):
     """
-    Update medicine details and synchronize with active batches.
+    Unrestricted inventory editing for authorized Super Admin / Pharmacist.
+    Modifies all medicine master fields and synchronizes with the selected or active batch.
+    Recalculates financial valuations, updates stock status, and logs a detailed audit trail.
     """
     med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == medicine_id).first()
     if not med:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{medicine_id}' not found")
 
-    update_data = payload.dict(exclude_unset=True)
-    for field, val in update_data.items():
-        if hasattr(med, field) and val is not None:
-            setattr(med, field, val)
+    # Snapshot previous values for complete change audit log
+    prev_state = {
+        "name": med.name,
+        "hsn_code": med.hsn_code or "",
+        "category": med.category,
+        "batch_no": med.batch_no or "",
+        "stock_qty": int(med.stock_qty or 0),
+        "free_qty": int(med.free_qty or 0),
+        "cost_price": float(med.cost_price or 0.0),
+        "unit_price": float(med.unit_price or 0.0),
+        "mrp": float(med.mrp or 0.0),
+        "packaging_breakdown": med.packaging_breakdown or "",
+        "gst_rate": float(med.gst_rate or med.gst_percent or 0.0),
+        "expiry_date": str(med.expiry_date or ""),
+        "min_stock_level": int(med.min_stock_level or 20),
+        "status": med.status or "In Stock",
+    }
 
-    # Sync min_stock_level and reorder_level
-    if "minimumStock" in update_data:
-        med.min_stock_level = update_data["minimumStock"]
-        med.reorder_level = update_data["minimumStock"]
-    elif "min_stock_level" in update_data:
-        med.reorder_level = update_data["min_stock_level"]
-    elif "reorder_level" in update_data:
-        med.min_stock_level = update_data["reorder_level"]
+    # Locate target batch (by specified batch_id, batch_no, or default to latest batch)
+    target_batch = None
+    if payload.batch_id:
+        target_batch = next((b for b in (med.batches or []) if b.id == payload.batch_id), None)
+    if not target_batch and (payload.batch_no or payload.batchNumber):
+        target_no = (payload.batch_no or payload.batchNumber).strip()
+        target_batch = next((b for b in (med.batches or []) if b.batch_number and b.batch_number.upper() == target_no.upper()), None)
+    if not target_batch and med.batches:
+        target_batch = med.batches[-1]
 
-    # If prices changed, update latest active batch as well
-    if med.batches:
-        latest = med.batches[-1]
-        if "cost_price" in update_data or "purchase_price" in update_data or "costPrice" in update_data:
-            new_cost = payload.cost_price or payload.purchase_price or med.cost_price
-            latest.purchase_price = new_cost
-            med.purchase_price = new_cost
-            med.cost_price = float(new_cost)
-        if "unit_price" in update_data or "selling_price" in update_data or "unitPrice" in update_data:
-            new_sell = payload.selling_price or payload.unit_price or med.unit_price
-            latest.selling_price = new_sell
-            med.selling_price = new_sell
-            med.unit_price = float(new_sell)
-        if "mrp" in update_data:
-            latest.mrp = payload.mrp
-            med.mrp = payload.mrp
+    update_dict = payload.dict(exclude_unset=True)
 
-    med.recalculate_stock_and_status()
+    # 1. Update basic information
+    if payload.name and payload.name.strip():
+        med.name = payload.name.strip()
+    if payload.generic_name is not None:
+        med.generic_name = payload.generic_name.strip()
+    if payload.category and payload.category.strip():
+        med.category = payload.category.strip()
+    if payload.dosage_form is not None:
+        med.dosage_form = payload.dosage_form.strip()
+    if payload.strength is not None:
+        med.strength = payload.strength.strip()
+    if payload.pack_size is not None:
+        med.pack_size = payload.pack_size
+        if target_batch:
+            target_batch.pack_size = payload.pack_size
+
+    hsn_val = payload.hsn_code or payload.hsnCode
+    if hsn_val is not None:
+        med.hsn_code = str(hsn_val).strip()
+        if target_batch:
+            target_batch.hsn_code = str(hsn_val).strip()
+
+    pkg_val = payload.packaging_breakdown or payload.packagingBreakdown
+    if pkg_val is not None:
+        med.packaging_breakdown = str(pkg_val).strip()
+        if target_batch:
+            target_batch.packaging_breakdown = str(pkg_val).strip()
+
+    batch_no_val = payload.batch_no or payload.batchNumber
+    if batch_no_val and batch_no_val.strip():
+        clean_batch = batch_no_val.strip()
+        med.batch_no = clean_batch
+        if target_batch:
+            target_batch.batch_number = clean_batch
+
+    # 2. Update Stock quantities (Paid & Free)
+    new_stock = payload.stock_qty if payload.stock_qty is not None else payload.stockQuantity
+    if new_stock is not None:
+        if new_stock < 0:
+            raise HTTPException(status_code=400, detail="Stock quantity cannot be negative")
+        if target_batch:
+            target_batch.batch_quantity = int(new_stock)
+        med.stock_qty = int(new_stock)
+
+    new_free = payload.free_qty if payload.free_qty is not None else payload.freeQuantity
+    if new_free is not None:
+        if new_free < 0:
+            raise HTTPException(status_code=400, detail="Free bonus quantity cannot be negative")
+        if target_batch:
+            target_batch.free_quantity = int(new_free)
+        med.free_qty = int(new_free)
+
+    # 3. Update Pricing (Cost Price & Unit MRP)
+    cost_val = payload.cost_price if payload.cost_price is not None else (payload.purchase_price if payload.purchase_price is not None else payload.costPrice)
+    if cost_val is not None:
+        if cost_val < 0:
+            raise HTTPException(status_code=400, detail="Purchase cost price cannot be negative")
+        med.cost_price = float(cost_val)
+        med.purchase_price = Decimal(str(cost_val))
+        if target_batch:
+            target_batch.purchase_price = Decimal(str(cost_val))
+
+    sell_val = payload.mrp if payload.mrp is not None else (payload.unit_price if payload.unit_price is not None else (payload.selling_price if payload.selling_price is not None else payload.unitPrice))
+    if sell_val is not None:
+        if sell_val < 0:
+            raise HTTPException(status_code=400, detail="Retail MRP price cannot be negative")
+        med.mrp = Decimal(str(sell_val))
+        med.unit_price = float(sell_val)
+        med.selling_price = Decimal(str(sell_val))
+        if target_batch:
+            target_batch.mrp = Decimal(str(sell_val))
+            target_batch.selling_price = Decimal(str(sell_val))
+
+    gst_val = payload.gst_rate if payload.gst_rate is not None else (payload.gstRate if payload.gstRate is not None else payload.gst_percent)
+    if gst_val is not None:
+        if gst_val < 0 or gst_val > 100:
+            raise HTTPException(status_code=400, detail="GST rate must be between 0% and 100%")
+        med.gst_rate = Decimal(str(gst_val))
+        med.gst_percent = float(gst_val)
+        if target_batch:
+            target_batch.gst_rate = Decimal(str(gst_val))
+
+    # 4. Update Dates (Mfg & Expiry)
+    mfg_raw = payload.manufacturing_date or payload.manufacturingDate
+    if mfg_raw:
+        if isinstance(mfg_raw, str):
+            try:
+                med.manufacturing_date = datetime.strptime(mfg_raw[:10], "%Y-%m-%d").date()
+            except Exception:
+                pass
+        elif isinstance(mfg_raw, (date, datetime)):
+            med.manufacturing_date = mfg_raw.date() if isinstance(mfg_raw, datetime) else mfg_raw
+        if target_batch and med.manufacturing_date:
+            target_batch.manufacturing_date = med.manufacturing_date
+
+    exp_raw = payload.expiry_date or payload.expiryDate
+    if exp_raw:
+        if isinstance(exp_raw, str):
+            try:
+                med.expiry_date = exp_raw[:10]
+                if target_batch:
+                    target_batch.expiry_date = datetime.strptime(exp_raw[:10], "%Y-%m-%d").date()
+            except Exception:
+                pass
+        elif isinstance(exp_raw, (date, datetime)):
+            ed = exp_raw.date() if isinstance(exp_raw, datetime) else exp_raw
+            med.expiry_date = ed.strftime("%Y-%m-%d")
+            if target_batch:
+                target_batch.expiry_date = ed
+
+    # 5. Thresholds & Status
+    min_val = payload.minimumStock if payload.minimumStock is not None else (payload.min_stock_level if payload.min_stock_level is not None else payload.reorder_level)
+    if min_val is not None:
+        med.min_stock_level = int(min_val)
+        med.reorder_level = int(min_val)
+        if target_batch:
+            target_batch.minimum_stock_level = int(min_val)
+
+    if payload.status:
+        med.status = payload.status
+        if target_batch:
+            target_batch.stock_status = "Archived" if payload.status == "Archived" else "Active"
+
+    # 6. Recalculate batch and medicine financials
+    if target_batch:
+        b_paid = int(target_batch.batch_quantity or 0)
+        b_c = float(target_batch.purchase_price or 0.0)
+        b_m = float(target_batch.mrp or 0.0)
+        target_batch.total_cost = Decimal(str(round(b_paid * b_c, 2)))
+        target_batch.total_mrp = Decimal(str(round(b_paid * b_m, 2)))
+        target_batch.margin_percent = Decimal(str(round(((b_m - b_c) / b_m * 100), 2) if b_m > 0 else 0.0))
+
+    _enrich_medicine(med)
+
+    # 7. Audit Log recording
+    updated_state = {
+        "name": med.name,
+        "hsn_code": med.hsn_code or "",
+        "category": med.category,
+        "batch_no": med.batch_no or "",
+        "stock_qty": int(med.stock_qty or 0),
+        "free_qty": int(med.free_qty or 0),
+        "cost_price": float(med.cost_price or 0.0),
+        "unit_price": float(med.unit_price or 0.0),
+        "mrp": float(med.mrp or 0.0),
+        "packaging_breakdown": med.packaging_breakdown or "",
+        "gst_rate": float(med.gst_rate or med.gst_percent or 0.0),
+        "expiry_date": str(med.expiry_date or ""),
+        "min_stock_level": int(med.min_stock_level or 20),
+        "status": med.status or "In Stock",
+    }
+    changed_fields = {
+        k: {"previous": prev_state[k], "updated": updated_state[k]}
+        for k in prev_state if prev_state[k] != updated_state[k]
+    }
+
+    action_name = "Medicine Details Updated"
+    if ("stock_qty" in changed_fields or "free_qty" in changed_fields) and len(changed_fields) <= 2:
+        action_name = "Stock Updated"
+    elif ("cost_price" in changed_fields or "mrp" in changed_fields) and len(changed_fields) <= 2:
+        action_name = "Pricing Corrected"
+
+    audit_entry = AuditLog(
+        id=f"AUD-{int(datetime.utcnow().timestamp())}-{uuid.uuid4().hex[:6]}",
+        user_id=current_user.id,
+        username=current_user.full_name or current_user.username or "Super Admin",
+        action=action_name,
+        resource="pharmacy",
+        resource_id=med.id,
+        details={
+            "action_performed": action_name,
+            "medicine_name": med.name,
+            "batch_number": target_batch.batch_number if target_batch else med.batch_no,
+            "batch_id": target_batch.id if target_batch else None,
+            "changed_fields": changed_fields,
+            "previous_stock": prev_state["stock_qty"],
+            "updated_stock": updated_state["stock_qty"],
+            "reason": payload.reason or "Super Admin inventory update",
+        },
+    )
+    db.add(audit_entry)
+
+    # 8. Record stock movement if physical quantity changed
+    stock_delta = (med.stock_qty or 0) - (prev_state["stock_qty"] or 0)
+    free_delta = (med.free_qty or 0) - (prev_state["free_qty"] or 0)
+    total_delta = stock_delta + free_delta
+    if total_delta != 0:
+        mov = StockMovement(
+            id=f"MOV-{int(datetime.utcnow().timestamp())}-{med.id[:6]}-{uuid.uuid4().hex[:4]}",
+            medicine_id=med.id,
+            medicine_name=med.name,
+            movement_type="Super Admin Inventory Adjustment",
+            quantity_change=total_delta,
+            previous_stock=prev_state["stock_qty"] + prev_state["free_qty"],
+            new_stock=(med.stock_qty or 0) + (med.free_qty or 0),
+            batch_no=target_batch.batch_number if target_batch else med.batch_no,
+            reference_no=f"AUDIT-EDIT-{target_batch.batch_number if target_batch else med.id}",
+            notes=payload.reason or f"Stock updated from {prev_state['stock_qty']} to {med.stock_qty} by {current_user.full_name or 'Super Admin'}",
+            performed_by=current_user.full_name or "Super Admin",
+        )
+        db.add(mov)
+
     db.commit()
     db.refresh(med)
     fast_cache.invalidate_prefix("pharmacy")
@@ -525,35 +729,227 @@ def update_medicine(
     return _enrich_medicine(med)
 
 
-@router.delete("/medicines/{medicine_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/medicines/{medicine_id}")
 def delete_medicine(
     medicine_id: str,
+    permanent: bool = Query(False, description="Permanently delete if no history depends on it"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("pharmacy:delete")),
 ):
     """
-    Safely delete a medicine after verifying no historical sales or dispensing records depend on it.
+    Safely delete or archive a medicine record.
+    Defaults to soft-archival so historical prescriptions, billing, and stock records remain intact.
+    """
+    med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == medicine_id).first()
+    if not med:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{medicine_id}' not found")
+
+    if permanent:
+        # Check if medicine is referenced in historical dispensing records
+        dispensing_records = db.query(DispensingRecord).all()
+        for rec in dispensing_records:
+            items = rec.items or []
+            for it in items:
+                if isinstance(it, dict) and it.get("medicine_id") == medicine_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Cannot permanently delete '{med.name}' because it has historical patient dispensing records (ID: {rec.id}). Archiving is recommended.",
+                    )
+        db.delete(med)
+        action_type = "MEDICINE_PERMANENTLY_DELETED"
+    else:
+        # Soft delete / archival
+        med.status = "Archived"
+        for b in (med.batches or []):
+            b.stock_status = "Archived"
+        action_type = "MEDICINE_ARCHIVED"
+
+    audit = AuditLog(
+        id=f"AUD-{int(datetime.utcnow().timestamp())}-{uuid.uuid4().hex[:6]}",
+        user_id=current_user.id,
+        username=current_user.full_name or current_user.username or "Super Admin",
+        action=action_type,
+        resource="pharmacy",
+        resource_id=med.id,
+        details={
+            "medicine_name": med.name,
+            "action": action_type,
+            "permanent": permanent,
+        },
+    )
+    db.add(audit)
+    db.commit()
+    fast_cache.invalidate_prefix("pharmacy")
+    fast_cache.invalidate_prefix("dashboard")
+    return {
+        "success": True,
+        "message": f"Medicine '{med.name}' {('permanently deleted' if permanent else 'archived')} successfully."
+    }
+
+
+@router.post("/medicines/{medicine_id}/restore", response_model=MedicineResponse)
+def restore_medicine(
+    medicine_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("pharmacy:edit")),
+):
+    """
+    Restore an archived medicine back to active inventory catalogue.
+    """
+    med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == medicine_id).first()
+    if not med:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{medicine_id}' not found")
+
+    med.status = "In Stock" if (med.stock_qty or 0) > 0 else "Out of Stock"
+    for b in (med.batches or []):
+        if b.stock_status == "Archived":
+            b.stock_status = "Active"
+
+    audit = AuditLog(
+        id=f"AUD-{int(datetime.utcnow().timestamp())}-{uuid.uuid4().hex[:6]}",
+        user_id=current_user.id,
+        username=current_user.full_name or current_user.username or "Super Admin",
+        action="MEDICINE_RESTORED",
+        resource="pharmacy",
+        resource_id=med.id,
+        details={"medicine_name": med.name, "action": "MEDICINE_RESTORED"},
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(med)
+    fast_cache.invalidate_prefix("pharmacy")
+    fast_cache.invalidate_prefix("dashboard")
+    return _enrich_medicine(med)
+
+
+@router.delete("/medicines/{medicine_id}/batches/{batch_id}")
+def delete_medicine_batch(
+    medicine_id: str,
+    batch_id: str,
+    permanent: bool = Query(False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("pharmacy:delete")),
+):
+    """
+    Delete or archive a specific batch under a medicine.
+    """
+    med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == medicine_id).first()
+    if not med:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{medicine_id}' not found")
+
+    batch = db.query(MedicineBatch).filter(MedicineBatch.id == batch_id, MedicineBatch.medicine_id == medicine_id).first()
+    if not batch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch '{batch_id}' not found")
+
+    b_num = batch.batch_number
+    if permanent:
+        db.delete(batch)
+    else:
+        batch.stock_status = "Archived"
+        batch.batch_quantity = 0
+        batch.free_quantity = 0
+
+    med.recalculate_stock_and_status()
+
+    audit = AuditLog(
+        id=f"AUD-{int(datetime.utcnow().timestamp())}-{uuid.uuid4().hex[:6]}",
+        user_id=current_user.id,
+        username=current_user.full_name or current_user.username or "Super Admin",
+        action="BATCH_DELETED",
+        resource="pharmacy",
+        resource_id=med.id,
+        details={"medicine_name": med.name, "batch_number": b_num, "batch_id": batch_id, "permanent": permanent},
+    )
+    db.add(audit)
+    db.commit()
+    fast_cache.invalidate_prefix("pharmacy")
+    fast_cache.invalidate_prefix("dashboard")
+    return {
+        "success": True,
+        "message": f"Batch '{b_num}' of '{med.name}' {('permanently removed' if permanent else 'archived')} successfully."
+    }
+
+
+@router.get("/medicines/{medicine_id}/audit-trail", response_model=List[InventoryAuditResponse])
+def get_medicine_audit_trail(
+    medicine_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("pharmacy:view")),
+):
+    """
+    Retrieve comprehensive change history and audit trail for a medicine.
+    Aggregates administrative modifications from AuditLog and quantity movements from StockMovement.
     """
     med = db.query(Medicine).filter(Medicine.id == medicine_id).first()
     if not med:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{medicine_id}' not found")
 
-    # Check if medicine is referenced in historical dispensing records
-    dispensing_records = db.query(DispensingRecord).all()
-    for rec in dispensing_records:
-        items = rec.items or []
-        for it in items:
-            if isinstance(it, dict) and it.get("medicine_id") == medicine_id:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Cannot delete '{med.name}' because it has historical patient dispensing records (ID: {rec.id}).",
-                )
+    # Fetch audit logs
+    audit_entries = (
+        db.query(AuditLog)
+        .filter(AuditLog.resource == "pharmacy", AuditLog.resource_id == med.id)
+        .order_by(AuditLog.created_at.desc())
+        .limit(50)
+        .all()
+    )
 
-    db.delete(med)
-    db.commit()
-    fast_cache.invalidate_prefix("pharmacy")
-    fast_cache.invalidate_prefix("dashboard")
-    return None
+    # Fetch stock movements
+    movements = (
+        db.query(StockMovement)
+        .filter(StockMovement.medicine_id == med.id)
+        .order_by(StockMovement.created_at.desc())
+        .limit(50)
+        .all()
+    )
+
+    results = []
+    for a in audit_entries:
+        d = a.details or {}
+        results.append(
+            InventoryAuditResponse(
+                id=a.id,
+                timestamp=a.created_at or datetime.utcnow(),
+                action=d.get("action_performed") or a.action,
+                user_name=a.username or "Super Admin",
+                user_id=a.user_id,
+                medicine_id=med.id,
+                medicine_name=med.name,
+                batch_number=d.get("batch_number"),
+                batch_id=d.get("batch_id"),
+                previous_stock=d.get("previous_stock"),
+                new_stock=d.get("updated_stock"),
+                quantity_change=None,
+                previous_values=d.get("changed_fields") or d.get("previous_values"),
+                updated_values=d.get("updated_values"),
+                reason=d.get("reason"),
+                notes=d.get("reason"),
+            )
+        )
+
+    for m in movements:
+        results.append(
+            InventoryAuditResponse(
+                id=m.id,
+                timestamp=m.created_at or datetime.utcnow(),
+                action=m.movement_type,
+                user_name=m.performed_by or "Super Admin",
+                user_id=None,
+                medicine_id=med.id,
+                medicine_name=med.name,
+                batch_number=m.batch_no,
+                batch_id=None,
+                previous_stock=m.previous_stock,
+                new_stock=m.new_stock,
+                quantity_change=m.quantity_change,
+                previous_values=None,
+                updated_values=None,
+                reason=m.notes,
+                notes=m.notes,
+            )
+        )
+
+    results.sort(key=lambda x: x.timestamp, reverse=True)
+    return results
 
 
 # -------------------------------------------------------------

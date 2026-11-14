@@ -1052,12 +1052,14 @@ export async function createMedicine(medData) {
       cgst_percent: parseFloat(medData.cgstPercent || medData.cgst_percent || 0),
       sgst_percent: parseFloat(medData.sgstPercent || medData.sgst_percent || 0),
       igst_percent: parseFloat(medData.igstPercent || medData.igst_percent || 0),
-      gst_percent: parseFloat(medData.gstPercent || medData.gst_percent || 12),
+      gst_percent: parseFloat(medData.gstRate || medData.gst_rate || medData.gstPercent || medData.gst_percent || 12),
+      gst_rate: parseFloat(medData.gstRate || medData.gst_rate || medData.gstPercent || medData.gst_percent || 12),
+      packaging_breakdown: medData.packagingBreakdown || medData.packaging_breakdown || '',
       batch_no: medData.batchNumber || medData.batch_no || 'BAT-001',
       batch_number: medData.batchNumber || medData.batch_no || 'BAT-001',
       quantity: parseInt(medData.stockQuantity || medData.stock_qty || 0, 10),
       free_quantity: parseInt(medData.freeQuantity || medData.free_qty || 0, 10),
-      expiry_date: medData.expiryDate || medData.expiry_date || '2027-12-31',
+      expiry_date: medData.expiryDate || medData.expiry_date || '2028-12-31',
       manufacturing_date: medData.manufacturingDate || medData.manufacturing_date || null,
       manufacturer: medData.manufacturer || 'Standard Pharma',
       rack_location: medData.rackLocation || medData.rack_location || 'Shelf A-1',
@@ -1094,10 +1096,10 @@ export async function updateMedicine(medId, medData) {
       dosage_form: medData.dosageForm || medData.dosage_form,
       strength: medData.strength,
       pack_size: medData.packSize !== undefined ? parseInt(medData.packSize, 10) : undefined,
-      stock_qty: medData.stockQuantity !== undefined ? parseInt(medData.stockQuantity, 10) : undefined,
-      free_qty: medData.freeQuantity !== undefined ? parseInt(medData.freeQuantity, 10) : undefined,
-      min_stock_level: medData.minimumStock !== undefined ? parseInt(medData.minimumStock, 10) : undefined,
-      reorder_level: medData.minimumStock !== undefined ? parseInt(medData.minimumStock, 10) : undefined,
+      stock_qty: medData.stockQuantity !== undefined ? parseInt(medData.stockQuantity, 10) : (medData.stock_qty !== undefined ? parseInt(medData.stock_qty, 10) : undefined),
+      free_qty: medData.freeQuantity !== undefined ? parseInt(medData.freeQuantity, 10) : (medData.free_qty !== undefined ? parseInt(medData.free_qty, 10) : undefined),
+      min_stock_level: medData.minimumStock !== undefined ? parseInt(medData.minimumStock, 10) : (medData.min_stock_level !== undefined ? parseInt(medData.min_stock_level, 10) : undefined),
+      reorder_level: medData.minimumStock !== undefined ? parseInt(medData.minimumStock, 10) : (medData.reorder_level !== undefined ? parseInt(medData.reorder_level, 10) : undefined),
       unit_price: medData.sellingPrice !== undefined ? parseFloat(medData.sellingPrice) : (medData.unitPrice !== undefined ? parseFloat(medData.unitPrice) : undefined),
       selling_price: medData.sellingPrice !== undefined ? parseFloat(medData.sellingPrice) : (medData.unitPrice !== undefined ? parseFloat(medData.unitPrice) : undefined),
       cost_price: medData.purchasePrice !== undefined ? parseFloat(medData.purchasePrice) : (medData.costPrice !== undefined ? parseFloat(medData.costPrice) : undefined),
@@ -1106,12 +1108,17 @@ export async function updateMedicine(medId, medData) {
       cgst_percent: medData.cgstPercent !== undefined ? parseFloat(medData.cgstPercent) : undefined,
       sgst_percent: medData.sgstPercent !== undefined ? parseFloat(medData.sgstPercent) : undefined,
       igst_percent: medData.igstPercent !== undefined ? parseFloat(medData.igstPercent) : undefined,
-      gst_percent: medData.gstPercent !== undefined ? parseFloat(medData.gstPercent) : undefined,
+      gst_percent: medData.gstRate !== undefined ? parseFloat(medData.gstRate) : (medData.gstPercent !== undefined ? parseFloat(medData.gstPercent) : undefined),
+      gst_rate: medData.gstRate !== undefined ? parseFloat(medData.gstRate) : (medData.gst_rate !== undefined ? parseFloat(medData.gst_rate) : undefined),
+      packaging_breakdown: medData.packagingBreakdown || medData.packaging_breakdown,
       batch_no: medData.batchNumber || medData.batch_no,
+      batch_id: medData.batchId || medData.batch_id,
       expiry_date: medData.expiryDate || medData.expiry_date,
       manufacturing_date: medData.manufacturingDate || medData.manufacturing_date,
       manufacturer: medData.manufacturer,
       rack_location: medData.rackLocation || medData.rack_location,
+      status: medData.status,
+      reason: medData.reason,
     };
 
     const res = await requestApi(`/pharmacy/medicines/${medId}`, {
@@ -1120,7 +1127,10 @@ export async function updateMedicine(medId, medData) {
       body: JSON.stringify(payload),
     });
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Server returned ${res.status}: ${err}`);
+    }
     const updated = await res.json();
     return normalizeMedicine(updated);
   } catch (err) {
@@ -1147,7 +1157,10 @@ export async function addMedicineBatch(medId, batchData) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(batchData),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Server returned ${res.status}: ${err}`);
+    }
     return await res.json();
   } catch (err) {
     console.error('Error adding batch:', err);
@@ -1155,14 +1168,80 @@ export async function addMedicineBatch(medId, batchData) {
   }
 }
 
-export async function deleteMedicine(medId) {
+export async function deleteMedicine(medId, permanent = false) {
   try {
-    const res = await requestApi(`/pharmacy/medicines/${medId}`, {
+    const res = await requestApi(`/pharmacy/medicines/${medId}?permanent=${permanent ? 'true' : 'false'}`, {
       method: 'DELETE',
     });
-    return res.ok;
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Server returned ${res.status}: ${err}`);
+    }
+    return await res.json().catch(() => ({ success: true }));
   } catch (err) {
-    console.error('Error deleting medicine:', err);
+    console.error('Error deleting/archiving medicine:', err);
+    throw err;
+  }
+}
+
+export async function restoreMedicine(medId) {
+  try {
+    const res = await requestApi(`/pharmacy/medicines/${medId}/restore`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Server returned ${res.status}: ${err}`);
+    }
+    const restored = await res.json();
+    return normalizeMedicine(restored);
+  } catch (err) {
+    console.error('Error restoring medicine:', err);
+    throw err;
+  }
+}
+
+export async function deleteMedicineBatch(medId, batchId, permanent = false) {
+  try {
+    const res = await requestApi(`/pharmacy/medicines/${medId}/batches/${batchId}?permanent=${permanent ? 'true' : 'false'}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Server returned ${res.status}: ${err}`);
+    }
+    return await res.json().catch(() => ({ success: true }));
+  } catch (err) {
+    console.error('Error deleting batch:', err);
+    throw err;
+  }
+}
+
+export async function getMedicineAuditTrail(medId) {
+  try {
+    const res = await requestApi(`/pharmacy/medicines/${medId}/audit-trail`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching audit trail:', err);
+    return [];
+  }
+}
+
+export async function recordStockAdjustment(adjData) {
+  try {
+    const res = await requestApi('/pharmacy/stock-adjustment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(adjData),
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(`Server returned ${res.status}: ${err}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error recording stock adjustment:', err);
     throw err;
   }
 }

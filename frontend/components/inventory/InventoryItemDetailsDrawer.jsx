@@ -17,6 +17,11 @@ import {
   AlertCircle,
   FileText,
   Boxes,
+  Pencil,
+  Sliders,
+  History,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react';
 
 export default function InventoryItemDetailsDrawer({
@@ -24,6 +29,13 @@ export default function InventoryItemDetailsDrawer({
   onClose,
   item,
   onManagePrice,
+  onEditMedicine,
+  onAddBatch,
+  onAdjustStock,
+  onViewHistory,
+  onDeleteMedicine,
+  onRestoreMedicine,
+  isSuperAdmin = true,
 }) {
   if (!isOpen || !item) return null;
 
@@ -157,6 +169,77 @@ export default function InventoryItemDetailsDrawer({
                 </span>
               </div>
             </div>
+
+            {/* Quick Super Admin Action Toolbar */}
+            {isSuperAdmin && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {onEditMedicine && (
+                  <button
+                    type="button"
+                    onClick={() => onEditMedicine(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-bold transition-colors shadow-2xs shrink-0 cursor-pointer"
+                    title="Edit all medicine & batch fields"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Medicine</span>
+                  </button>
+                )}
+                {onAddBatch && (
+                  <button
+                    type="button"
+                    onClick={() => onAddBatch(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors shadow-2xs shrink-0 cursor-pointer"
+                    title="Add a new batch to this medicine"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[#087E80]" />
+                    <span>+ Add Batch</span>
+                  </button>
+                )}
+                {onAdjustStock && (
+                  <button
+                    type="button"
+                    onClick={() => onAdjustStock(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors shadow-2xs shrink-0 cursor-pointer"
+                    title="Adjust physical stock level"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Adjust Stock</span>
+                  </button>
+                )}
+                {onViewHistory && (
+                  <button
+                    type="button"
+                    onClick={() => onViewHistory(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors shadow-2xs shrink-0 cursor-pointer"
+                    title="View audit history & change tracking"
+                  >
+                    <History className="w-3.5 h-3.5 text-amber-600" />
+                    <span>History</span>
+                  </button>
+                )}
+                {status === 'Archived' && onRestoreMedicine ? (
+                  <button
+                    type="button"
+                    onClick={() => onRestoreMedicine(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition-colors shadow-2xs shrink-0 cursor-pointer ml-auto"
+                    title="Restore archived medicine"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Restore</span>
+                  </button>
+                ) : onDeleteMedicine ? (
+                  <button
+                    type="button"
+                    onClick={() => onDeleteMedicine(item)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition-colors shadow-2xs shrink-0 cursor-pointer ml-auto"
+                    title="Archive or delete medicine"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Archive</span>
+                  </button>
+                ) : null}
+              </div>
+            )}
 
             {/* A. Basic Medicine Information */}
             <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 space-y-2.5 shadow-2xs">
@@ -355,16 +438,27 @@ export default function InventoryItemDetailsDrawer({
               Close
             </button>
             <div className="flex items-center gap-2">
-              {onManagePrice && (
+              {onViewHistory && (
                 <button
+                  type="button"
+                  onClick={() => onViewHistory(item)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold transition-colors flex items-center gap-1 cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-amber-600" />
+                  <span>History</span>
+                </button>
+              )}
+              {onEditMedicine && (
+                <button
+                  type="button"
                   onClick={() => {
                     onClose();
-                    onManagePrice(item);
+                    onEditMedicine(item);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors flex items-center gap-1"
+                  className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-bold transition-colors shadow-2xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Tag className="w-3.5 h-3.5" />
-                  <span>Manage Pricing</span>
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Medicine</span>
                 </button>
               )}
             </div>
@@ -374,3 +468,4 @@ export default function InventoryItemDetailsDrawer({
     </div>
   );
 }
+

@@ -156,6 +156,49 @@ class MedicineUpdate(BaseModel):
     rack_location: Optional[str] = None
     sku: Optional[str] = None
     status: Optional[str] = None
+    s_no: Optional[int] = None
+    packaging_breakdown: Optional[str] = None
+    total_cost: Optional[float] = None
+    total_mrp: Optional[float] = None
+    margin_percent: Optional[float] = None
+    gst_rate: Optional[float] = None
+
+    # CamelCase & extra aliases for seamless front-end interoperability
+    stockQuantity: Optional[int] = None
+    freeQuantity: Optional[int] = None
+    costPrice: Optional[float] = None
+    unitPrice: Optional[float] = None
+    minimumStock: Optional[int] = None
+    batchNumber: Optional[str] = None
+    batch_id: Optional[str] = None
+    hsnCode: Optional[str] = None
+    packagingBreakdown: Optional[str] = None
+    manufacturingDate: Optional[Any] = None
+    expiryDate: Optional[Any] = None
+    gstRate: Optional[float] = None
+    reason: Optional[str] = None
+
+
+class InventoryAuditResponse(BaseModel):
+    id: str
+    timestamp: datetime
+    action: str
+    user_name: Optional[str] = None
+    user_id: Optional[str] = None
+    medicine_id: str
+    medicine_name: str
+    batch_number: Optional[str] = None
+    batch_id: Optional[str] = None
+    previous_stock: Optional[int] = None
+    new_stock: Optional[int] = None
+    quantity_change: Optional[int] = None
+    previous_values: Optional[Dict[str, Any]] = None
+    updated_values: Optional[Dict[str, Any]] = None
+    reason: Optional[str] = None
+    notes: Optional[str] = None
+
+    class Config:
+        from_attributes = True
 
 
 class MedicineResponse(MedicineBase):

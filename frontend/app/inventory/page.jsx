@@ -18,14 +18,40 @@ import {
   Percent,
   Upload,
   Eye,
+  Pencil,
+  Layers,
+  Sliders,
+  History,
+  Trash2,
 } from 'lucide-react';
 import StockInDrawer from '@/components/pharmacy/StockInDrawer';
 import ManageMedicinePriceModal from '@/components/inventory/ManageMedicinePriceModal';
 import InventoryItemDetailsDrawer from '@/components/inventory/InventoryItemDetailsDrawer';
 import ImportMedicineModal from '@/components/inventory/ImportMedicineModal';
-import { getMedicines, receiveStockIn, updateMedicine, getCachedData } from '@/services/api';
+import EditMedicineModal from '@/components/inventory/EditMedicineModal';
+import AddBatchModal from '@/components/inventory/AddBatchModal';
+import StockAdjustmentModal from '@/components/inventory/StockAdjustmentModal';
+import InventoryAuditModal from '@/components/inventory/InventoryAuditModal';
+import DeleteMedicineDialog from '@/components/pharmacy/DeleteMedicineDialog';
+import AddMedicineDrawer from '@/components/pharmacy/AddMedicineDrawer';
+import {
+  getMedicines,
+  receiveStockIn,
+  updateMedicine,
+  createMedicine,
+  deleteMedicine,
+  restoreMedicine,
+  getCachedData,
+} from '@/services/api';
+import { useApp } from '@/context/AppContext';
 
 export default function InventoryPage() {
+  const { user } = useApp() || {};
+  const isSuperAdmin = Boolean(
+    user?.is_super_admin ||
+    ['super_admin', 'admin', 'clinic_admin'].includes((user?.role || '').toLowerCase())
+  );
+
   const [medicines, setMedicines] = useState(() => (typeof window !== 'undefined' ? getCachedData('medicines:{}') : null) || []);
   const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('medicines:{}') : true));
   const [search, setSearch] = useState('');
@@ -39,6 +65,19 @@ export default function InventoryPage() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
+  // Super Admin Management Modals State
+  const [isAddMedicineOpen, setIsAddMedicineOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editTargetMedicine, setEditTargetMedicine] = useState(null);
+  const [isAddBatchOpen, setIsAddBatchOpen] = useState(false);
+  const [batchTargetMedicine, setBatchTargetMedicine] = useState(null);
+  const [isAdjustStockOpen, setIsAdjustStockOpen] = useState(false);
+  const [adjustTargetMedicine, setAdjustTargetMedicine] = useState(null);
+  const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
+  const [auditTargetMedicine, setAuditTargetMedicine] = useState(null);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [deleteTargetMedicine, setDeleteTargetMedicine] = useState(null);
+
   const showToast = (msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -49,16 +88,21 @@ export default function InventoryPage() {
     try {
       const data = await getMedicines();
       setMedicines(data || []);
+      // If details drawer is open, keep its item synced
+      if (detailsItem) {
+        const refreshedItem = (data || []).find((m) => m.id === detailsItem.id);
+        if (refreshedItem) setDetailsItem(refreshedItem);
+      }
     } catch (err) {
       console.error('Failed to load inventory from PostgreSQL:', err);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [detailsItem]);
 
   useEffect(() => {
     loadInventory();
-  }, [loadInventory]);
+  }, []);
 
   const handleConfirmStockIn = async (stockInData) => {
     try {
@@ -86,6 +130,59 @@ export default function InventoryPage() {
     } catch (err) {
       console.error('Error updating price:', err);
       alert(`Could not update price: ${err.message}`);
+    }
+  };
+
+  const handleSaveEditedMedicine = async (medData) => {
+    try {
+      await updateMedicine(medData.id, medData);
+      showToast(`Medicine '${medData.name}' updated successfully in PostgreSQL.`);
+      setIsEditModalOpen(false);
+      setEditTargetMedicine(null);
+      await loadInventory();
+    } catch (err) {
+      console.error('Failed to update medicine:', err);
+      alert(`Could not save medicine changes: ${err.message}`);
+    }
+  };
+
+  const handleCreateNewMedicine = async (medData) => {
+    try {
+      await createMedicine(medData);
+      showToast(`New medicine '${medData.name}' added to inventory.`);
+      setIsAddMedicineOpen(false);
+      await loadInventory();
+    } catch (err) {
+      console.error('Failed to create medicine:', err);
+      alert(`Could not add medicine: ${err.message}`);
+    }
+  };
+
+  const handleConfirmDeleteMedicine = async (medId) => {
+    try {
+      await deleteMedicine(medId, false);
+      showToast('Medicine archived successfully.');
+      setIsDeleteDialogOpen(false);
+      setDeleteTargetMedicine(null);
+      if (detailsItem?.id === medId) {
+        setIsDetailsOpen(false);
+        setDetailsItem(null);
+      }
+      await loadInventory();
+    } catch (err) {
+      console.error('Failed to archive medicine:', err);
+      alert(`Could not archive: ${err.message}`);
+    }
+  };
+
+  const handleRestoreMedicine = async (med) => {
+    try {
+      await restoreMedicine(med.id);
+      showToast(`Medicine '${med.name}' restored to active catalogue.`);
+      await loadInventory();
+    } catch (err) {
+      console.error('Failed to restore medicine:', err);
+      alert(`Could not restore: ${err.message}`);
     }
   };
 
@@ -190,14 +287,22 @@ export default function InventoryPage() {
             <h2 className="text-sm font-bold text-slate-900">Medical Supplies &amp; Drug Storage</h2>
             <p className="text-[11px] text-slate-500">Live storage &amp; pricing monitoring from PostgreSQL database</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <button
               onClick={() => setIsImportModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors shadow-2xs shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors shadow-2xs shrink-0 cursor-pointer"
               title="Import Excel (.xlsx) or CSV (.csv) database"
             >
               <Upload className="w-3.5 h-3.5 text-[#087E80]" />
               <span>Import Excel / CSV</span>
+            </button>
+            <button
+              onClick={() => setIsAddMedicineOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors shadow-2xs shrink-0 cursor-pointer"
+              title="Add a new medicine to catalogue"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#087E80]" />
+              <span>Add Medicine</span>
             </button>
             <Link
               href="/pharmacy"
@@ -358,9 +463,16 @@ export default function InventoryPage() {
                       : (totalMRP > 0 ? (totalProfit / totalMRP) * 100 : 0);
 
                     return (
-                      <tr key={item.id} className="hover:bg-slate-50 transition-colors">
+                      <tr
+                        key={item.id}
+                        onClick={() => {
+                          setDetailsItem(item);
+                          setIsDetailsOpen(true);
+                        }}
+                        className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                      >
                         <td className="py-3">
-                          <div className="font-semibold text-slate-900">{item.name}</div>
+                          <div className="font-semibold text-slate-900 group-hover:text-[#087E80] transition-colors">{item.name}</div>
                           <div className="text-[10px] text-slate-400">
                             {item.genericName || item.strength || item.dosageForm}
                           </div>
@@ -442,33 +554,48 @@ export default function InventoryPage() {
                           )}
                         </td>
 
-                        {/* Actions: Details, Manage Price & Restock */}
+                        {/* Actions: Edit, Details, Price & Restock */}
                         <td className="py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                             <button
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setEditTargetMedicine(item);
+                                setIsEditModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors cursor-pointer"
+                              title="Edit complete medicine &amp; batch details"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setDetailsItem(item);
                                 setIsDetailsOpen(true);
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
                               title="View Full Item Details"
                             >
                               <Eye className="w-3 h-3 text-[#087E80]" />
                               <span>Details</span>
                             </button>
                             <button
-                              onClick={() => {
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setPriceTargetMedicine(item);
                                 setIsPriceModalOpen(true);
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
                               title="Edit Buy &amp; Sell Prices"
                             >
-                              <Tag className="w-3 h-3" />
-                              <span>Manage Price</span>
+                              <Tag className="w-3 h-3 text-slate-500" />
+                              <span>Price</span>
                             </button>
                             <Link
                               href={`/inventory/restock?medicineId=${item.id}`}
+                              onClick={(e) => e.stopPropagation()}
                               className="text-[#087E80] hover:text-[#06696B] hover:underline font-bold text-xs px-1"
                               title={`Restock ${item.name}`}
                             >
@@ -516,10 +643,99 @@ export default function InventoryPage() {
             setDetailsItem(null);
           }}
           item={detailsItem}
+          isSuperAdmin={isSuperAdmin}
           onManagePrice={(med) => {
             setPriceTargetMedicine(med);
             setIsPriceModalOpen(true);
           }}
+          onEditMedicine={(med) => {
+            setEditTargetMedicine(med);
+            setIsEditModalOpen(true);
+          }}
+          onAddBatch={(med) => {
+            setBatchTargetMedicine(med);
+            setIsAddBatchOpen(true);
+          }}
+          onAdjustStock={(med) => {
+            setAdjustTargetMedicine(med);
+            setIsAdjustStockOpen(true);
+          }}
+          onViewHistory={(med) => {
+            setAuditTargetMedicine(med);
+            setIsAuditModalOpen(true);
+          }}
+          onDeleteMedicine={(med) => {
+            setDeleteTargetMedicine(med);
+            setIsDeleteDialogOpen(true);
+          }}
+          onRestoreMedicine={handleRestoreMedicine}
+        />
+
+        {/* Super Admin Edit Medicine Modal */}
+        <EditMedicineModal
+          isOpen={isEditModalOpen}
+          onClose={() => {
+            setIsEditModalOpen(false);
+            setEditTargetMedicine(null);
+          }}
+          medicine={editTargetMedicine}
+          onSave={handleSaveEditedMedicine}
+        />
+
+        {/* Add Batch Modal */}
+        <AddBatchModal
+          isOpen={isAddBatchOpen}
+          onClose={() => {
+            setIsAddBatchOpen(false);
+            setBatchTargetMedicine(null);
+          }}
+          medicine={batchTargetMedicine}
+          onBatchAdded={() => {
+            showToast('New batch added to medicine inventory.');
+            loadInventory();
+          }}
+        />
+
+        {/* Stock Adjustment Modal */}
+        <StockAdjustmentModal
+          isOpen={isAdjustStockOpen}
+          onClose={() => {
+            setIsAdjustStockOpen(false);
+            setAdjustTargetMedicine(null);
+          }}
+          medicine={adjustTargetMedicine}
+          onAdjustmentSuccess={() => {
+            showToast('Stock level adjusted and recorded in audit log.');
+            loadInventory();
+          }}
+        />
+
+        {/* Audit History & Change Tracking Modal */}
+        <InventoryAuditModal
+          isOpen={isAuditModalOpen}
+          onClose={() => {
+            setIsAuditModalOpen(false);
+            setAuditTargetMedicine(null);
+          }}
+          medicine={auditTargetMedicine}
+        />
+
+        {/* Add New Medicine Drawer */}
+        <AddMedicineDrawer
+          isOpen={isAddMedicineOpen}
+          onClose={() => setIsAddMedicineOpen(false)}
+          onSave={handleCreateNewMedicine}
+        />
+
+        {/* Delete / Archive Confirmation Dialog */}
+        <DeleteMedicineDialog
+          isOpen={isDeleteDialogOpen}
+          onClose={() => {
+            setIsDeleteDialogOpen(false);
+            setDeleteTargetMedicine(null);
+          }}
+          medicine={deleteTargetMedicine}
+          onConfirmDelete={handleConfirmDeleteMedicine}
         />
 
         {/* Import Excel / CSV Modal */}
