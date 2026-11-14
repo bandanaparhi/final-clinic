@@ -43,6 +43,10 @@ class Doctor(Base):
     patient_instructions = Column(Text, nullable=True)
     follow_up_instructions = Column(Text, nullable=True)
 
+    # Prescription Quick Selects & Presets
+    quick_complaints = Column(JSON, default=list)
+    quick_advice = Column(JSON, default=list)
+
     # Schedule & Availability
     working_days = Column(JSON, default=list)
     slot1 = Column(JSON, default=dict)

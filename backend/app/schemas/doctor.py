@@ -41,6 +41,10 @@ class DoctorBase(BaseModel):
     patient_instructions: Optional[str] = None
     follow_up_instructions: Optional[str] = None
 
+    # Prescription Quick Selects & Presets
+    quick_complaints: Optional[List[str]] = None
+    quick_advice: Optional[List[str]] = None
+
     # Schedules & Availability
     working_days: Optional[List[str]] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     slot1: Optional[Dict[str, Any]] = None
@@ -95,6 +99,10 @@ class DoctorUpdate(BaseModel):
     opd_guidelines: Optional[str] = None
     patient_instructions: Optional[str] = None
     follow_up_instructions: Optional[str] = None
+
+    # Prescription Quick Selects & Presets
+    quick_complaints: Optional[List[str]] = None
+    quick_advice: Optional[List[str]] = None
 
     # Schedules & Availability
     working_days: Optional[List[str]] = None

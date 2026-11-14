@@ -57,6 +57,28 @@ import {
 } from '@/services/api';
 import { WEEK_DAYS, createDefaultDaySlots } from '@/data/doctorSlots';
 
+const DEFAULT_QUICK_COMPLAINTS = [
+  'Fever with chills (3 days)',
+  'Dry cough & throat irritation',
+  'Headache & generalized body ache',
+  'Acute cold, rhinitis & sneezing',
+  'Abdominal pain & indigestion',
+  'Skin rash & localized itching',
+  'Nausea & vomiting',
+  'Loose stools & dehydration',
+  'Fatigue, generalized weakness',
+  'Joint stiffness & muscle pain',
+];
+
+const DEFAULT_QUICK_ADVICE = [
+  'Drink 2.5–3 liters of warm water daily and take adequate bed rest.',
+  'Soft, light, non-spicy diet. Avoid deep-fried, oily, and cold foods.',
+  'Steam inhalation twice daily for 5–10 minutes.',
+  'Warm saline gargles 3 times daily after meals.',
+  'Monitor oral temperature twice daily. Review if fever exceeds 101°F.',
+  'Avoid heavy physical exertion and maintain personal hand hygiene.',
+];
+
 function ProfileContent() {
   const { user, setUser } = useApp();
   const searchParams = useSearchParams();
@@ -67,6 +89,8 @@ function ProfileContent() {
       ? 'availability'
       : tabParam === 'clinical'
       ? 'clinical'
+      : tabParam === 'quick_select'
+      ? 'quick_select'
       : tabParam === 'professional'
       ? 'professional'
       : tabParam === 'documents'
@@ -138,6 +162,10 @@ function ProfileContent() {
   const [docSuccess, setDocSuccess] = useState(null);
   const [docError, setDocError] = useState(null);
 
+  // Quick Select Preset input states
+  const [newComplaintInput, setNewComplaintInput] = useState('');
+  const [newAdviceInput, setNewAdviceInput] = useState('');
+
   // Editable Profile / Doctor Details State
   const [profileForm, setProfileForm] = useState({
     name: '',
@@ -166,6 +194,8 @@ function ProfileContent() {
     opd_guidelines: '',
     patient_instructions: '',
     follow_up_instructions: '',
+    quick_complaints: [],
+    quick_advice: [],
   });
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState(null);
@@ -230,6 +260,14 @@ function ProfileContent() {
         opd_guidelines: doctorData.opd_guidelines || '',
         patient_instructions: doctorData.patient_instructions || '',
         follow_up_instructions: doctorData.follow_up_instructions || '',
+        quick_complaints:
+          Array.isArray(doctorData.quick_complaints) && doctorData.quick_complaints.length > 0
+            ? doctorData.quick_complaints
+            : DEFAULT_QUICK_COMPLAINTS,
+        quick_advice:
+          Array.isArray(doctorData.quick_advice) && doctorData.quick_advice.length > 0
+            ? doctorData.quick_advice
+            : DEFAULT_QUICK_ADVICE,
       });
     } else if (user) {
       setProfileForm((prev) => ({
@@ -341,6 +379,8 @@ function ProfileContent() {
           opd_guidelines: profileForm.opd_guidelines ? profileForm.opd_guidelines.trim() : '',
           patient_instructions: profileForm.patient_instructions ? profileForm.patient_instructions.trim() : '',
           follow_up_instructions: profileForm.follow_up_instructions ? profileForm.follow_up_instructions.trim() : '',
+          quick_complaints: profileForm.quick_complaints || [],
+          quick_advice: profileForm.quick_advice || [],
         };
 
         const updatedDoc = await updateDoctor(resolvedDoctorId, payload);
@@ -403,6 +443,43 @@ function ProfileContent() {
     } finally {
       setProfileSaving(false);
     }
+  };
+
+  // Quick Select Preset Handlers
+  const handleAddQuickComplaint = (text) => {
+    const val = (text !== undefined ? text : newComplaintInput).trim();
+    if (!val) return;
+    if ((profileForm.quick_complaints || []).includes(val)) return;
+    setProfileForm((prev) => ({
+      ...prev,
+      quick_complaints: [...(prev.quick_complaints || []), val],
+    }));
+    setNewComplaintInput('');
+  };
+
+  const handleRemoveQuickComplaint = (idx) => {
+    setProfileForm((prev) => ({
+      ...prev,
+      quick_complaints: (prev.quick_complaints || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const handleAddQuickAdvice = (text) => {
+    const val = (text !== undefined ? text : newAdviceInput).trim();
+    if (!val) return;
+    if ((profileForm.quick_advice || []).includes(val)) return;
+    setProfileForm((prev) => ({
+      ...prev,
+      quick_advice: [...(prev.quick_advice || []), val],
+    }));
+    setNewAdviceInput('');
+  };
+
+  const handleRemoveQuickAdvice = (idx) => {
+    setProfileForm((prev) => ({
+      ...prev,
+      quick_advice: (prev.quick_advice || []).filter((_, i) => i !== idx),
+    }));
   };
 
   // Handle Photo File Upload
@@ -989,6 +1066,18 @@ function ProfileContent() {
 
           {resolvedDoctorId && (
             <>
+              <button
+                onClick={() => setActiveTab('quick_select')}
+                className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'quick_select'
+                    ? 'border-[#087E80] text-[#087E80]'
+                    : 'border-transparent text-slate-700 hover:text-black'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 stroke-[2.5]" />
+                Prescription Quick Selects
+              </button>
+
               <button
                 onClick={() => setActiveTab('availability')}
                 className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
@@ -1627,6 +1716,339 @@ function ProfileContent() {
                 </button>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB: PRESCRIPTION QUICK SELECTS & CONSULTATION PRESETS                   */}
+        {/* ========================================================================= */}
+        {activeTab === 'quick_select' && resolvedDoctorId && (
+          <div className="bg-white rounded-2xl border border-slate-300 p-6 shadow-sm space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80] shrink-0">
+                  <Sparkles className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-black flex items-center gap-2">
+                    Prescription Quick Select Presets
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-teal-100 text-[#087E80]">
+                      Doctor Personalized
+                    </span>
+                  </h3>
+                  <p className="text-xs font-bold text-slate-600 mt-0.5">
+                    Configure your personalized 1-click Chief Complaints and Patient Advice templates that appear on your Prescription &amp; OPD Consultation console.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Link
+                  href="/consultation"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-black transition cursor-pointer"
+                >
+                  <span>Open OPD Console</span>
+                  <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={handleSaveProfile}
+                  disabled={profileSaving}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs font-black transition cursor-pointer shadow-sm disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4 stroke-[2.5]" />
+                  <span>{profileSaving ? 'Saving...' : 'Save Quick Selects'}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Notification Alerts */}
+            {profileSuccess && (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center gap-3 text-emerald-900 text-xs font-bold animate-in fade-in">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>{profileSuccess}</span>
+              </div>
+            )}
+            {profileError && (
+              <div className="p-3.5 bg-red-50 border border-red-300 rounded-xl flex items-center gap-3 text-red-900 text-xs font-bold animate-in fade-in">
+                <AlertCircle className="w-4 h-4 text-red-700 shrink-0" />
+                <span>{profileError}</span>
+              </div>
+            )}
+
+            {/* Doctor Attribution Banner */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center font-black text-xs">
+                  {profileForm.name ? profileForm.name.slice(0, 2).toUpperCase() : 'DR'}
+                </div>
+                <div>
+                  <span className="text-xs font-black text-black block leading-tight">
+                    {profileForm.name || 'Doctor'}
+                  </span>
+                  <span className="text-[11px] font-bold text-slate-600">
+                    {profileForm.specialization || 'Consultant'} · {profileForm.department || 'Clinical OPD'}
+                  </span>
+                </div>
+              </div>
+              <span className="text-[11px] font-bold text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200">
+                Active ID: <strong className="text-black font-mono">{resolvedDoctorId}</strong>
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-6">
+              {/* ========================================================= */}
+              {/* SECTION 1: CHIEF COMPLAINTS & PATIENT SYMPTOMS            */}
+              {/* ========================================================= */}
+              <div className="border border-slate-200 rounded-2xl p-5 bg-gradient-to-br from-white to-teal-50/20 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-teal-50 text-[#087E80] flex items-center justify-center border border-teal-200">
+                      <Sparkles className="w-4 h-4 stroke-[2.5]" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-black">
+                        1. Chief Complaints &amp; Patient Symptoms Quick Select
+                      </h4>
+                      <p className="text-[11px] font-bold text-slate-600">
+                        1-click chips that appear above the Chief Complaints box in your Consultation console.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-extrabold text-[#087E80] bg-teal-50 px-2.5 py-1 rounded-lg border border-teal-200 self-start sm:self-auto">
+                    {profileForm.quick_complaints?.length || 0} Presets
+                  </span>
+                </div>
+
+                {/* Add New Complaint Input */}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newComplaintInput}
+                    onChange={(e) => setNewComplaintInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddQuickComplaint();
+                      }
+                    }}
+                    placeholder="Enter custom complaint / symptom (e.g., Severe migraine with nausea, Chest discomfort on exertion)..."
+                    className="flex-1 px-3.5 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] focus:outline-none placeholder-slate-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleAddQuickComplaint()}
+                    className="px-4 py-2.5 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs font-black transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-sm"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>Add Preset</span>
+                  </button>
+                </div>
+
+                {/* Current Active Presets Chips */}
+                <div className="space-y-2">
+                  <span className="text-xs font-black text-black block">
+                    Active Chief Complaint Presets:
+                  </span>
+                  {(!profileForm.quick_complaints || profileForm.quick_complaints.length === 0) ? (
+                    <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-white text-center text-xs font-bold text-slate-600">
+                      No custom complaints configured yet. Add presets above or select from recommended templates below.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2 p-3 bg-white border border-slate-200 rounded-xl min-h-[60px] items-center">
+                      {profileForm.quick_complaints.map((chip, idx) => (
+                        <div
+                          key={idx}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-50 text-slate-900 border border-teal-300 text-xs font-bold group shadow-2xs hover:bg-teal-100/70 transition"
+                        >
+                          <span>{chip}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuickComplaint(idx)}
+                            className="w-4 h-4 rounded-full hover:bg-teal-200 text-slate-500 hover:text-red-700 inline-flex items-center justify-center cursor-pointer transition text-xs font-black ml-0.5"
+                            title="Remove preset"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Add Suggestions */}
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <span className="text-[11px] font-black text-slate-700">
+                    Recommended Presets (Click to add to your profile):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DEFAULT_QUICK_COMPLAINTS.filter(
+                      (c) => !(profileForm.quick_complaints || []).includes(c)
+                    ).slice(0, 8).map((suggestion, sIdx) => (
+                      <button
+                        key={sIdx}
+                        type="button"
+                        onClick={() => handleAddQuickComplaint(suggestion)}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-teal-50 hover:border-teal-300 hover:text-[#087E80] text-slate-700 transition cursor-pointer"
+                      >
+                        + {suggestion}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* ========================================================= */}
+              {/* SECTION 2: ADVICE & LIFESTYLE INSTRUCTIONS TO PATIENT    */}
+              {/* ========================================================= */}
+              <div className="border border-slate-200 rounded-2xl p-5 bg-gradient-to-br from-white to-emerald-50/20 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-200 gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center border border-emerald-200">
+                      <FileText className="w-4 h-4 stroke-[2.5]" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-black">
+                        2. Advice &amp; Lifestyle Instructions to Patient Quick Select
+                      </h4>
+                      <p className="text-[11px] font-bold text-slate-600">
+                        1-click templates for dietary guidelines, hydration, rest, and home-care recommendations in prescriptions.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs font-extrabold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 self-start sm:self-auto">
+                    {profileForm.quick_advice?.length || 0} Instructions
+                  </span>
+                </div>
+
+                {/* Add New Advice Input */}
+                <div className="space-y-2">
+                  <textarea
+                    rows={2}
+                    value={newAdviceInput}
+                    onChange={(e) => setNewAdviceInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                        e.preventDefault();
+                        handleAddQuickAdvice();
+                      }
+                    }}
+                    placeholder="Enter patient instruction or advice template (e.g. Soft non-spicy diet, avoid cold drinks, steam inhalation twice daily)..."
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-black border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 focus:outline-none placeholder-slate-400"
+                  />
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-500">
+                      Tip: Press Ctrl+Enter or click Add Instruction
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleAddQuickAdvice()}
+                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                      <span>Add Instruction</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Current Active Advice Cards */}
+                <div className="space-y-2">
+                  <span className="text-xs font-black text-black block">
+                    Active Advice &amp; Instruction Presets:
+                  </span>
+                  {(!profileForm.quick_advice || profileForm.quick_advice.length === 0) ? (
+                    <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-white text-center text-xs font-bold text-slate-600">
+                      No custom instructions configured yet. Add templates above or pick from recommendations below.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {profileForm.quick_advice.map((adv, idx) => (
+                        <div
+                          key={idx}
+                          className="flex items-start justify-between gap-3 p-3 bg-white border border-slate-200 rounded-xl hover:border-emerald-300 transition group shadow-2xs"
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <span className="w-6 h-6 rounded-md bg-emerald-100 text-emerald-900 flex items-center justify-center text-[11px] font-black shrink-0 mt-0.5">
+                              #{idx + 1}
+                            </span>
+                            <p className="text-xs font-bold text-slate-900 leading-relaxed">
+                              {adv}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuickAdvice(idx)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 transition cursor-pointer shrink-0"
+                            title="Delete instruction"
+                          >
+                            <Trash2 className="w-4 h-4 stroke-[2]" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quick Add Advice Suggestions */}
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <span className="text-[11px] font-black text-slate-700">
+                    Recommended Clinical Instructions (Click to add to your profile):
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DEFAULT_QUICK_ADVICE.filter(
+                      (a) => !(profileForm.quick_advice || []).includes(a)
+                    ).slice(0, 6).map((suggestion, sIdx) => (
+                      <button
+                        key={sIdx}
+                        type="button"
+                        onClick={() => handleAddQuickAdvice(suggestion)}
+                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-900 text-slate-700 transition cursor-pointer text-left"
+                      >
+                        + {suggestion.slice(0, 40)}...
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Save Action Bar */}
+            <div className="pt-4 border-t border-slate-200 flex items-center justify-between flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileForm((prev) => ({
+                    ...prev,
+                    quick_complaints: DEFAULT_QUICK_COMPLAINTS,
+                    quick_advice: DEFAULT_QUICK_ADVICE,
+                  }));
+                }}
+                className="text-xs font-bold text-slate-600 hover:text-black underline cursor-pointer"
+              >
+                Reset to Standard Clinical Presets
+              </button>
+
+              <div className="flex items-center gap-3">
+                <Link
+                  href="/consultation"
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-800 text-xs sm:text-sm font-black hover:bg-slate-100 transition cursor-pointer"
+                >
+                  Open OPD Consultation Console
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={handleSaveProfile}
+                  disabled={profileSaving}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs sm:text-sm font-black transition cursor-pointer disabled:opacity-50 shadow-sm"
+                >
+                  <Save className="w-4 h-4 stroke-[2.5]" />
+                  <span>{profileSaving ? 'Saving Changes...' : 'Save Quick Select Presets'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

@@ -566,6 +566,16 @@ export function normalizeDoctor(doc) {
     opd_guidelines: doc.opd_guidelines || '',
     patient_instructions: doc.patient_instructions || '',
     follow_up_instructions: doc.follow_up_instructions || '',
+    quick_complaints: Array.isArray(doc.quick_complaints)
+      ? doc.quick_complaints
+      : typeof doc.quick_complaints === 'string'
+      ? (() => { try { return JSON.parse(doc.quick_complaints); } catch (e) { return []; } })()
+      : [],
+    quick_advice: Array.isArray(doc.quick_advice)
+      ? doc.quick_advice
+      : typeof doc.quick_advice === 'string'
+      ? (() => { try { return JSON.parse(doc.quick_advice); } catch (e) { return []; } })()
+      : [],
     documents: Array.isArray(doc.documents) ? doc.documents : [],
     leaves: Array.isArray(doc.leaves) ? doc.leaves : [],
     special_availability: doc.special_availability || {},
@@ -878,6 +888,7 @@ export async function updateDoctor(doctorId, doctorData) {
         : doctorData.status === 'Active' || doctorData.status === 'Available';
 
     const payload = {
+      ...doctorData,
       name: doctorData.name,
       specialization: doctorData.specialization,
       status: doctorData.status || (isAvail ? 'Available' : 'On Leave'),
@@ -891,6 +902,12 @@ export async function updateDoctor(doctorId, doctorData) {
       day_slots: doctorData.daySlots || doctorData.day_slots,
       consultation_fee: doctorData.consultationFee || doctorData.consultation_fee,
     };
+    if (doctorData.quick_complaints !== undefined) {
+      payload.quick_complaints = doctorData.quick_complaints;
+    }
+    if (doctorData.quick_advice !== undefined) {
+      payload.quick_advice = doctorData.quick_advice;
+    }
 
     const res = await requestApi(`/doctors/${doctorId}`, {
       method: 'PUT',

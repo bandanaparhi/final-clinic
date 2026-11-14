@@ -35,6 +35,8 @@ import {
   ChevronRight,
   ChevronLeft,
   Check,
+  Sparkles,
+  Settings,
 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
@@ -753,6 +755,29 @@ function ConsultationContent() {
   const handleRemoveMedicine = (index) => {
     setPrescriptions((prev) => prev.filter((_, i) => i !== index));
   };
+
+  // Dynamic Quick Select Presets customized per Consulting Doctor
+  const activeQuickComplaints = useMemo(() => {
+    if (
+      consultingDoctor?.quick_complaints &&
+      Array.isArray(consultingDoctor.quick_complaints) &&
+      consultingDoctor.quick_complaints.length > 0
+    ) {
+      return consultingDoctor.quick_complaints;
+    }
+    return COMMON_COMPLAINTS;
+  }, [consultingDoctor?.quick_complaints]);
+
+  const activeQuickAdvice = useMemo(() => {
+    if (
+      consultingDoctor?.quick_advice &&
+      Array.isArray(consultingDoctor.quick_advice) &&
+      consultingDoctor.quick_advice.length > 0
+    ) {
+      return consultingDoctor.quick_advice;
+    }
+    return COMMON_ADVICE;
+  }, [consultingDoctor?.quick_advice]);
 
   // Add quick complaint chip
   const handleAddComplaintChip = (chip) => {
@@ -2071,8 +2096,11 @@ function ConsultationContent() {
 
             {/* Quick Symptom Chips */}
             <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-              <span className="text-[11px] font-black text-slate-700 mr-1">Quick Select:</span>
-              {COMMON_COMPLAINTS.map((chip, idx) => (
+              <span className="text-[11px] font-black text-slate-700 mr-1 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-[#087E80]" />
+                Quick Select:
+              </span>
+              {activeQuickComplaints.map((chip, idx) => (
                 <button
                   key={idx}
                   type="button"
@@ -2082,6 +2110,14 @@ function ConsultationContent() {
                   + {chip}
                 </button>
               ))}
+              <Link
+                href="/profile?tab=quick_select"
+                className="text-[10px] font-black text-[#087E80] hover:underline px-2 py-1 ml-1 inline-flex items-center gap-1 bg-teal-50/60 rounded-md border border-teal-200/60"
+                title="Customize your personal quick select presets in Doctor Profile"
+              >
+                <Settings className="w-3 h-3 stroke-[2.2]" />
+                Customize
+              </Link>
             </div>
 
             <textarea
@@ -2588,17 +2624,29 @@ function ConsultationContent() {
 
             {/* Quick Advice Templates */}
             <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-              <span className="text-[11px] font-black text-slate-700 mr-1">Quick Advice:</span>
-              {COMMON_ADVICE.map((item, idx) => (
+              <span className="text-[11px] font-black text-slate-700 mr-1 flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                Quick Advice:
+              </span>
+              {activeQuickAdvice.map((item, idx) => (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => handleAddAdviceTemplate(item)}
                   className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-900 transition-colors cursor-pointer text-slate-800"
+                  title={item}
                 >
-                  + {item.slice(0, 32)}...
+                  + {item.length > 35 ? item.slice(0, 35) + '...' : item}
                 </button>
               ))}
+              <Link
+                href="/profile?tab=quick_select"
+                className="text-[10px] font-black text-emerald-700 hover:underline px-2 py-1 ml-1 inline-flex items-center gap-1 bg-emerald-50/60 rounded-md border border-emerald-200/60"
+                title="Customize your personal quick advice presets in Doctor Profile"
+              >
+                <Settings className="w-3 h-3 stroke-[2.2]" />
+                Customize
+              </Link>
             </div>
 
             <textarea

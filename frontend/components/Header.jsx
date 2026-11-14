@@ -25,6 +25,7 @@ import {
   Phone,
   Mail,
   Building2,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
@@ -494,19 +495,35 @@ export default function Header({
                 </Link>
 
                 {(user?.role === 'doctor' || user?.doctor_id) && (
-                  <Link
-                    href="/profile?tab=availability"
-                    onClick={() => setIsUserMenuOpen(false)}
-                    className="w-full px-4 py-2 text-left hover:bg-slate-100 flex items-center gap-3 cursor-pointer transition-colors group"
-                  >
-                    <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 group-hover:bg-amber-100 transition">
-                      <CalendarClock className="w-4 h-4 stroke-[2.2]" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <span className="text-xs font-black text-black block leading-tight">OPD Schedule &amp; Slots</span>
-                      <span className="text-[10px] font-bold text-slate-600 block leading-tight">Consultation hours &amp; availability</span>
-                    </div>
-                  </Link>
+                  <>
+                    <Link
+                      href="/profile?tab=availability"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="w-full px-4 py-2 text-left hover:bg-slate-100 flex items-center gap-3 cursor-pointer transition-colors group"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0 group-hover:bg-amber-100 transition">
+                        <CalendarClock className="w-4 h-4 stroke-[2.2]" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs font-black text-black block leading-tight">OPD Schedule &amp; Slots</span>
+                        <span className="text-[10px] font-bold text-slate-600 block leading-tight">Consultation hours &amp; availability</span>
+                      </div>
+                    </Link>
+
+                    <Link
+                      href="/profile?tab=quick_select"
+                      onClick={() => setIsUserMenuOpen(false)}
+                      className="w-full px-4 py-2 text-left hover:bg-slate-100 flex items-center gap-3 cursor-pointer transition-colors group"
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-teal-50 text-[#087E80] flex items-center justify-center shrink-0 group-hover:bg-teal-100 transition">
+                        <Sparkles className="w-4 h-4 stroke-[2.2]" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs font-black text-black block leading-tight">Prescription Quick Selects</span>
+                        <span className="text-[10px] font-bold text-slate-600 block leading-tight">Chief complaints &amp; advice presets</span>
+                      </div>
+                    </Link>
+                  </>
                 )}
 
                 {hasPermission('users:view') && (
