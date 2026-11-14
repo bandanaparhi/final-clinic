@@ -1830,13 +1830,170 @@ export async function getBillingPayments() {
   }
 }
 
-export async function getClinicalServices() {
+export async function getClinicalServices(params = {}) {
   try {
-    const res = await requestApi('/billing/services');
+    const queryParams = new URLSearchParams();
+    if (params.category && params.category !== 'All' && params.category !== 'ALL') queryParams.append('category', params.category);
+    if (params.department && params.department !== 'All') queryParams.append('department', params.department);
+    if (params.status) queryParams.append('status', params.status);
+    if (params.search) queryParams.append('search', params.search);
+    if (params.include_archived) queryParams.append('include_archived', 'true');
+
+    const qs = queryParams.toString();
+    const endpoint = qs ? `/services?${qs}` : '/services';
+    const res = await requestApi(endpoint);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
   } catch (err) {
     console.error('Error fetching clinical services:', err);
+    return [];
+  }
+}
+
+export async function getClinicalServiceById(serviceId) {
+  try {
+    const res = await requestApi(`/services/${serviceId}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error(`Error fetching clinical service ${serviceId}:`, err);
+    throw err;
+  }
+}
+
+export async function createClinicalService(payload) {
+  try {
+    const res = await requestApi('/services/', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error creating clinical service:', err);
+    throw err;
+  }
+}
+
+export async function updateClinicalService(serviceId, payload) {
+  try {
+    const res = await requestApi(`/services/${serviceId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error updating clinical service ${serviceId}:`, err);
+    throw err;
+  }
+}
+
+export async function toggleClinicalServiceActive(serviceId) {
+  try {
+    const res = await requestApi(`/services/${serviceId}/toggle-active`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error toggling clinical service active state ${serviceId}:`, err);
+    throw err;
+  }
+}
+
+export async function archiveClinicalService(serviceId) {
+  try {
+    const res = await requestApi(`/services/${serviceId}/archive`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error archiving clinical service ${serviceId}:`, err);
+    throw err;
+  }
+}
+
+export async function restoreClinicalService(serviceId) {
+  try {
+    const res = await requestApi(`/services/${serviceId}/restore`, {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error restoring clinical service ${serviceId}:`, err);
+    throw err;
+  }
+}
+
+export async function deleteClinicalService(serviceId) {
+  try {
+    const res = await requestApi(`/services/${serviceId}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error deleting clinical service ${serviceId}:`, err);
+    throw err;
+  }
+}
+
+export async function getClinicalServiceCategories() {
+  try {
+    const res = await requestApi('/services/categories');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching clinical service categories:', err);
+    return [];
+  }
+}
+
+export async function createClinicalServiceCategory(payload) {
+  try {
+    const res = await requestApi('/services/categories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error creating clinical service category:', err);
+    throw err;
+  }
+}
+
+export async function getClinicalServiceAuditLogs(serviceId) {
+  try {
+    const res = await requestApi(`/services/${serviceId}/audit-logs`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error(`Error fetching audit logs for clinical service ${serviceId}:`, err);
     return [];
   }
 }

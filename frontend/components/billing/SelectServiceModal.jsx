@@ -28,13 +28,14 @@ export default function SelectServiceModal({
   const [selectedService, setSelectedService] = useState(null);
   const [quantity, setQuantity] = useState(1);
 
-  // Load services from PostgreSQL database
+  // Load active services from PostgreSQL database
   useEffect(() => {
     if (isOpen) {
-      getClinicalServices()
+      getClinicalServices({ status: 'active' })
         .then((data) => {
-          if (Array.isArray(data) && data.length > 0) {
-            setServices(data);
+          if (Array.isArray(data)) {
+            // Filter strictly active and non-archived
+            setServices(data.filter((s) => s.is_active !== false && !s.is_archived));
           }
         })
         .catch((err) => {

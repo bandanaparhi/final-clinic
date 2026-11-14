@@ -930,7 +930,11 @@ def get_clinical_services(
     """
     Retrieve clinic service catalogue (Consultations, Procedures, Diagnostics).
     """
-    services = db.query(ClinicalService).all()
+    # Only return active and non-archived services for billing selection
+    services = db.query(ClinicalService).filter(
+        ClinicalService.is_active == True,
+        or_(ClinicalService.is_archived == False, ClinicalService.is_archived.is_(None))
+    ).order_by(ClinicalService.name.asc()).all()
     return [
         {
             "id": s.id,

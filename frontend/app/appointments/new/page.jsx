@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
-import { getDoctors, getPatients, createAppointment, getLocalTodayDate } from '@/services/api';
+import { getDoctors, getPatients, createAppointment, getLocalTodayDate, getClinicalServices } from '@/services/api';
 import {
   getDoctorSlotsForDay,
   getDayKeyFromDate,
@@ -118,6 +118,18 @@ function NewAppointmentForm() {
   const [isNewPatient, setIsNewPatient] = useState(() => !queryPatientId);
 
   // 2. Examination, Vitals & Clinical Findings State (Entered at Triage / Check-in)
+  const [activeServices, setActiveServices] = useState([]);
+
+  useEffect(() => {
+    getClinicalServices({ status: 'active' })
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setActiveServices(data);
+        }
+      })
+      .catch((err) => console.error('Failed to load active clinical services:', err));
+  }, []);
+
   const [vitals, setVitals] = useState({
     bp: '',
     pulse: '',
@@ -505,13 +517,20 @@ function NewAppointmentForm() {
 
   const bloodGroupOptions = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'Unknown'];
   const genderOptions = ['Male', 'Female', 'Other', 'Prefer not to say'];
-  const appointmentTypeOptions = [
-    'General Consultation',
-    'Follow-up Review',
-    'Dermatology Procedure',
-    'Emergency / Walk-in',
-    'Health Checkup & Diagnostics',
-  ];
+  const appointmentTypeOptions = useMemo(() => {
+    const list = [
+      'General Consultation',
+      'Follow-up Review',
+      'Emergency / Walk-in',
+      'Health Checkup & Diagnostics',
+    ];
+    activeServices.forEach((s) => {
+      if (s.name && !list.includes(s.name)) {
+        list.push(s.name);
+      }
+    });
+    return list;
+  }, [activeServices]);
 
   return (
     <DashboardLayout
