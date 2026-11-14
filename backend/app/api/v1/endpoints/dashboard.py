@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timezone, timedelta
 
 from app.db.session import get_db
 from app.models.patient import Patient
@@ -105,18 +105,33 @@ def get_dashboard_metrics(
 
     # 4. Invoices & Revenue
     all_invoices = db.query(Invoice).all()
+    today_dt = date.today()
+    today_str = today_dt.isoformat()
+    week_start_str = (today_dt - timedelta(days=6)).isoformat()
+    month_start_str = date(today_dt.year, today_dt.month, 1).isoformat()
+
     today_invoices = [
         inv for inv in all_invoices
         if (inv.date and (inv.date == today_str or inv.date.startswith(today_str)))
         or (inv.created_at and inv.created_at.date().isoformat() == today_str)
+    ]
+    week_invoices = [
+        inv for inv in all_invoices
+        if (inv.date and inv.date >= week_start_str)
+        or (inv.created_at and inv.created_at.date().isoformat() >= week_start_str)
+    ]
+    month_invoices = [
+        inv for inv in all_invoices
+        if (inv.date and inv.date >= month_start_str)
+        or (inv.created_at and inv.created_at.date().isoformat() >= month_start_str)
     ]
     
     today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in today_invoices)
     today_transactions = len(today_invoices)
 
     total_revenue = sum((inv.net_payable or 0.0) for inv in all_invoices)
-    week_revenue = total_revenue
-    month_revenue = total_revenue
+    week_revenue = sum((inv.net_payable or 0.0) for inv in week_invoices)
+    month_revenue = sum((inv.net_payable or 0.0) for inv in month_invoices)
 
     # 4.1 Receptionist Cash Metrics for Admin
     receptionist_cash_today = sum(
@@ -216,6 +231,8 @@ def get_dashboard_metrics(
             
             # Line items breakdown
             items = inv.items or []
+            if not items and inv.medicines:
+                items = inv.medicines
             if not items:
                 # Fallback to legacy fields
                 med_val = inv.subtotal_medicines or 0.0
@@ -229,12 +246,12 @@ def get_dashboard_metrics(
             else:
                 for it in items:
                     cat = (it.get("category") or "").strip().lower()
-                    tot = float(it.get("total") or 0.0)
+                    tot = float(it.get("total") or it.get("total_price") or it.get("net_total") or 0.0)
                     qty = float(it.get("quantity") or 1.0)
-                    if "med" in cat or "pharm" in cat:
+                    if is_pharmacy_invoice or "med" in cat or "pharm" in cat:
                         med_rev += tot
                         med_qty += int(qty)
-                        desc = (it.get("description") or "").strip()
+                        desc = (it.get("description") or it.get("name") or "").strip()
                         matched = None
                         for m_name, m_obj in meds_lookup.items():
                             if m_name in desc.lower() or desc.lower() in m_name:
@@ -293,6 +310,8 @@ def get_dashboard_metrics(
         }
 
     day_breakdown = compute_revenue_breakdown(today_invoices)
+    week_breakdown = compute_revenue_breakdown(week_invoices)
+    month_breakdown = compute_revenue_breakdown(month_invoices)
     all_breakdown = compute_revenue_breakdown(all_invoices)
 
     # Dynamic Revenue Chart Data calculated from DB
@@ -356,21 +375,40 @@ def get_dashboard_metrics(
         {"label": "06 PM", "revenue": round(tot_day_med, 2)},
         {"label": "Now", "revenue": round(tot_day_med, 2)},
     ]
-    med_week_chart = [
-        {"label": "Mon", "revenue": round(all_med_morning, 2)},
-        {"label": "Tue", "revenue": round(all_med_midday, 2)},
-        {"label": "Wed", "revenue": round(all_med_afternoon, 2)},
-        {"label": "Thu", "revenue": round(tot_med, 2)},
-        {"label": "Fri", "revenue": round(tot_med, 2)},
-        {"label": "Sat", "revenue": round(tot_med, 2)},
-        {"label": "Sun", "revenue": round(tot_med, 2)},
-    ]
-    med_month_chart = [
-        {"label": "Wk 1", "revenue": round(all_med_morning, 2)},
-        {"label": "Wk 2", "revenue": round(all_med_morning + all_med_midday, 2)},
-        {"label": "Wk 3", "revenue": round(tot_med, 2)},
-        {"label": "Wk 4", "revenue": round(tot_med, 2)},
-    ]
+    days_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    week_med_by_day = {d: 0.0 for d in days_names}
+    for inv in week_invoices:
+        if inv.date:
+            try:
+                d_obj = datetime.strptime(inv.date.split("T")[0], "%Y-%m-%d")
+                d_name = days_names[d_obj.weekday()]
+                is_p = inv.invoice_type in ("Pharmacy", "Medicines") or (inv.id and inv.id.startswith("DSP-"))
+                items = inv.items or inv.medicines or []
+                for it in items:
+                    cat = (it.get("category") or "").strip().lower()
+                    if is_p or "med" in cat or "pharm" in cat:
+                        tot = float(it.get("total") or it.get("total_price") or it.get("net_total") or 0.0)
+                        week_med_by_day[d_name] += tot
+            except Exception:
+                pass
+    med_week_chart = [{"label": d, "revenue": round(week_med_by_day[d], 2)} for d in days_names]
+
+    month_med_by_wk = {"Wk 1": 0.0, "Wk 2": 0.0, "Wk 3": 0.0, "Wk 4": 0.0}
+    for inv in month_invoices:
+        if inv.date:
+            try:
+                day_num = int(inv.date.split("T")[0].split("-")[2])
+                wk_key = "Wk 1" if day_num <= 7 else "Wk 2" if day_num <= 14 else "Wk 3" if day_num <= 21 else "Wk 4"
+                is_p = inv.invoice_type in ("Pharmacy", "Medicines") or (inv.id and inv.id.startswith("DSP-"))
+                items = inv.items or inv.medicines or []
+                for it in items:
+                    cat = (it.get("category") or "").strip().lower()
+                    if is_p or "med" in cat or "pharm" in cat:
+                        tot = float(it.get("total") or it.get("total_price") or it.get("net_total") or 0.0)
+                        month_med_by_wk[wk_key] += tot
+            except Exception:
+                pass
+    med_month_chart = [{"label": k, "revenue": round(v, 2)} for k, v in month_med_by_wk.items()]
 
     # Service revenue time trends
     srv_day_chart = [
@@ -401,8 +439,8 @@ def get_dashboard_metrics(
     revenue_analytics = {
         "doctors": {
             "Day": day_breakdown["doctor_revenue"],
-            "Week": all_breakdown["doctor_revenue"],
-            "Month": all_breakdown["doctor_revenue"],
+            "Week": week_breakdown["doctor_revenue"],
+            "Month": month_breakdown["doctor_revenue"],
         },
         "medicines": {
             "Day": {
@@ -414,26 +452,26 @@ def get_dashboard_metrics(
                 "trend": med_day_chart,
             },
             "Week": {
-                "total": all_breakdown["medicine_revenue"]["total"],
-                "units_sold": all_breakdown["medicine_revenue"]["units_sold"],
-                "profit": all_breakdown["medicine_revenue"]["profit"],
-                "margin_percent": all_breakdown["medicine_revenue"]["margin_percent"],
-                "items": all_breakdown["medicine_revenue"]["items"],
+                "total": week_breakdown["medicine_revenue"]["total"],
+                "units_sold": week_breakdown["medicine_revenue"]["units_sold"],
+                "profit": week_breakdown["medicine_revenue"]["profit"],
+                "margin_percent": week_breakdown["medicine_revenue"]["margin_percent"],
+                "items": week_breakdown["medicine_revenue"]["items"],
                 "trend": med_week_chart,
             },
             "Month": {
-                "total": all_breakdown["medicine_revenue"]["total"],
-                "units_sold": all_breakdown["medicine_revenue"]["units_sold"],
-                "profit": all_breakdown["medicine_revenue"]["profit"],
-                "margin_percent": all_breakdown["medicine_revenue"]["margin_percent"],
-                "items": all_breakdown["medicine_revenue"]["items"],
+                "total": month_breakdown["medicine_revenue"]["total"],
+                "units_sold": month_breakdown["medicine_revenue"]["units_sold"],
+                "profit": month_breakdown["medicine_revenue"]["profit"],
+                "margin_percent": month_breakdown["medicine_revenue"]["margin_percent"],
+                "items": month_breakdown["medicine_revenue"]["items"],
                 "trend": med_month_chart,
             },
         },
         "services": {
             "Day": {"total": day_breakdown["service_revenue"]["total"], "services": day_breakdown["service_revenue"]["services"], "trend": srv_day_chart},
-            "Week": {"total": all_breakdown["service_revenue"]["total"], "services": all_breakdown["service_revenue"]["services"], "trend": srv_week_chart},
-            "Month": {"total": all_breakdown["service_revenue"]["total"], "services": all_breakdown["service_revenue"]["services"], "trend": srv_month_chart},
+            "Week": {"total": week_breakdown["service_revenue"]["total"], "services": week_breakdown["service_revenue"]["services"], "trend": srv_week_chart},
+            "Month": {"total": month_breakdown["service_revenue"]["total"], "services": month_breakdown["service_revenue"]["services"], "trend": srv_month_chart},
         },
     }
 
@@ -525,10 +563,22 @@ def get_dashboard_metrics(
         "today_medicine_profit": round(float(day_breakdown["medicine_revenue"]["profit"]), 2),
         "today_medicine_margin": round(float(day_breakdown["medicine_revenue"]["margin_percent"]), 1),
         "today_medicine_items": day_breakdown["medicine_revenue"]["items"],
+        "week_medicine_units_sold": week_breakdown["medicine_revenue"]["units_sold"],
+        "week_medicine_revenue": round(float(week_breakdown["medicine_revenue"]["total"]), 2),
+        "week_medicine_profit": round(float(week_breakdown["medicine_revenue"]["profit"]), 2),
+        "week_medicine_margin": round(float(week_breakdown["medicine_revenue"]["margin_percent"]), 1),
+        "week_medicine_items": week_breakdown["medicine_revenue"]["items"],
+        "month_medicine_units_sold": month_breakdown["medicine_revenue"]["units_sold"],
+        "month_medicine_revenue": round(float(month_breakdown["medicine_revenue"]["total"]), 2),
+        "month_medicine_profit": round(float(month_breakdown["medicine_revenue"]["profit"]), 2),
+        "month_medicine_margin": round(float(month_breakdown["medicine_revenue"]["margin_percent"]), 1),
+        "month_medicine_items": month_breakdown["medicine_revenue"]["items"],
         "clinical_service_revenue": round(float(all_breakdown["service_revenue"]["total"]), 2),
         "clinical_service_today": round(float(day_breakdown["service_revenue"]["total"]), 2),
         "revenue_breakdown": all_breakdown.get("breakdown", {}),
         "revenue_breakdown_today": day_breakdown.get("breakdown", {}),
+        "revenue_breakdown_week": week_breakdown.get("breakdown", {}),
+        "revenue_breakdown_month": month_breakdown.get("breakdown", {}),
         "receptionist_cash_today": round(float(receptionist_cash_today), 2),
         "receptionist_cash_today_bills": receptionist_cash_today_bills,
         "receptionist_cash_total": round(float(receptionist_cash_total), 2),

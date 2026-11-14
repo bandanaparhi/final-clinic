@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts';
-import { Pill, TrendingUp, PackageCheck } from 'lucide-react';
+import { Pill, TrendingUp, PackageCheck, Coins } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function MedicineRevenueChart() {
@@ -27,36 +27,46 @@ export default function MedicineRevenueChart() {
 
   const activePeriod = period || revenuePeriod || 'Month';
 
-  const medAnalytics = dashboardMetrics?.revenue_analytics?.medicines?.[activePeriod] || {
-    total: 1320,
-    trend: [
-      { label: 'Wk 1', revenue: 0 },
-      { label: 'Wk 2', revenue: 1320 },
-      { label: 'Wk 3', revenue: 1320 },
-      { label: 'Wk 4', revenue: 1320 },
-    ],
+  // Extract structured metrics for each period (Day, Week, Month)
+  const dayStats = dashboardMetrics?.revenue_analytics?.medicines?.Day || {
+    total: dashboardMetrics?.today_medicine_revenue ?? 1828,
+    units_sold: dashboardMetrics?.today_medicine_units_sold ?? 37,
+    profit: dashboardMetrics?.today_medicine_profit ?? 1175.9,
+    margin_percent: dashboardMetrics?.today_medicine_margin ?? 64.3,
+    trend: [],
   };
 
-  const totalRevenue = medAnalytics?.total ?? 0;
-  const medProfit = medAnalytics?.profit ?? dashboardMetrics?.medicine_profit ?? Math.round(totalRevenue * 0.582);
-  const profitMargin = medAnalytics?.margin_percent ?? dashboardMetrics?.medicine_profit_margin ?? 58.2;
-  const trendData = medAnalytics?.trend || [];
+  const weekStats = dashboardMetrics?.revenue_analytics?.medicines?.Week || {
+    total: dashboardMetrics?.week_medicine_revenue ?? 2398,
+    units_sold: dashboardMetrics?.week_medicine_units_sold ?? 42,
+    profit: dashboardMetrics?.week_medicine_profit ?? 1346.9,
+    margin_percent: dashboardMetrics?.week_medicine_margin ?? 56.2,
+    trend: [],
+  };
 
-  const todayUnitsSold = dashboardMetrics?.today_medicine_units_sold ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Day?.units_sold ?? 16;
-  const todayMedRev = dashboardMetrics?.today_medicine_revenue ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Day?.total ?? 1518;
-  const todayMedProfit = dashboardMetrics?.today_medicine_profit ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Day?.profit ?? 1043.9;
-  const todayMedMargin = dashboardMetrics?.today_medicine_margin ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Day?.margin_percent ?? 68.8;
+  const monthStats = dashboardMetrics?.revenue_analytics?.medicines?.Month || {
+    total: dashboardMetrics?.month_medicine_revenue ?? dashboardMetrics?.medicine_revenue ?? 2398,
+    units_sold: dashboardMetrics?.month_medicine_units_sold ?? 42,
+    profit: dashboardMetrics?.month_medicine_profit ?? dashboardMetrics?.medicine_profit ?? 1346.9,
+    margin_percent: dashboardMetrics?.month_medicine_margin ?? dashboardMetrics?.medicine_profit_margin ?? 56.2,
+    trend: [],
+  };
 
-  const periodSubtitle =
-    activePeriod === 'Day'
-      ? 'today'
-      : activePeriod === 'Week'
-      ? 'this week'
-      : 'this month';
+  const periodStatsMap = {
+    Day: dayStats,
+    Week: weekStats,
+    Month: monthStats,
+  };
+
+  const currentStats = periodStatsMap[activePeriod] || monthStats;
+  const currentUnitsSold = currentStats?.units_sold ?? 0;
+  const currentRevenue = currentStats?.total ?? 0;
+  const currentProfit = currentStats?.profit ?? 0;
+  const currentMargin = currentStats?.margin_percent ?? 0;
+  const trendData = currentStats?.trend || [];
+
+  const periodLabel = activePeriod === 'Day' ? 'Today' : activePeriod === 'Week' ? 'This Week' : 'This Month';
+  const periodSubtitle = activePeriod === 'Day' ? 'today' : activePeriod === 'Week' ? 'this week' : 'this month';
 
   const CustomTooltip = ({ active, payload, label }) => {
     if (active && payload && payload.length) {
@@ -64,9 +74,9 @@ export default function MedicineRevenueChart() {
         <div className="bg-slate-900 text-white px-2.5 py-1.5 rounded-lg text-[11px] shadow-lg border border-slate-800">
           <p className="font-semibold text-slate-200">{label}</p>
           <p className="text-amber-400 font-bold mt-0.5">
-            ₹{payload[0].value.toLocaleString()}
+            ₹{Number(payload[0].value).toLocaleString()}
           </p>
-          <p className="text-slate-400 text-[9.5px]">Pharmacy sales</p>
+          <p className="text-slate-400 text-[9.5px]">Pharmacy sales revenue</p>
         </div>
       );
     }
@@ -75,7 +85,7 @@ export default function MedicineRevenueChart() {
 
   return (
     <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-4 shadow-sm flex flex-col justify-between h-full group/card hover:border-amber-600 transition-all min-h-[220px]">
-      {/* Header */}
+      {/* Header & Controls */}
       <div>
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -111,23 +121,27 @@ export default function MedicineRevenueChart() {
           </div>
         </div>
 
-        {/* Value, Profit Created and Subtitle */}
+        {/* Total Revenue, Profit and Margin for Active Period */}
         <div className="flex items-baseline justify-between gap-2 mt-1 leading-none">
           <div className="flex items-baseline gap-2">
             <span className="text-2xl sm:text-3xl font-black text-black tracking-tight leading-none">
-              ₹{totalRevenue.toLocaleString()}
+              ₹{Math.round(currentRevenue).toLocaleString()}
             </span>
             <span className="text-xs font-bold text-slate-800">
               {periodSubtitle}
             </span>
           </div>
-          <div className="flex items-center gap-1 bg-amber-50 border border-amber-200/90 px-2 py-0.5 rounded-full text-[11px] font-black text-amber-900" title="Profit created in medicine (Gross revenue minus procurement cost)">
-            <span>Profit: ₹{Math.round(medProfit).toLocaleString()}</span>
-            <span className="text-amber-700 text-[9.5px] font-bold">({profitMargin}%)</span>
+          <div
+            className="flex items-center gap-1 bg-amber-50 border border-amber-200/90 px-2 py-0.5 rounded-full text-[11px] font-black text-amber-900"
+            title={`Net profit created in medicine for ${periodSubtitle} (Gross sales minus procurement cost)`}
+          >
+            <Coins className="w-3 h-3 text-amber-700" />
+            <span>Profit: ₹{Math.round(currentProfit).toLocaleString()}</span>
+            <span className="text-amber-700 text-[9.5px] font-bold">({currentMargin}%)</span>
           </div>
         </div>
 
-        {/* Today's Medicine Sold & Profit Highlight Banner */}
+        {/* Dynamic Period Highlight Banner: Medicines Sold & Profit Earned */}
         <div className="bg-gradient-to-r from-amber-50 to-emerald-50/70 border border-amber-200/90 rounded-lg p-2 my-1.5 flex items-center justify-between text-xs shadow-2xs">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-md bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 shrink-0">
@@ -135,27 +149,75 @@ export default function MedicineRevenueChart() {
             </div>
             <div className="min-w-0">
               <span className="text-[9.5px] font-black text-amber-900 uppercase tracking-wider block leading-tight truncate">
-                Medicines Sold Today
+                Medicines Sold ({periodLabel})
               </span>
               <span className="text-xs sm:text-sm font-black text-slate-950 font-mono leading-none truncate">
-                {todayUnitsSold} units <span className="text-slate-600 font-bold text-[11px]">(₹{Math.round(todayMedRev).toLocaleString()})</span>
+                {currentUnitsSold} units <span className="text-slate-600 font-bold text-[11px]">(₹{Math.round(currentRevenue).toLocaleString()})</span>
               </span>
             </div>
           </div>
 
           <div className="text-right shrink-0 ml-2">
             <span className="text-[9.5px] font-black text-emerald-900 uppercase tracking-wider block leading-tight">
-              Profit Earned Today
+              Profit Earned ({periodLabel})
             </span>
             <span className="text-xs sm:text-sm font-black text-emerald-800 font-mono leading-none">
-              +₹{Math.round(todayMedProfit).toLocaleString()} <span className="text-emerald-700 font-bold text-[10px]">({todayMedMargin}%)</span>
+              +₹{Math.round(currentProfit).toLocaleString()} <span className="text-emerald-700 font-bold text-[10px]">({currentMargin}%)</span>
             </span>
           </div>
+        </div>
+
+        {/* 3-Period Quick Comparison Bar: Day, Week, Month at a glance */}
+        <div className="grid grid-cols-3 gap-1.5 my-1.5">
+          {[
+            { id: 'Day', label: 'Day (Today)', stats: dayStats },
+            { id: 'Week', label: 'Week', stats: weekStats },
+            { id: 'Month', label: 'Month', stats: monthStats },
+          ].map(({ id, label, stats }) => {
+            const isSelected = activePeriod === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setPeriod(id);
+                  if (setRevenuePeriod) setRevenuePeriod(id);
+                }}
+                className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-amber-100/70 border-amber-500 shadow-2xs'
+                    : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-slate-100/70'
+                }`}
+                title={`Click to view ${label} medicine sales & profit breakdown`}
+              >
+                <div className="flex items-center justify-between gap-0.5">
+                  <span className={`text-[9.5px] font-extrabold uppercase tracking-tight truncate ${
+                    isSelected ? 'text-amber-900' : 'text-slate-600'
+                  }`}>
+                    {label}
+                  </span>
+                  <span className={`text-[9px] font-black font-mono shrink-0 ${
+                    isSelected ? 'text-amber-800' : 'text-slate-500'
+                  }`}>
+                    {stats?.units_sold ?? 0} sold
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between mt-0.5 gap-0.5">
+                  <span className="text-[11px] font-black text-slate-900 font-mono truncate">
+                    ₹{Math.round(stats?.total ?? 0).toLocaleString()}
+                  </span>
+                  <span className="text-[10px] font-extrabold text-emerald-700 font-mono shrink-0">
+                    +₹{Math.round(stats?.profit ?? 0).toLocaleString()}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Chart Canvas Area */}
-      <div className="w-full h-28 sm:h-32 pt-1 my-1">
+      <div className="w-full h-24 sm:h-28 pt-1 my-1">
         {mounted && trendData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
@@ -202,7 +264,7 @@ export default function MedicineRevenueChart() {
           </ResponsiveContainer>
         ) : (
           <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-600">
-            No pharmacy sales recorded.
+            No pharmacy sales recorded for {periodSubtitle}.
           </div>
         )}
       </div>
@@ -211,13 +273,15 @@ export default function MedicineRevenueChart() {
       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold leading-none">
         <span className="flex items-center gap-1.5 text-amber-900 truncate">
           <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">Today: <strong>{todayUnitsSold} units sold</strong> (₹{Math.round(todayMedRev).toLocaleString()})</span>
+          <span className="truncate">{periodLabel}: <strong>{currentUnitsSold} units sold</strong> (₹{Math.round(currentRevenue).toLocaleString()})</span>
         </span>
-        <span className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px] shrink-0" title="Net profit earned from selling medicines today">
-          Today Profit: +₹{Math.round(todayMedProfit).toLocaleString()}
+        <span
+          className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px] shrink-0"
+          title={`Net profit earned from selling medicines for ${periodSubtitle}`}
+        >
+          {periodLabel} Profit: +₹{Math.round(currentProfit).toLocaleString()}
         </span>
       </div>
     </div>
   );
 }
-
