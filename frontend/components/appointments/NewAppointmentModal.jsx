@@ -19,6 +19,8 @@ import {
   Sparkles,
   Loader2,
   Check,
+  HeartPulse,
+  UserCheck,
 } from 'lucide-react';
 import {
   getDoctorSlotsForDay,
@@ -51,7 +53,40 @@ export default function NewAppointmentModal({
   const [remotePatients, setRemotePatients] = useState([]);
   const patientDropdownRef = useRef(null);
 
-  const { clients } = useApp();
+  const { clients, user: currentUser } = useApp() || {};
+
+  // 2. Examination, Vitals & Clinical Findings State (Entered at Triage / Reception)
+  const [vitals, setVitals] = useState({
+    bp: '',
+    pulse: '',
+    temp: '',
+    spo2: '',
+    resp_rate: '',
+    weight: '',
+    height: '',
+    bmi: '',
+  });
+  const [examination, setExamination] = useState({
+    general: '',
+    systemic: '',
+  });
+
+  const handleVitalChange = (field, value) => {
+    setVitals((prev) => {
+      const updated = { ...prev, [field]: value };
+      if (field === 'weight' || field === 'height') {
+        const w = parseFloat(field === 'weight' ? value : updated.weight);
+        const h = parseFloat(field === 'height' ? value : updated.height);
+        if (w && h && h > 0) {
+          const hM = h / 100;
+          updated.bmi = (w / (hM * hM)).toFixed(1);
+        } else {
+          updated.bmi = '';
+        }
+      }
+      return updated;
+    });
+  };
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -123,6 +158,13 @@ export default function NewAppointmentModal({
     setPatientId(pId);
     setPatientName(pName);
     setPatientPhone(pPhone);
+    if (patient.vitals && typeof patient.vitals === 'object') {
+      setVitals((prev) => ({ ...prev, ...patient.vitals }));
+    }
+    if (patient.weight) {
+      const cleanW = String(patient.weight).replace(/[^\d.]/g, '');
+      if (cleanW) setVitals((prev) => ({ ...prev, weight: cleanW }));
+    }
     setIsNewPatient(false);
     setIsPatientDropdownOpen(false);
     if (errors.name) setErrors({ ...errors, name: undefined });
@@ -298,6 +340,12 @@ export default function NewAppointmentModal({
       status,
       appointmentType,
       notes: notes || 'New clinic consultation booked via calendar.',
+      chief_complaint: notes.trim() || undefined,
+      chiefComplaint: notes.trim() || undefined,
+      vitals: vitals,
+      examination: examination,
+      recorded_by: `${currentUser?.full_name || 'Staff Member'} (${currentUser?.role ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Receptionist'})`,
+      recordedBy: `${currentUser?.full_name || 'Staff Member'} (${currentUser?.role ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Receptionist'})`,
       bookedAt: new Date().toLocaleString('en-IN', {
         day: 'numeric',
         month: 'short',
@@ -805,6 +853,181 @@ export default function NewAppointmentModal({
                   <option value="In Consultation">In Consultation</option>
                   <option value="Completed">Completed</option>
                 </select>
+              </div>
+            </div>
+
+            {/* 2. Examination, Vitals & Clinical Findings */}
+            <div className="p-3.5 bg-slate-50 border border-slate-200/90 rounded-xl space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-2 border-b border-slate-200">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-md bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700">
+                    <HeartPulse className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-black">
+                      2. Examination, Vitals &amp; Clinical Findings
+                    </h4>
+                    <p className="text-[10px] text-slate-500 font-medium">
+                      Telemetry &amp; triage signs recorded at check-in
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 text-[10px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200 self-start sm:self-auto">
+                  <UserCheck className="w-3 h-3 text-[#087E80]" />
+                  <span>
+                    Entered by:{' '}
+                    <strong className="text-black font-black">
+                      {currentUser?.full_name || 'Staff Member'}
+                    </strong>{' '}
+                    (
+                    {currentUser?.role
+                      ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+                      : 'Receptionist'}
+                    )
+                  </span>
+                </div>
+              </div>
+
+              {/* Vitals Matrix Inputs */}
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-wider text-slate-600 mb-1.5">
+                  Vitals Telemetry
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      BP (mmHg)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.bp}
+                      onChange={(e) => handleVitalChange('bp', e.target.value)}
+                      placeholder="120/80"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      Pulse (bpm)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.pulse}
+                      onChange={(e) => handleVitalChange('pulse', e.target.value)}
+                      placeholder="76"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      Temp (°F)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.temp}
+                      onChange={(e) => handleVitalChange('temp', e.target.value)}
+                      placeholder="98.6"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      SpO2 (%)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.spo2}
+                      onChange={(e) => handleVitalChange('spo2', e.target.value)}
+                      placeholder="99"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      Resp (/min)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.resp_rate}
+                      onChange={(e) => handleVitalChange('resp_rate', e.target.value)}
+                      placeholder="16"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      Weight (kg)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.weight}
+                      onChange={(e) => handleVitalChange('weight', e.target.value)}
+                      placeholder="68"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      Height (cm)
+                    </label>
+                    <input
+                      type="text"
+                      value={vitals.height}
+                      onChange={(e) => handleVitalChange('height', e.target.value)}
+                      placeholder="172"
+                      className="w-full px-1.5 py-1 text-xs font-black text-black border border-slate-200 rounded text-center bg-white focus:outline-none focus:border-[#087E80]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-0.5">
+                      BMI (kg/m²)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={vitals.bmi || '—'}
+                      placeholder="23.0"
+                      className="w-full px-1.5 py-1 text-xs font-black text-[#087E80] bg-teal-50 border border-teal-200 rounded text-center cursor-default"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* General & Systemic Examination */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label className="block text-[11px] font-bold text-black mb-0.5">
+                    General Physical Examination:
+                  </label>
+                  <input
+                    type="text"
+                    value={examination.general}
+                    onChange={(e) => setExamination({ ...examination, general: e.target.value })}
+                    placeholder="e.g. Conscious, oriented, no pallor, icterus, cyanosis, edema"
+                    className="w-full px-2.5 py-1.5 text-xs font-bold text-black border border-slate-200 rounded bg-white focus:outline-none focus:border-[#087E80] placeholder-slate-400"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-black mb-0.5">
+                    Systemic Examination (CVS, RS, P/A, CNS):
+                  </label>
+                  <input
+                    type="text"
+                    value={examination.systemic}
+                    onChange={(e) => setExamination({ ...examination, systemic: e.target.value })}
+                    placeholder="e.g. RS: Clear vesicular breath sounds. CVS: S1 S2 heard"
+                    className="w-full px-2.5 py-1.5 text-xs font-bold text-black border border-slate-200 rounded bg-white focus:outline-none focus:border-[#087E80] placeholder-slate-400"
+                  />
+                </div>
               </div>
             </div>
 

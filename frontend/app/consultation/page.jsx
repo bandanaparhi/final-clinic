@@ -336,8 +336,18 @@ function ConsultationContent() {
 
     setPatient(targetPt);
 
-    if (targetPt.vitals && typeof targetPt.vitals === 'object') {
-      setVitals((prev) => ({ ...prev, ...targetPt.vitals }));
+    const aptVitals =
+      targetApt.vitals && typeof targetApt.vitals === 'object' && Object.keys(targetApt.vitals).length > 0
+        ? targetApt.vitals
+        : null;
+    const ptVitals =
+      targetPt.vitals && typeof targetPt.vitals === 'object' && Object.keys(targetPt.vitals).length > 0
+        ? targetPt.vitals
+        : null;
+    const resolvedVitals = aptVitals || ptVitals;
+
+    if (resolvedVitals) {
+      setVitals((prev) => ({ ...prev, ...resolvedVitals }));
     } else {
       setVitals({
         bp: '120/80',
@@ -351,9 +361,13 @@ function ConsultationContent() {
       });
     }
 
+    if (targetApt.examination && typeof targetApt.examination === 'object' && Object.keys(targetApt.examination).length > 0) {
+      setExamination((prev) => ({ ...prev, ...targetApt.examination }));
+    }
+
     setConsultationId(null);
     setConsultationStatus(targetApt.status === 'Completed' ? 'completed' : 'draft');
-    setComplaints('');
+    setComplaints(targetApt.chief_complaint || targetApt.notes || '');
     setDiagnosisPrimary(targetPt.diagnosis || '');
     setDiagnosisSecondary('');
     setDiagnosisNotes('');
@@ -2067,7 +2081,7 @@ function ConsultationContent() {
           {/* SECTION C – EXAMINATION & CLINICAL FINDINGS (VITALS + SYSTEMIC)           */}
           {/* ========================================================================= */}
           <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm space-y-3.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-700">
                   <HeartPulse className="w-4 h-4 stroke-[2.5]" />
@@ -2076,9 +2090,15 @@ function ConsultationContent() {
                   2. Examination, Vitals &amp; Clinical Findings
                 </h3>
               </div>
-              <span className="text-[11px] font-bold text-slate-600">
-                Key physiological telemetry &amp; physical signs
-              </span>
+              {appointment?.recorded_by ? (
+                <span className="text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-md flex items-center gap-1 self-start sm:self-auto">
+                  ✓ Recorded at check-in by: <strong className="text-black font-black">{appointment.recorded_by}</strong>
+                </span>
+              ) : (
+                <span className="text-[11px] font-bold text-slate-600">
+                  Key physiological telemetry &amp; physical signs
+                </span>
+              )}
             </div>
 
             {/* Vitals Matrix Inputs */}

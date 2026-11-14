@@ -274,6 +274,11 @@ def create_appointment(
                 existing_patient.email = payload.patient_email
             if payload.patient_allergies and not existing_patient.allergies:
                 existing_patient.allergies = payload.patient_allergies
+            if payload.vitals:
+                existing_patient.vitals = {**(existing_patient.vitals or {}), **payload.vitals}
+                if payload.vitals.get("weight"):
+                    w_val = str(payload.vitals.get("weight"))
+                    existing_patient.weight = f"{w_val} kg" if "kg" not in w_val else w_val
         else:
             new_patient = Patient(
                 id=patient_id,
@@ -286,6 +291,8 @@ def create_appointment(
                 email=payload.patient_email,
                 address=payload.patient_address,
                 allergies=payload.patient_allergies,
+                vitals=payload.vitals or {},
+                weight=(f"{payload.vitals.get('weight')} kg" if payload.vitals and payload.vitals.get("weight") else None),
                 doctor=doc_name,
                 type=spec or "General OPD",
             )
@@ -306,6 +313,8 @@ def create_appointment(
             email=payload.patient_email,
             address=payload.patient_address,
             allergies=payload.patient_allergies,
+            vitals=payload.vitals or {},
+            weight=(f"{payload.vitals.get('weight')} kg" if payload.vitals and payload.vitals.get("weight") else None),
             doctor=doc_name,
             type=spec or "General OPD",
         )
@@ -380,6 +389,7 @@ def create_appointment(
     preferred_slot_val = payload.preferred_time_slot or payload.start_time or actual_now_time
     apt_data["booked_at"] = booked_at_val
     apt_data["preferred_time_slot"] = preferred_slot_val
+    apt_data["recorded_by"] = payload.recorded_by or current_user.full_name or current_user.username
     if not apt_data.get("start_time"):
         apt_data["start_time"] = preferred_slot_val
 
@@ -417,7 +427,9 @@ def create_appointment(
         doctor_id=doc_id or "DOC-108",
         doctor_name=doc_name or "Doctor",
         status="draft",
-        chief_complaints=payload.notes or f"Doctor Consultation ({payload.appointment_type or spec or 'General OPD'})",
+        chief_complaints=payload.chief_complaint or payload.notes or f"Doctor Consultation ({payload.appointment_type or spec or 'General OPD'})",
+        vitals=payload.vitals or {},
+        examination=payload.examination or {},
         created_by_id=current_user.id,
         created_at=datetime.utcnow(),
         updated_at=datetime.utcnow(),

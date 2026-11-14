@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, Dict, Any
 from pydantic import BaseModel, Field
 from datetime import datetime
 
@@ -31,6 +31,10 @@ class AppointmentBase(BaseModel):
     booked_at: Optional[str] = None
     is_new_patient: Optional[bool] = False
     force_new_uhid: Optional[bool] = False
+    vitals: Optional[Dict[str, Any]] = None
+    examination: Optional[Dict[str, Any]] = None
+    chief_complaint: Optional[str] = None
+    recorded_by: Optional[str] = None
 
 
 class AppointmentCreate(AppointmentBase):
@@ -57,6 +61,10 @@ class AppointmentUpdate(BaseModel):
     patient_allergies: Optional[str] = None
     token: Optional[str] = None
     serial_no: Optional[int] = None
+    vitals: Optional[Dict[str, Any]] = None
+    examination: Optional[Dict[str, Any]] = None
+    chief_complaint: Optional[str] = None
+    recorded_by: Optional[str] = None
 
 
 class AppointmentResponse(AppointmentBase):

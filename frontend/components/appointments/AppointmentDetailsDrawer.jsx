@@ -14,6 +14,7 @@ import {
   Trash2,
   CheckCircle2,
   FileText,
+  HeartPulse,
 } from 'lucide-react';
 import { getLocalTodayDate } from '@/services/api';
 
@@ -194,6 +195,83 @@ export default function AppointmentDetailsDrawer({
                 </div>
               )}
             </div>
+
+            {/* Triage Vitals & Examination Findings */}
+            {(appointment.vitals && Object.keys(appointment.vitals).length > 0) && (
+              <div className="border border-rose-200/80 bg-rose-50/30 rounded-lg p-3.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h5 className="font-bold text-[11px] text-rose-800 uppercase tracking-wider flex items-center gap-1.5">
+                    <HeartPulse className="w-3.5 h-3.5 text-rose-600" />
+                    <span>2. Examination, Vitals &amp; Clinical Findings</span>
+                  </h5>
+                  {appointment.recorded_by && (
+                    <span className="text-[10px] font-bold text-slate-600">
+                      by {appointment.recorded_by}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 text-center text-xs pt-1">
+                  {appointment.vitals.bp && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">BP</span>
+                      <span className="font-black text-slate-900">{appointment.vitals.bp}</span>
+                    </div>
+                  )}
+                  {appointment.vitals.pulse && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">Pulse</span>
+                      <span className="font-black text-slate-900">{appointment.vitals.pulse}</span>
+                    </div>
+                  )}
+                  {appointment.vitals.temp && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">Temp</span>
+                      <span className="font-black text-slate-900">{appointment.vitals.temp}°F</span>
+                    </div>
+                  )}
+                  {appointment.vitals.weight && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">Weight</span>
+                      <span className="font-black text-slate-900">{appointment.vitals.weight}kg</span>
+                    </div>
+                  )}
+                  {appointment.vitals.spo2 && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">SpO2</span>
+                      <span className="font-black text-slate-900">{appointment.vitals.spo2}%</span>
+                    </div>
+                  )}
+                  {appointment.vitals.height && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">Height</span>
+                      <span className="font-black text-slate-900">{appointment.vitals.height}cm</span>
+                    </div>
+                  )}
+                  {appointment.vitals.bmi && (
+                    <div className="bg-white p-1.5 rounded border border-rose-100">
+                      <span className="text-[9px] uppercase font-bold text-slate-500 block">BMI</span>
+                      <span className="font-black text-teal-800">{appointment.vitals.bmi}</span>
+                    </div>
+                  )}
+                </div>
+
+                {(appointment.examination?.general || appointment.examination?.systemic) && (
+                  <div className="pt-1.5 border-t border-rose-100 text-[11px] space-y-1">
+                    {appointment.examination?.general && (
+                      <p className="text-slate-700">
+                        <strong className="text-slate-900">General:</strong> {appointment.examination.general}
+                      </p>
+                    )}
+                    {appointment.examination?.systemic && (
+                      <p className="text-slate-700">
+                        <strong className="text-slate-900">Systemic:</strong> {appointment.examination.systemic}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Doctor's Notes */}
             {appointment.notes && (

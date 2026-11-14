@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, DateTime
+from sqlalchemy import Column, String, Integer, DateTime, JSON
 from datetime import datetime
 from app.db.base import Base
 
@@ -29,4 +29,8 @@ class Appointment(Base):
     notes = Column(String, nullable=True)
     preferred_time_slot = Column(String, nullable=True)  # Actual time when appointment was booked
     booked_at = Column(String, nullable=True)  # Timestamp when patient booked the appointment
+    vitals = Column(JSON, default=dict)  # bp, pulse, temp, spo2, resp_rate, weight, height, bmi
+    examination = Column(JSON, default=dict)  # general, systemic, clinical_findings
+    chief_complaint = Column(String, nullable=True)
+    recorded_by = Column(String, nullable=True)  # Staff who entered triage vitals & findings
     created_at = Column(DateTime, default=datetime.utcnow)
