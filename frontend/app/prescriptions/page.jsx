@@ -55,7 +55,7 @@ export default function PrescriptionsPage() {
   // Filter State
   const [searchQuery, setSearchQuery] = useState(initialPatientSearch);
   const [selectedPatientFilter, setSelectedPatientFilter] = useState('ALL');
-  const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'list'
+  const [viewMode, setViewMode] = useState('list'); // Default to single-row table directory
   const [expandedPatients, setExpandedPatients] = useState({});
 
   // Active Prescription for Print Modal
@@ -411,6 +411,17 @@ export default function PrescriptionsPage() {
               <div className="flex items-center rounded-xl border border-slate-300 p-0.5 bg-slate-100">
                 <button
                   type="button"
+                  onClick={() => setViewMode('list')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
+                    viewMode === 'list'
+                      ? 'bg-white text-black shadow-xs'
+                      : 'text-slate-700 hover:text-black'
+                  }`}
+                >
+                  Prescriptions Directory
+                </button>
+                <button
+                  type="button"
                   onClick={() => setViewMode('grouped')}
                   className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
                     viewMode === 'grouped'
@@ -419,17 +430,6 @@ export default function PrescriptionsPage() {
                   }`}
                 >
                   Group by Patient
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('list')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition cursor-pointer ${
-                    viewMode === 'list'
-                      ? 'bg-white text-black shadow-xs'
-                      : 'text-slate-700 hover:text-black'
-                  }`}
-                >
-                  All Prescriptions
                 </button>
               </div>
 
@@ -581,204 +581,102 @@ export default function PrescriptionsPage() {
                     </div>
                   </div>
 
-                  {/* Expanded Prescriptions Timeline */}
+                  {/* Prescriptions Table for this Patient (Compact Single-Row Design) */}
                   {isExpanded && (
-                    <div className="p-4 sm:p-5 space-y-4 divide-y divide-slate-200">
-                      {group.prescriptions.map((rx, rxIdx) => {
-                        const isLatest = rxIdx === 0;
-                        const rxDate = new Date(rx.created_at || Date.now());
-                        const formattedDate = rxDate.toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        });
-                        const formattedTime = rxDate.toLocaleTimeString('en-IN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        });
+                    <div className="overflow-x-auto border-t border-slate-200">
+                      <table className="w-full min-w-[720px] text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-slate-100/80 border-b border-slate-200 text-black font-black">
+                            <th className="py-2.5 px-3.5 text-[11px] uppercase tracking-wider">Rx ID</th>
+                            <th className="py-2.5 px-3.5 text-[11px] uppercase tracking-wider">Date &amp; Time</th>
+                            <th className="py-2.5 px-3.5 text-[11px] uppercase tracking-wider">Doctor</th>
+                            <th className="py-2.5 px-3.5 text-[11px] uppercase tracking-wider">Diagnosis</th>
+                            <th className="py-2.5 px-3.5 text-[11px] uppercase tracking-wider text-center">Medicines</th>
+                            <th className="py-2.5 px-3.5 text-[11px] uppercase tracking-wider text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {group.prescriptions.map((rx, rxIdx) => {
+                            const isLatest = rxIdx === 0;
+                            const rxDate = new Date(rx.created_at || Date.now());
+                            const formattedDate = rxDate.toLocaleDateString('en-IN', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            });
+                            const formattedTime = rxDate.toLocaleTimeString('en-IN', {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
 
-                        return (
-                          <div
-                            key={rx.id}
-                            className={`pt-4 first:pt-0 space-y-3 ${
-                              !isLatest ? 'opacity-95' : ''
-                            }`}
-                          >
-                            {/* Rx Header Banner */}
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 p-3 rounded-xl">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono text-xs font-black bg-slate-900 text-white px-2.5 py-1 rounded-lg">
-                                  Rx #{rx.id}
-                                </span>
-                                {isLatest ? (
-                                  <span className="text-[11px] font-black px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-950 border border-emerald-300">
-                                    ● Current / Latest Prescription
-                                  </span>
-                                ) : (
-                                  <span className="text-[11px] font-black px-2.5 py-0.5 rounded-md bg-slate-200 text-slate-900 border border-slate-300 flex items-center gap-1">
-                                    <History className="w-3 h-3 text-slate-700" />
-                                    <span>Old Prescription ({formattedDate})</span>
-                                  </span>
-                                )}
-                                <span className="text-xs font-bold text-slate-700">
-                                  {formattedDate} at {formattedTime}
-                                </span>
-                              </div>
-
-                              {/* Print & Action Buttons */}
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPrint(rx)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-black text-xs font-black transition cursor-pointer shadow-2xs"
-                                  title="Print or preview official prescription"
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-[#087E80] stroke-[2.5]" />
-                                  <span>Print Rx</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedCnsDetails(rx)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold transition cursor-pointer shadow-2xs"
-                                  title="View full clinical examination notes"
-                                >
-                                  <FileText className="w-3.5 h-3.5 text-slate-600 stroke-[2]" />
-                                  <span>Details</span>
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* Diagnosis & Complaints */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                              <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                                <span className="font-black text-slate-700 block mb-1">
-                                  Clinical Diagnosis:
-                                </span>
-                                <p className="font-extrabold text-black text-sm">
-                                  {rx.diagnosis?.primary || 'Clinical Consultation'}
-                                </p>
-                                {rx.diagnosis?.secondary && rx.diagnosis.secondary.length > 0 && (
-                                  <p className="text-slate-700 mt-1 font-bold">
-                                    Secondary: {rx.diagnosis.secondary.join(', ')}
-                                  </p>
-                                )}
-                              </div>
-
-                              <div className="p-3 rounded-xl border border-slate-200 bg-white">
-                                <span className="font-black text-slate-700 block mb-1">
-                                  Chief Complaints &amp; Vitals:
-                                </span>
-                                <p className="text-slate-800 font-bold truncate">
-                                  {rx.chief_complaints || 'No specific complaints recorded'}
-                                </p>
-                                {rx.vitals && (
-                                  <div className="flex items-center gap-2 text-[11px] font-mono text-slate-800 mt-1 flex-wrap">
-                                    <span>BP: {rx.vitals.bp || '120/80'}</span>
-                                    <span>·</span>
-                                    <span>Pulse: {rx.vitals.pulse || '72'} bpm</span>
-                                    <span>·</span>
-                                    <span>Temp: {rx.vitals.temp || '98.6'}°F</span>
-                                    {rx.vitals.weight && (
-                                      <>
-                                        <span>·</span>
-                                        <span>Wt: {rx.vitals.weight} kg</span>
-                                      </>
+                            return (
+                              <tr key={rx.id} className="hover:bg-slate-50 transition-colors">
+                                <td className="py-2.5 px-3.5 whitespace-nowrap">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono font-black text-slate-900 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded text-[11px]">
+                                      #{rx.id}
+                                    </span>
+                                    {isLatest && (
+                                      <span className="text-[10px] font-black px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-950 border border-emerald-300">
+                                        Latest
+                                      </span>
                                     )}
                                   </div>
-                                )}
-                              </div>
-                            </div>
-
-                            {/* Prescribed Medications Table */}
-                            <div className="rounded-xl border border-slate-300 overflow-hidden bg-white">
-                              <div className="px-3.5 py-2 bg-slate-100 border-b border-slate-200 text-xs font-black text-black flex items-center justify-between">
-                                <span className="flex items-center gap-1.5">
-                                  <Pill className="w-3.5 h-3.5 text-[#087E80] stroke-[2.5]" />
-                                  <span>Prescribed Medicines ({rx.prescriptions?.length || 0})</span>
-                                </span>
-                                <span className="text-[11px] font-bold text-slate-600">
-                                  Dr. {rx.doctor_name || activeDoctorName}
-                                </span>
-                              </div>
-
-                              <div className="divide-y divide-slate-200">
-                                {(rx.prescriptions || []).map((med, mIdx) => (
-                                  <div
-                                    key={mIdx}
-                                    className="p-3 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                </td>
+                                <td className="py-2.5 px-3.5 whitespace-nowrap text-slate-700 font-semibold text-xs">
+                                  <span>{formattedDate}</span>
+                                  <span className="text-slate-400 mx-1">·</span>
+                                  <span className="text-slate-500 font-mono text-[11px]">{formattedTime}</span>
+                                </td>
+                                <td className="py-2.5 px-3.5 whitespace-nowrap">
+                                  <span
+                                    className="text-slate-800 font-bold text-xs truncate max-w-[140px] block"
+                                    title={rx.doctor_name || activeDoctorName}
                                   >
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="w-5 h-5 rounded-md bg-teal-50 border border-teal-200 text-[#087E80] font-black text-[11px] flex items-center justify-center shrink-0">
-                                          {mIdx + 1}
-                                        </span>
-                                        <span className="font-black text-black text-sm">
-                                          {med.medicine_name || med.name}
-                                        </span>
-                                        {med.dosage && (
-                                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-mono text-[11px] font-bold border border-slate-200">
-                                            {med.dosage}
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      {med.special_instructions && (
-                                        <p className="text-[11px] font-bold text-amber-900 mt-1 pl-7">
-                                          Note: {med.special_instructions}
-                                        </p>
-                                      )}
-                                    </div>
-
-                                    {/* Regimen Info */}
-                                    <div className="flex items-center gap-3 pl-7 sm:pl-0 text-slate-800 font-bold shrink-0 flex-wrap">
-                                      <span className="bg-teal-50 text-teal-900 px-2 py-0.5 rounded font-black border border-teal-200">
-                                        {med.frequency}
-                                      </span>
-                                      <span>·</span>
-                                      <span>{med.duration}</span>
-                                      <span>·</span>
-                                      <span className="text-slate-700">{med.instructions}</span>
-                                      {med.quantity && (
-                                        <>
-                                          <span>·</span>
-                                          <span className="font-mono text-black font-black">
-                                            Qty: {med.quantity}
-                                          </span>
-                                        </>
-                                      )}
-                                    </div>
+                                    {rx.doctor_name || activeDoctorName}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3.5 whitespace-nowrap">
+                                  <span
+                                    className="text-slate-900 font-bold text-xs truncate max-w-[220px] block"
+                                    title={rx.diagnosis?.primary || 'General Consultation'}
+                                  >
+                                    {rx.diagnosis?.primary || 'General Consultation'}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
+                                  <span className="inline-flex items-center gap-1 font-black text-[#087E80] bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-full text-[11px]">
+                                    <Pill className="w-3 h-3 stroke-[2.5]" />
+                                    <span>{rx.prescriptions?.length || 0} Meds</span>
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3.5 whitespace-nowrap text-right">
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenPrint(rx)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#087E80] hover:bg-teal-700 text-white font-black text-xs transition cursor-pointer shadow-2xs"
+                                      title="Print official prescription"
+                                    >
+                                      <Printer className="w-3 h-3 stroke-[2.5]" />
+                                      <span>Print Rx</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedCnsDetails(rx)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs transition cursor-pointer"
+                                      title="View details"
+                                    >
+                                      <FileText className="w-3 h-3 stroke-[2]" />
+                                      <span>Details</span>
+                                    </button>
                                   </div>
-                                ))}
-                              </div>
-                            </div>
-
-                            {/* Doctor Advice & Follow-up */}
-                            {(rx.advice || rx.follow_up?.enabled) && (
-                              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-800 space-y-1">
-                                {rx.advice && (
-                                  <p>
-                                    <strong className="text-black">Doctor&apos;s Advice:</strong> {rx.advice}
-                                  </p>
-                                )}
-                                {rx.follow_up?.enabled && (
-                                  <p className="text-teal-950 font-bold">
-                                    <strong>Follow-up Scheduled:</strong>{' '}
-                                    {rx.follow_up.date
-                                      ? new Date(rx.follow_up.date).toLocaleDateString('en-IN', {
-                                          day: 'numeric',
-                                          month: 'short',
-                                          year: 'numeric',
-                                        })
-                                      : `${rx.follow_up.period_days || 7} days`}
-                                    {rx.follow_up.instructions ? ` · ${rx.follow_up.instructions}` : ''}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                 </div>
@@ -787,79 +685,98 @@ export default function PrescriptionsPage() {
           </div>
         ) : (
           /* ========================================================================= */
-          /* VIEW MODE B: ALL PRESCRIPTIONS TABLE VIEW                                 */
+          /* VIEW MODE B: ALL PRESCRIPTIONS DIRECTORY TABLE VIEW (COMPACT SINGLE ROW)  */
           /* ========================================================================= */
           <div className="bg-white rounded-2xl border border-slate-300 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[800px] text-left text-xs border-collapse">
+              <table className="w-full min-w-[850px] text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-slate-100 border-b border-slate-300 text-black font-black">
-                    <th className="py-3 px-4">Rx ID</th>
-                    <th className="py-3 px-4">Patient Name &amp; UHID</th>
-                    <th className="py-3 px-4">Date &amp; Time</th>
-                    <th className="py-3 px-4">Diagnosis</th>
-                    <th className="py-3 px-4">Prescribed Medicines</th>
-                    <th className="py-3 px-4">Doctor</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px]">Rx ID</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px]">Date &amp; Time</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px]">Patient</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px]">Doctor</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px]">Diagnosis</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px] text-center">Medicines</th>
+                    <th className="py-3 px-3.5 uppercase tracking-wider text-[11px] text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {filteredConsultations.map((rx) => {
                     const rxDate = new Date(rx.created_at || Date.now());
+                    const formattedDate = rxDate.toLocaleDateString('en-IN', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    });
+                    const formattedTime = rxDate.toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+
                     return (
                       <tr key={rx.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="py-3 px-4 font-mono font-black text-black">
-                          {rx.id}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="font-black text-black text-sm">{rx.patient_name}</div>
-                          <div className="text-[11px] font-mono text-slate-700">
-                            {rx.patient_uhid || rx.patient_id} · {rx.patient_phone || ''}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-bold text-slate-800">
-                          <div>
-                            {rxDate.toLocaleDateString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-mono">
-                            {rxDate.toLocaleTimeString('en-IN', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 font-extrabold text-black max-w-xs truncate">
-                          {rx.diagnosis?.primary || 'General Consultation'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="font-black text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md text-[11px]">
-                            {rx.prescriptions?.length || 0} Medications
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <span className="font-mono font-black text-slate-900 bg-slate-100 border border-slate-300 px-2 py-0.5 rounded text-[11px]">
+                            #{rx.id}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-800">
-                          {rx.doctor_name || activeDoctorName}
+                        <td className="py-2.5 px-3.5 whitespace-nowrap text-slate-700 font-semibold text-xs">
+                          <span>{formattedDate}</span>
+                          <span className="text-slate-400 mx-1">·</span>
+                          <span className="text-slate-500 font-mono text-[11px]">{formattedTime}</span>
                         </td>
-                        <td className="py-3 px-4 text-right">
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black text-slate-950 text-xs">
+                              {rx.patient_name}
+                            </span>
+                            <span className="text-[10px] font-mono font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-1.5 py-0.2 rounded">
+                              {rx.patient_uhid || rx.patient_id}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <span
+                            className="text-slate-800 font-bold text-xs truncate max-w-[140px] block"
+                            title={rx.doctor_name || activeDoctorName}
+                          >
+                            {rx.doctor_name || activeDoctorName}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <span
+                            className="text-slate-900 font-bold text-xs truncate max-w-[200px] block"
+                            title={rx.diagnosis?.primary || 'General Consultation'}
+                          >
+                            {rx.diagnosis?.primary || 'General Consultation'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3.5 whitespace-nowrap text-center">
+                          <span className="inline-flex items-center gap-1 font-black text-[#087E80] bg-teal-50 border border-teal-200 px-2.5 py-0.5 rounded-full text-[11px]">
+                            <Pill className="w-3 h-3 stroke-[2.5]" />
+                            <span>{rx.prescriptions?.length || 0} Meds</span>
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3.5 whitespace-nowrap text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
                               onClick={() => handleOpenPrint(rx)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-teal-700 text-white font-black text-xs transition cursor-pointer shadow-2xs"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#087E80] hover:bg-teal-700 text-white font-black text-xs transition cursor-pointer shadow-2xs"
                               title="Print official prescription"
                             >
-                              Print Rx
+                              <Printer className="w-3 h-3 stroke-[2.5]" />
+                              <span>Print Rx</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setSelectedCnsDetails(rx)}
-                              className="px-2 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs transition cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-xs transition cursor-pointer"
                               title="View details"
                             >
-                              Details
+                              <FileText className="w-3 h-3 stroke-[2]" />
+                              <span>Details</span>
                             </button>
                           </div>
                         </td>
