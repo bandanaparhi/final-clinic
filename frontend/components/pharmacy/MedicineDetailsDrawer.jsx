@@ -108,19 +108,47 @@ export default function MedicineDetailsDrawer({
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
                 <span className="text-[11px] font-medium text-slate-500 block">Available Stock</span>
                 <span className={`text-lg font-bold ${medicine.stockQuantity <= medicine.minimumStock ? 'text-amber-600' : 'text-slate-900'}`}>
-                  {medicine.stockQuantity} <span className="text-xs font-normal text-slate-500">{medicine.unit}s</span>
+                  {medicine.stockQuantity} <span className="text-xs font-normal text-slate-500">{medicine.unit || 'units'}</span>
                 </span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">Threshold: Min {medicine.minimumStock}</span>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
-                <span className="text-[11px] font-medium text-slate-500 block">Selling Price</span>
+                <span className="text-[11px] font-medium text-slate-500 block">Unit MRP &amp; Cost</span>
                 <span className="text-lg font-bold text-[#087E80]">
-                  ₹{Number(medicine.sellingPrice).toFixed(2)}
+                  ₹{Number(medicine.sellingPrice ?? medicine.unitPrice ?? 0).toFixed(2)}
                 </span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  Cost: ₹{Number(medicine.purchasePrice || medicine.sellingPrice * 0.7).toFixed(2)}
+                  Cost: ₹{Number(medicine.purchasePrice ?? medicine.costPrice ?? 0).toFixed(2)}
                 </span>
+              </div>
+            </div>
+
+            {/* Total Investment & Profit Valuation Card */}
+            <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-200/80">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                  Total Investment &amp; Profit
+                </span>
+                <span className="text-[11px] font-bold text-emerald-700 bg-white px-2 py-0.5 rounded border border-emerald-200">
+                  {Number(medicine.margin_percent || medicine.marginPercent || 0).toFixed(1)}% Margin
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <span className="text-slate-500 block text-[11px]">Total Investment (Cost)</span>
+                  <span className="font-mono font-bold text-slate-800 text-sm">
+                    ₹{Math.round(Number(medicine.purchase_value ?? medicine.purchaseValue ?? (medicine.stockQuantity * (medicine.costPrice || 0)))).toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block text-[11px]">Total Projected Profit</span>
+                  <span className="font-mono font-bold text-emerald-700 text-sm">
+                    +₹{Math.round(Number(medicine.gross_margin ?? medicine.grossMargin ?? Math.max(0, (medicine.retail_value || 0) - (medicine.purchase_value || 0)))).toLocaleString('en-IN')}
+                  </span>
+                </div>
               </div>
             </div>
 

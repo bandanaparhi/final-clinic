@@ -14,12 +14,19 @@ export default function PharmacyStats({ medicines = [] }) {
   let expiringSoonCount = 0;
   let inStockCount = 0;
   let totalValue = 0;
+  let totalInvestment = 0;
 
   medicines.forEach((m) => {
     const qty = Number(m.stockQuantity ?? m.stock_qty ?? 0);
     const reorder = Number(m.minimumStock ?? m.min_stock_level ?? m.reorder_level ?? 20);
     const price = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
-    totalValue += qty * price;
+    const cost = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
+
+    const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : qty * cost;
+    const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : qty * price;
+
+    totalValue += itemRetailVal;
+    totalInvestment += itemCostVal;
 
     if (m.expiryDate || m.expiry_date) {
       const expDate = new Date(m.expiryDate || m.expiry_date);
@@ -41,7 +48,8 @@ export default function PharmacyStats({ medicines = [] }) {
   });
 
   const totalAlerts = expiredCount + expiringSoonCount;
-  const formattedValue = Math.round(totalValue).toLocaleString('en-IN');
+  const projectedProfit = Math.max(0, totalValue - totalInvestment);
+  const profitMargin = totalValue > 0 ? ((projectedProfit / totalValue) * 100).toFixed(1) : '0.0';
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -120,20 +128,24 @@ export default function PharmacyStats({ medicines = [] }) {
       {/* Card 4: Total Stock Valuation */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-card flex flex-col justify-between hover:border-slate-300 transition-all">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500">Total Stock Value</span>
+          <span className="text-xs font-medium text-slate-500">Inventory Valuation</span>
           <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
             <Database className="w-4 h-4" />
           </div>
         </div>
 
         <div className="my-1.5">
-          <div className="text-2xl font-bold text-slate-900 tracking-tight">
-            ₹{formattedValue}
+          <div className="text-xl font-bold font-mono text-slate-900 tracking-tight">
+            ₹{Math.round(totalValue).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">
+            +₹{Math.round(projectedProfit).toLocaleString('en-IN')} ({profitMargin}%) Profit
           </div>
         </div>
 
-        <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-400 font-medium">
-          Calculated from live database quantities
+        <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+          <span>Investment (Cost):</span>
+          <span className="font-mono font-semibold text-slate-800">₹{Math.round(totalInvestment).toLocaleString('en-IN')}</span>
         </div>
       </div>
     </div>

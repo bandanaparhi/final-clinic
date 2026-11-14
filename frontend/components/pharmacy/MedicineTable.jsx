@@ -122,7 +122,9 @@ export default function MedicineTable({
                     <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
-                <th className="py-3 px-3 whitespace-nowrap">UNIT PRICE</th>
+                <th className="py-3 px-3 whitespace-nowrap text-right">UNIT MRP</th>
+                <th className="py-3 px-3 whitespace-nowrap text-right text-slate-800">INVESTMENT (₹)</th>
+                <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800">PROFIT (₹)</th>
                 <th className="py-3 px-3 whitespace-nowrap">
                   <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>EXPIRY DATE</span>
@@ -141,6 +143,13 @@ export default function MedicineTable({
                 const isLow = stock <= minStock && stock > 0;
                 const isZero = stock === 0;
                 const unitRate = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? med.unit_price ?? 0);
+                const buyRate = Number(med.costPrice ?? med.cost_price ?? med.purchasePrice ?? med.purchase_price ?? 0);
+                const investment = med.purchase_value != null ? Number(med.purchase_value) : stock * buyRate;
+                const retailVal = med.retail_value != null ? Number(med.retail_value) : stock * unitRate;
+                const profit = med.gross_margin != null ? Number(med.gross_margin) : Math.max(0, retailVal - investment);
+                const marginPct = med.margin_percent != null && Number(med.margin_percent) > 0
+                  ? Number(med.margin_percent)
+                  : (retailVal > 0 ? (profit / retailVal) * 100 : 0);
                 const expiry = med.expiryDate || med.expiry_date || 'N/A';
 
                 return (
@@ -210,9 +219,22 @@ export default function MedicineTable({
                       </span>
                     </td>
 
-                    {/* Unit Price */}
-                    <td className="py-3 px-3 font-black text-black whitespace-nowrap text-xs sm:text-sm">
+                    {/* Unit MRP */}
+                    <td className="py-3 px-3 font-black text-black whitespace-nowrap text-right text-xs sm:text-sm">
                       ₹{unitRate.toFixed(2)}
+                    </td>
+
+                    {/* Total Investment Amount */}
+                    <td className="py-3 px-3 font-mono font-black text-slate-800 whitespace-nowrap text-right text-xs sm:text-sm">
+                      ₹{Math.round(investment).toLocaleString('en-IN')}
+                    </td>
+
+                    {/* Total Profit with Margin Badge */}
+                    <td className="py-3 px-3 font-mono font-black text-emerald-700 whitespace-nowrap text-right text-xs sm:text-sm">
+                      <div className="flex flex-col items-end">
+                        <span>+₹{Math.round(profit).toLocaleString('en-IN')}</span>
+                        <span className="text-[10px] text-emerald-600 font-bold">({marginPct.toFixed(1)}%)</span>
+                      </div>
                     </td>
 
                     {/* Expiry Date */}
@@ -277,11 +299,11 @@ export default function MedicineTable({
         )}
       </div>
 
-      {/* Pagination Footer matching screenshot */}
+      {/* Pagination Footer */}
       <div className="px-4 py-3 border-t border-slate-100 bg-white flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
         <div>
           Showing {medicines.length === 0 ? 0 : startIndex + 1} to{' '}
-          {Math.min(startIndex + itemsPerPage, totalItems)} of {248 || totalItems} medicines
+          {Math.min(startIndex + itemsPerPage, totalItems)} of {totalItems} medicines
         </div>
 
         <div className="flex items-center gap-1">
@@ -293,13 +315,13 @@ export default function MedicineTable({
             &lt;
           </button>
 
-          {[1, 2, 3, 4, 5].map((pageNum) => (
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
             <button
               key={pageNum}
               onClick={() => setCurrentPage(pageNum)}
               className={`w-7 h-7 rounded-lg text-xs font-semibold transition-colors ${
                 currentPage === pageNum
-                  ? 'bg-[#087E80] text-white shadow-2xs'
+                  ? 'bg-[#087E80] text-white shadow-2xs font-bold'
                   : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -307,22 +329,9 @@ export default function MedicineTable({
             </button>
           ))}
 
-          <span className="px-1 text-slate-400">...</span>
-
           <button
-            onClick={() => setCurrentPage(25)}
-            className={`w-7 h-7 rounded-lg text-xs font-semibold border border-slate-200 transition-colors ${
-              currentPage === 25
-                ? 'bg-[#087E80] text-white shadow-2xs'
-                : 'text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            25
-          </button>
-
-          <button
-            onClick={() => setCurrentPage((p) => Math.min(25, p + 1))}
-            disabled={currentPage === 25}
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            disabled={currentPage === totalPages}
             className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:pointer-events-none"
           >
             &gt;

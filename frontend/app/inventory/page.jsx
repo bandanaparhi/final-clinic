@@ -91,23 +91,28 @@ export default function InventoryPage() {
     medicines.forEach((m) => {
       const stock = Number(m.stockQuantity ?? m.stock_qty ?? 0);
       const min = Number(m.minimumStock ?? m.min_stock_level ?? m.reorder_level ?? 20);
-      const sell = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
       const buy = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
+      const sell = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
 
-      totalSellingVal += stock * sell;
-      totalBuyingVal += stock * buy;
+      const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : stock * buy;
+      const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : stock * sell;
+
+      totalSellingVal += itemRetailVal;
+      totalBuyingVal += itemCostVal;
       if (stock <= min) lowStockCount++;
     });
 
     totalSellingVal = Math.round(totalSellingVal * 100) / 100;
     totalBuyingVal = Math.round(totalBuyingVal * 100) / 100;
     const projectedProfit = Math.max(0, Math.round((totalSellingVal - totalBuyingVal) * 100) / 100);
-    const overallMarkup = totalBuyingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalBuyingVal) * 100) : 0;
+    const overallMargin = totalSellingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalSellingVal) * 1000) / 10 : 0;
+    const overallMarkup = totalBuyingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalBuyingVal) * 1000) / 10 : 0;
 
     return {
       totalSellingVal,
       totalBuyingVal,
       projectedProfit,
+      overallMargin,
       overallMarkup,
       lowStockCount,
       totalCount: medicines.length,
@@ -188,27 +193,27 @@ export default function InventoryPage() {
 
           <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
             <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
-              <span>Purchase Capital Invested (Buy)</span>
+              <span>Total Investment Amount (Cost)</span>
               <Package className="w-4 h-4 text-slate-600" />
             </div>
             <div className="text-xl font-bold font-mono text-slate-800">
               ₹{inventoryStats.totalBuyingVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </div>
             <div className="text-[11px] text-slate-400 mt-1">
-              Total capital invested in current stock
+              Total capital invested in inventory stock
             </div>
           </div>
 
           <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
             <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
-              <span>Projected Gross Margin</span>
+              <span>Projected Total Profit</span>
               <TrendingUp className="w-4 h-4 text-emerald-600" />
             </div>
             <div className="text-xl font-bold font-mono text-emerald-700">
               ₹{inventoryStats.projectedProfit.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
             </div>
             <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-              +{inventoryStats.overallMarkup}% Avg. Commercial Markup
+              +{inventoryStats.overallMargin}% Commercial Margin (+{inventoryStats.overallMarkup}% Markup)
             </div>
           </div>
 
@@ -276,17 +281,18 @@ export default function InventoryPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[850px] text-left text-xs border-collapse">
+              <table className="w-full min-w-[1050px] text-left text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-100 text-[10px] uppercase font-bold text-slate-400">
                     <th className="pb-3">Item / Drug Name</th>
                     <th className="pb-3">Category</th>
                     <th className="pb-3">Batch &amp; Expiry</th>
-                    <th className="pb-3 text-right">Buy Price (₹)</th>
-                    <th className="pb-3 text-right">Sell Price (₹)</th>
-                    <th className="pb-3 text-center">Margin</th>
-                    <th className="pb-3 text-center">Current Stock</th>
-                    <th className="pb-3 text-center">Min Level</th>
+                    <th className="pb-3 text-right">Unit Buy (₹)</th>
+                    <th className="pb-3 text-right">Unit MRP (₹)</th>
+                    <th className="pb-3 text-center">Stock</th>
+                    <th className="pb-3 text-right font-black text-slate-700">Total Investment (₹)</th>
+                    <th className="pb-3 text-right font-black text-emerald-700">Total Profit (₹)</th>
+                    <th className="pb-3 text-center">Margin %</th>
                     <th className="pb-3">Status</th>
                     <th className="pb-3 text-right">Manage Pricing</th>
                   </tr>
@@ -297,8 +303,13 @@ export default function InventoryPage() {
                     const min = Number(item.minimumStock ?? item.reorder_level ?? 20);
                     const buyPrice = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
                     const sellPrice = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
-                    const profit = Math.max(0, sellPrice - buyPrice);
-                    const markupPct = buyPrice > 0 ? Math.round((profit / buyPrice) * 100) : 0;
+                    
+                    const totalCost = item.purchase_value != null ? Number(item.purchase_value) : stock * buyPrice;
+                    const totalMRP = item.retail_value != null ? Number(item.retail_value) : stock * sellPrice;
+                    const totalProfit = item.gross_margin != null ? Number(item.gross_margin) : Math.max(0, totalMRP - totalCost);
+                    const marginPct = item.margin_percent != null && Number(item.margin_percent) > 0
+                      ? Number(item.margin_percent)
+                      : (totalMRP > 0 ? (totalProfit / totalMRP) * 100 : 0);
 
                     return (
                       <tr key={item.id} className="hover:bg-slate-50 transition-colors">
@@ -332,17 +343,6 @@ export default function InventoryPage() {
                           ₹{sellPrice.toFixed(2)}
                         </td>
 
-                        {/* Margin */}
-                        <td className="py-3 text-center">
-                          {buyPrice > 0 ? (
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              +{markupPct}%
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400">—</span>
-                          )}
-                        </td>
-
                         {/* Current Stock */}
                         <td className="py-3 text-center">
                           <span
@@ -358,8 +358,26 @@ export default function InventoryPage() {
                           </span>
                         </td>
 
-                        {/* Min Safe Level */}
-                        <td className="py-3 text-center text-slate-600 font-mono">{min}</td>
+                        {/* Total Investment Amount (₹) */}
+                        <td className="py-3 text-right font-mono font-bold text-slate-900">
+                          ₹{Math.round(totalCost).toLocaleString('en-IN')}
+                        </td>
+
+                        {/* Total Profit (₹) */}
+                        <td className="py-3 text-right font-mono font-bold text-emerald-700">
+                          +₹{Math.round(totalProfit).toLocaleString('en-IN')}
+                        </td>
+
+                        {/* Margin % */}
+                        <td className="py-3 text-center">
+                          {totalMRP > 0 ? (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              +{marginPct.toFixed(1)}%
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">—</span>
+                          )}
+                        </td>
 
                         {/* Status */}
                         <td className="py-3">

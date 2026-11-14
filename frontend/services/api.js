@@ -984,6 +984,14 @@ export function normalizeMedicine(m) {
     status: status,
     sku: m.sku || m.id,
     batches: m.batches || [],
+    purchaseValue: m.purchase_value ?? m.purchaseValue ?? (stockQty * (m.cost_price ?? m.purchase_price ?? 0)),
+    purchase_value: m.purchase_value ?? m.purchaseValue ?? (stockQty * (m.cost_price ?? m.purchase_price ?? 0)),
+    retailValue: m.retail_value ?? m.retailValue ?? (stockQty * (m.unit_price ?? m.selling_price ?? 0)),
+    retail_value: m.retail_value ?? m.retailValue ?? (stockQty * (m.unit_price ?? m.selling_price ?? 0)),
+    grossMargin: m.gross_margin ?? m.grossMargin ?? Math.max(0, (m.retail_value ?? (stockQty * (m.unit_price ?? 0))) - (m.purchase_value ?? (stockQty * (m.cost_price ?? 0)))),
+    gross_margin: m.gross_margin ?? m.grossMargin ?? Math.max(0, (m.retail_value ?? (stockQty * (m.unit_price ?? 0))) - (m.purchase_value ?? (stockQty * (m.cost_price ?? 0)))),
+    marginPercent: m.margin_percent ?? m.marginPercent ?? 0,
+    margin_percent: m.margin_percent ?? m.marginPercent ?? 0,
   };
 }
 

@@ -52,6 +52,10 @@ class MedicineBatchResponse(MedicineBatchBase):
     medicine_id: str
     total_quantity: Optional[int] = 0
     is_expired: Optional[bool] = False
+    purchase_value: Optional[float] = 0.0
+    retail_value: Optional[float] = 0.0
+    gross_margin: Optional[float] = 0.0
+    margin_percent: Optional[float] = 0.0
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -91,6 +95,10 @@ class MedicineBase(BaseModel):
     rack_location: Optional[str] = "Shelf A-1"
     sku: Optional[str] = None
     status: Optional[str] = "In Stock"
+    purchase_value: Optional[float] = 0.0
+    retail_value: Optional[float] = 0.0
+    gross_margin: Optional[float] = 0.0
+    margin_percent: Optional[float] = 0.0
 
 
 class MedicineCreate(MedicineBase):
@@ -140,6 +148,7 @@ class MedicineResponse(MedicineBase):
     purchase_value: Optional[float] = 0.0
     retail_value: Optional[float] = 0.0
     gross_margin: Optional[float] = 0.0
+    margin_percent: Optional[float] = 0.0
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

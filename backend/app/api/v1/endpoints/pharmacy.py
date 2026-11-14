@@ -46,21 +46,31 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         for b in batches:
             b_qty = b.batch_quantity or 0
             f_qty = b.free_quantity or 0
-            units = b_qty + f_qty
-            total_units += units
+            # Paid inventory units
+            total_units += b_qty
             total_free += f_qty
 
             p_price = float(b.purchase_price or 0.0)
             s_price = float(b.selling_price or b.mrp or 0.0)
-            total_purchase_val += units * p_price
-            total_retail_val += units * s_price
+            b_cost = round(b_qty * p_price, 2)
+            b_mrp = round(b_qty * s_price, 2)
+            b_margin = round(max(0.0, b_mrp - b_cost), 2)
+            b_pct = round((b_margin / b_mrp * 100), 2) if b_mrp > 0 else 0.0
+
+            b.purchase_value = b_cost
+            b.retail_value = b_mrp
+            b.gross_margin = b_margin
+            b.margin_percent = b_pct
+
+            total_purchase_val += b_cost
+            total_retail_val += b_mrp
 
             if b.expiry_date and b.expiry_date < today:
                 has_expired = True
             else:
                 all_expired = False
 
-            if units > 0 and not active_batch:
+            if b_qty > 0 and not active_batch:
                 active_batch = b
 
         if not active_batch and batches:
@@ -72,6 +82,7 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         med.purchase_value = round(total_purchase_val, 2)
         med.retail_value = round(total_retail_val, 2)
         med.gross_margin = round(max(0.0, total_retail_val - total_purchase_val), 2)
+        med.margin_percent = round((med.gross_margin / total_retail_val * 100), 2) if total_retail_val > 0 else 0.0
 
         if active_batch:
             med.batch_no = active_batch.batch_number
@@ -106,6 +117,7 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         med.purchase_value = round(stock * cost, 2)
         med.retail_value = round(stock * sell, 2)
         med.gross_margin = round(max(0.0, med.retail_value - med.purchase_value), 2)
+        med.margin_percent = round((med.gross_margin / med.retail_value * 100), 2) if med.retail_value > 0 else 0.0
 
         today_str = today.strftime("%Y-%m-%d")
         if med.expiry_date and med.expiry_date < today_str:
