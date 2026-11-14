@@ -261,6 +261,8 @@ def get_dashboard_metrics(
                     doc_name = "Dr. Abhishek Anand"
                 elif "rajesh" in doc_name.lower():
                     doc_name = "Dr. Rajesh Sharma"
+                else:
+                    continue
 
                 # Doctor consultation / professional fee amount
                 consult_amt = 0.0
