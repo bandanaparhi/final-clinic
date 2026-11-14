@@ -3,6 +3,7 @@ from app.models.doctor import Doctor, DoctorProfileAudit
 from app.models.patient import Patient
 from app.models.appointment import Appointment
 from app.models.service import ClinicalService, ClinicalServiceCategory, ServiceAuditLog
+from app.models.lab_test import LabTest, LabTestCategory, LabTestAuditLog
 from app.models.pharmacy import Medicine, MedicineBatch, StockMovement, DispensingRecord
 from app.models.billing import Invoice
 from app.models.consultation import Consultation
@@ -15,6 +16,9 @@ __all__ = [
     "Patient",
     "Appointment",
     "ClinicalService",
+    "LabTest",
+    "LabTestCategory",
+    "LabTestAuditLog",
     "Medicine",
     "MedicineBatch",
     "StockMovement",

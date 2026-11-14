@@ -23,6 +23,7 @@ import {
   Activity,
   UserCheck,
   Stethoscope,
+  FlaskConical,
   Pill,
   UserCog,
   Shield,
@@ -63,6 +64,7 @@ export default function Sidebar() {
         { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
         { name: 'My Availability', href: '/profile?tab=availability', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
+        { name: 'Lab Tests Catalogue', href: '/lab-tests', icon: FlaskConical },
       ];
     }
 
@@ -76,6 +78,7 @@ export default function Sidebar() {
         { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
         { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
+        { name: 'Lab Tests Catalogue', href: '/lab-tests', icon: FlaskConical },
       ];
     }
 
@@ -102,6 +105,7 @@ export default function Sidebar() {
         { name: 'Clinical Services', href: '/services', icon: Stethoscope },
         { name: 'Reports', href: '/reports', icon: BarChart3 },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
+        { name: 'Lab Tests Catalogue', href: '/lab-tests', icon: FlaskConical },
       ];
     }
 
@@ -118,6 +122,7 @@ export default function Sidebar() {
       { name: 'Inventory', href: '/inventory', icon: Package },
       { name: 'Billing', href: '/billing', icon: Receipt },
       { name: 'Clinical Services', href: '/services', icon: Stethoscope },
+      { name: 'Lab Tests & Diagnostics', href: '/lab-tests', icon: FlaskConical },
       { name: 'Equipment & SOPs', href: '/checklists', icon: CheckSquare },
       { name: 'Reports', href: '/reports', icon: BarChart3, badge: '1' },
       { name: 'Settings', href: '/settings', icon: Settings },

@@ -2110,6 +2110,130 @@ export async function createClinicalServiceCategory(payload) {
   }
 }
 
+// ============================================================================
+// LAB TESTS & DIAGNOSTICS APIS
+// ============================================================================
+
+export async function getLabTests(params = {}) {
+  try {
+    const queryParams = new URLSearchParams();
+    if (params.category && params.category !== 'All' && params.category !== 'ALL') queryParams.append('category', params.category);
+    if (params.status && params.status !== 'all') queryParams.append('status', params.status);
+    if (params.search) queryParams.append('search', params.search);
+    if (params.sort_by) queryParams.append('sort_by', params.sort_by);
+    if (params.min_price !== undefined) queryParams.append('min_price', params.min_price);
+    if (params.max_price !== undefined) queryParams.append('max_price', params.max_price);
+
+    const qs = queryParams.toString();
+    const endpoint = qs ? `/lab-tests?${qs}` : '/lab-tests';
+    const res = await requestApi(endpoint);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching lab tests:', err);
+    return [];
+  }
+}
+
+export async function getLabTestStats() {
+  try {
+    const res = await requestApi('/lab-tests/stats/summary');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching lab test stats:', err);
+    return null;
+  }
+}
+
+export async function getLabTestCategories() {
+  try {
+    const res = await requestApi('/lab-tests/categories');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching lab test categories:', err);
+    return [];
+  }
+}
+
+export async function getLabTestById(testId) {
+  try {
+    const res = await requestApi(`/lab-tests/${testId}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch (err) {
+    console.error(`Error fetching lab test ${testId}:`, err);
+    throw err;
+  }
+}
+
+export async function createLabTest(payload) {
+  try {
+    const res = await requestApi('/lab-tests', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error('Error creating lab test:', err);
+    throw err;
+  }
+}
+
+export async function updateLabTest(testId, payload) {
+  try {
+    const res = await requestApi(`/lab-tests/${testId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error updating lab test ${testId}:`, err);
+    throw err;
+  }
+}
+
+export async function toggleLabTestStatus(testId) {
+  try {
+    const res = await requestApi(`/lab-tests/${testId}/status`, {
+      method: 'PATCH',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error toggling lab test status ${testId}:`, err);
+    throw err;
+  }
+}
+
+export async function deleteLabTest(testId) {
+  try {
+    const res = await requestApi(`/lab-tests/${testId}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || `HTTP ${res.status}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.error(`Error deleting lab test ${testId}:`, err);
+    throw err;
+  }
+}
+
 export async function getClinicalServiceAuditLogs(serviceId) {
   try {
     const res = await requestApi(`/services/${serviceId}/audit-logs`);
