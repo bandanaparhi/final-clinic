@@ -228,6 +228,7 @@ export default function InventoryPage() {
       if (search.trim()) {
         const q = search.toLowerCase();
         const matchName = item.name?.toLowerCase().includes(q);
+        const matchCode = (item.item_code || item.itemCode)?.toLowerCase().includes(q);
         const matchCat = item.category?.toLowerCase().includes(q);
         const matchBatch = (item.batchNumber || item.batch_no)?.toLowerCase().includes(q);
         const matchHsn = (item.hsnCode || item.hsn_code)?.toLowerCase().includes(q);
@@ -239,7 +240,7 @@ export default function InventoryPage() {
           b.hsn_code?.toLowerCase().includes(q) ||
           b.packaging_breakdown?.toLowerCase().includes(q)
         );
-        if (!matchName && !matchCat && !matchBatch && !matchHsn && !matchId && !matchPackaging && !matchInBatches) return false;
+        if (!matchName && !matchCode && !matchCat && !matchBatch && !matchHsn && !matchId && !matchPackaging && !matchInBatches) return false;
       }
       const stock = Number(item.stockQuantity ?? item.stock_qty ?? 0);
       const min = Number(item.minimumStock ?? item.reorder_level ?? 20);

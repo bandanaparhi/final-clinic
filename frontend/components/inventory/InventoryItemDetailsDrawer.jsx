@@ -404,22 +404,38 @@ export default function InventoryItemDetailsDrawer({
               </div>
             </div>
 
-            {/* Multi-Batch Listing if present */}
-            {batches.length > 1 && (
+            {/* Associated Batches Listing */}
+            {batches.length > 0 && (
               <div className="bg-white rounded-xl border border-slate-200/80 p-3.5 space-y-2 shadow-2xs">
                 <h4 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider flex items-center justify-between">
                   <span>Associated Batches ({batches.length})</span>
-                  <span className="text-[10px] text-slate-400 normal-case">Preserved distinct inventory records</span>
+                  <span className="text-[10px] text-slate-400 normal-case">Preserved distinct batch inventory records</span>
                 </h4>
                 <div className="space-y-1.5">
                   {batches.map((b, idx) => (
                     <div key={b.id || idx} className="p-2 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-between text-xs">
                       <div>
-                        <span className="font-mono font-semibold text-slate-900">{b.batch_number}</span>
-                        <div className="text-[10px] text-slate-400">Exp: {b.expiry_date || 'N/A'} • HSN: {b.hsn_code || '—'}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-semibold text-slate-900">{b.batch_number}</span>
+                          {b.s_no && (
+                            <span className="text-[9px] px-1 py-0.2 rounded bg-slate-200 text-slate-700 font-mono">
+                              #{b.s_no}
+                            </span>
+                          )}
+                          <span className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
+                            (b.batch_quantity || 0) <= 0
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}>
+                            {(b.batch_quantity || 0) <= 0 ? 'Out of Stock' : 'In Stock'}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          Exp: {b.expiry_date || 'N/A'} • HSN: {b.hsn_code || '—'}
+                        </div>
                       </div>
                       <div className="text-right">
-                        <div className="font-mono font-bold text-slate-800">{b.batch_quantity} + {b.free_quantity} free</div>
+                        <div className="font-mono font-bold text-slate-800">{b.batch_quantity} units {b.free_quantity > 0 ? `+ ${b.free_quantity} free` : ''}</div>
                         <div className="text-[10px] text-emerald-700 font-semibold">Cost: ₹{Number(b.purchase_price).toFixed(2)} • MRP: ₹{Number(b.mrp).toFixed(2)}</div>
                       </div>
                     </div>
