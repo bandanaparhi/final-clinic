@@ -162,6 +162,9 @@ function ConsultationContent() {
 
   // Modals State
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [tablePrintConsultation, setTablePrintConsultation] = useState(null);
+  const [tablePrintDoctor, setTablePrintDoctor] = useState(null);
+  const [tablePrintPatient, setTablePrintPatient] = useState(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
   const [isChangePatientModalOpen, setIsChangePatientModalOpen] = useState(false);
   const [isChangingPatient, setIsChangingPatient] = useState(false);
@@ -849,6 +852,9 @@ function ConsultationContent() {
   // Close Prescription Print Modal & Finish/Close Consultation
   const handleClosePrintModal = async () => {
     setIsPrintModalOpen(false);
+    setTablePrintConsultation(null);
+    setTablePrintDoctor(null);
+    setTablePrintPatient(null);
 
     // If already in table view (e.g. previewing Rx from the table list), just close modal
     if (viewMode === 'table') {
@@ -1170,6 +1176,11 @@ function ConsultationContent() {
   const handlePrintFromTable = (row) => {
     if (row.consultationObj) {
       setConsultationId(row.consultationObj.id);
+      setTablePrintConsultation(row.consultationObj);
+      const matchedDoc = (allDoctors || []).find((d) => d.id === row.doctorId || d.name === row.doctorName);
+      setTablePrintDoctor(matchedDoc || { id: row.doctorId, name: row.doctorName });
+      const matchedPt = (patientsDb || []).find((p) => p.id === row.patientId || p.name === row.patientName);
+      setTablePrintPatient(matchedPt || { id: row.patientId, name: row.patientName, mobile: row.patientPhone });
       setIsPrintModalOpen(true);
     } else {
       showToast('No prescription finalized for this consultation.', 'error');
@@ -2728,9 +2739,9 @@ function ConsultationContent() {
       <PrescriptionPrintModal
         isOpen={isPrintModalOpen}
         onClose={handleClosePrintModal}
-        consultation={consultationObjectForPrint}
-        patient={patient}
-        doctor={consultingDoctor}
+        consultation={tablePrintConsultation || consultationObjectForPrint}
+        patient={tablePrintPatient || patient}
+        doctor={tablePrintDoctor || consultingDoctor}
       />
 
       <ConsultationHistoryDrawer
