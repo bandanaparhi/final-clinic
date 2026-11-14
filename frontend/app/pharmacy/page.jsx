@@ -221,25 +221,30 @@ export default function PharmacyPage() {
   // Handler for Dispense Submission (Persists to PostgreSQL)
   const handleConfirmDispense = async (dispenseData) => {
     try {
+      const items = Array.isArray(dispenseData.items) && dispenseData.items.length > 0
+        ? dispenseData.items
+        : [
+            {
+              medicineId: dispenseData.medicineId,
+              batchNumber: dispenseData.batchNumber,
+              batchId: dispenseData.batchId,
+              quantity: dispenseData.quantity,
+              unitPrice: dispenseData.unitPrice,
+            },
+          ];
+
       await dispenseMedicines({
         patientId: dispenseData.patientId || 'WALK-IN',
-        patientName: dispenseData.patientName || 'Walk-in Patient',
-        doctorName: dispenseData.doctorName || 'Dr. Abhishek Anand',
-        items: [
-          {
-            medicineId: dispenseData.medicineId,
-            batchNumber: dispenseData.batchNumber,
-            batchId: dispenseData.batchId,
-            quantity: dispenseData.quantity,
-            unitPrice: dispenseData.unitPrice,
-          },
-        ],
-        discountAmount: dispenseData.discount || 0,
-        paymentMode: 'Cash',
+        patientName: (dispenseData.patientName || '').trim() || 'Walk-in Customer',
+        doctorName: dispenseData.doctorName || 'OTC / Staff Pharmacist',
+        items: items,
+        discountAmount: Number(dispenseData.discount) || 0,
+        paymentMode: dispenseData.paymentMode || 'Cash',
         notes: dispenseData.notes,
       });
 
-      showToast(`Dispensed ${dispenseData.quantity} units to ${dispenseData.patientName || 'Patient'}. Stock updated in database.`);
+      const totalQty = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+      showToast(`Dispensed ${totalQty} units across ${items.length} medicine(s) to ${dispenseData.patientName || 'Walk-in Customer'}. Stock updated.`);
       setIsDispenseOpen(false);
       setDispenseTargetMedId(null);
       setDispensePrescriptionData(null);

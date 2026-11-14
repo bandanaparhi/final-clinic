@@ -258,9 +258,9 @@ class DispenseItem(BaseModel):
 
 
 class DispenseRequest(BaseModel):
-    patient_id: Optional[str] = None
-    patient_name: str
-    doctor_name: Optional[str] = None
+    patient_id: Optional[str] = "WALK-IN"
+    patient_name: Optional[str] = "Walk-in Customer"
+    doctor_name: Optional[str] = "OTC / Walk-in"
     items: List[DispenseItem]
     discount_amount: Optional[float] = 0.0
     payment_mode: Optional[str] = "Cash"

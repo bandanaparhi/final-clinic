@@ -1280,7 +1280,18 @@ def dispense_medicines(
     """
     Real-world POS / Prescription Dispensing with FEFO (First Expiry First Out) batch deduction:
     Validates stock availability, deducts inventory across batches, records dispensing ticket and movement audit.
+    Allows counter sales to walk-in customers without personal details.
     """
+    if not payload.items or len(payload.items) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You must add at least one medicine to dispense/sell.",
+        )
+
+    pat_name = (payload.patient_name or "").strip() or "Walk-in Customer"
+    pat_id = (payload.patient_id or "").strip() or "WALK-IN"
+    doc_name = (payload.doctor_name or "").strip() or "OTC / Walk-in"
+
     dispensed_items_detail = []
     total_bill = 0.0
 
@@ -1402,7 +1413,7 @@ def dispense_medicines(
             new_stock=med.stock_qty,
             batch_no=batch_str,
             reference_no=dispense_id,
-            notes=f"Dispensed to Patient: {payload.patient_name}",
+            notes=f"Dispensed / Sold to: {pat_name}",
             performed_by=current_user.full_name or "Pharmacist",
         )
         db.add(mov)
@@ -1412,15 +1423,15 @@ def dispense_medicines(
 
     record = DispensingRecord(
         id=dispense_id,
-        patient_id=payload.patient_id,
-        patient_name=payload.patient_name,
-        doctor_name=payload.doctor_name or "Consulting Doctor",
+        patient_id=pat_id,
+        patient_name=pat_name,
+        doctor_name=doc_name,
         items=dispensed_items_detail,
         total_amount=round(total_bill, 2),
         discount_amount=round(discount, 2),
         net_paid=round(net_paid, 2),
         payment_mode=payload.payment_mode or "Cash",
-        notes=payload.notes or "Prescription dispensed at OPD pharmacy counter",
+        notes=payload.notes or "Prescription / Counter sale dispensed at OPD pharmacy counter",
     )
     db.add(record)
 
@@ -1458,8 +1469,8 @@ def dispense_medicines(
         due_date=date_str,
         invoice_type="Pharmacy",
         stock_deducted=True,
-        patient_id=payload.patient_id or "WALK-IN",
-        patient_name=payload.patient_name or "Walk-in Patient",
+        patient_id=pat_id,
+        patient_name=pat_name,
         items=invoice_line_items,
         services=["Pharmacy Dispense / Medicines"],
         medicines=dispensed_items_detail,

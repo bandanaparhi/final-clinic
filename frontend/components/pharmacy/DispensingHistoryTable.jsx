@@ -83,10 +83,18 @@ export default function DispensingHistoryTable({
                 </tr>
               ) : (
                 filteredHistory.map((item) => {
-                  const patName = item.patientName || item.patient_name || 'Walk-in Patient';
+                  const patName = item.patientName || item.patient_name || 'Walk-in Customer';
                   const patId = item.patientId || item.patient_id || 'WALK-IN';
-                  const medName = item.medicineName || item.medicine_name || 'Dispensed Medicine';
-                  const batchNo = item.batchNumber || item.batch_no || 'N/A';
+                  const itemsList = Array.isArray(item.items) ? item.items : [];
+                  const medName = itemsList.length > 0
+                    ? itemsList.map((it) => it.name || it.medicine_name).filter(Boolean).join(', ')
+                    : item.medicineName || item.medicine_name || 'Dispensed Medicine';
+                  const batchNo = itemsList.length > 0
+                    ? itemsList.map((it) => it.batch_no || it.batchNumber).filter(Boolean).join(', ')
+                    : item.batchNumber || item.batch_no || 'N/A';
+                  const totalQty = itemsList.length > 0
+                    ? itemsList.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0)
+                    : (item.quantity || 1);
                   const totalAmt = Number(item.total ?? item.net_paid ?? item.total_amount ?? 0);
                   const exactTime = item.time || '10:30 AM';
 
@@ -116,10 +124,13 @@ export default function DispensingHistoryTable({
                         </div>
                         <div className="text-[11px] text-slate-600 font-mono mt-0.5 truncate" title={`Batch: ${batchNo}`}>
                           Batch: <span className="font-bold text-slate-800">{batchNo}</span>
+                          {itemsList.length > 1 && (
+                            <span className="ml-1 text-[10px] text-[#087E80] font-semibold">({itemsList.length} items)</span>
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-center font-black text-slate-900 text-xs sm:text-sm">
-                        {item.quantity}
+                        {totalQty}
                       </td>
                       <td className="py-3.5 px-4 font-black font-mono text-[#087E80] text-xs sm:text-sm">
                         ₹{totalAmt.toFixed(2)}

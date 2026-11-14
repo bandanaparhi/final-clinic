@@ -335,7 +335,9 @@ export default function CreateInvoiceDrawer({
 
   const validate = () => {
     const newErrors = {};
-    if (!formData.patientName.trim()) newErrors.patientName = 'Patient name is required';
+    if (!formData.patientName.trim() && !isPharmacist && formData.invoiceType !== 'Pharmacy' && formData.patientId !== 'WALK-IN') {
+      newErrors.patientName = 'Patient name is required';
+    }
     if (!formData.invoiceNumber.trim()) newErrors.invoiceNumber = 'Invoice number is required';
     if (formData.items.length === 0) newErrors.items = 'At least one line item is required';
 
@@ -380,8 +382,8 @@ export default function CreateInvoiceDrawer({
     const newInvoice = {
       id: formData.invoiceNumber,
       invoiceNumber: formData.invoiceNumber,
-      patientId: isNewPatient ? '' : formData.patientId,
-      patientName: formData.patientName.trim(),
+      patientId: isNewPatient ? '' : (formData.patientId || 'WALK-IN'),
+      patientName: formData.patientName.trim() || 'Walk-in Customer',
       patientPhone: formData.patientPhone.trim(),
       patientAvatar: patients.find((c) => c.id === formData.patientId)?.avatar || null,
       doctorId: formData.doctorId,
