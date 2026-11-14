@@ -37,15 +37,19 @@ export default function ManageMedicinePriceModal({
     const sell = parseFloat(unitPrice) || 0;
     const stock = Number(medicine?.stockQuantity ?? medicine?.stock_qty ?? 0);
 
+    const totalInvestment = Math.round(buy * stock);
+    const totalRetail = Math.round(sell * stock);
     const profitPerUnit = Math.max(0, sell - buy);
     const markupPercent = buy > 0 ? Math.round(((sell - buy) / buy) * 100) : 0;
     const marginPercent = sell > 0 ? Math.round(((sell - buy) / sell) * 100) : 0;
-    const totalBatchProfit = Math.round(profitPerUnit * stock);
+    const totalBatchProfit = Math.max(0, totalRetail - totalInvestment);
 
     return {
       buy,
       sell,
       stock,
+      totalInvestment,
+      totalRetail,
       profitPerUnit,
       markupPercent,
       marginPercent,
@@ -231,7 +235,19 @@ export default function ManageMedicinePriceModal({
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+            <div className="grid grid-cols-4 gap-2 pt-1 text-center">
+              <div className="p-2 rounded-lg bg-white border border-teal-100">
+                <div className="text-[10px] text-slate-400">Total Investment</div>
+                <div className="text-xs font-bold text-slate-800 font-mono mt-0.5">
+                  ₹{calculations.totalInvestment.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div className="p-2 rounded-lg bg-white border border-teal-100">
+                <div className="text-[10px] text-slate-400">Total Profit</div>
+                <div className="text-xs font-bold text-emerald-700 font-mono mt-0.5">
+                  +₹{calculations.totalBatchProfit.toLocaleString('en-IN')}
+                </div>
+              </div>
               <div className="p-2 rounded-lg bg-white border border-teal-100">
                 <div className="text-[10px] text-slate-400">Profit / Unit</div>
                 <div className="text-xs font-bold text-emerald-700 font-mono mt-0.5">
@@ -242,12 +258,6 @@ export default function ManageMedicinePriceModal({
                 <div className="text-[10px] text-slate-400">Gross Margin</div>
                 <div className="text-xs font-bold text-teal-800 font-mono mt-0.5">
                   {calculations.marginPercent}%
-                </div>
-              </div>
-              <div className="p-2 rounded-lg bg-white border border-teal-100">
-                <div className="text-[10px] text-slate-400">Total Stock Yield</div>
-                <div className="text-xs font-bold text-slate-900 font-mono mt-0.5">
-                  ₹{calculations.totalBatchProfit.toLocaleString('en-IN')}
                 </div>
               </div>
             </div>
