@@ -405,6 +405,12 @@ function NewInvoiceForm() {
         // If queryType was pharmacy or role is pharmacist, keep items empty for fresh entry
         if (queryType === 'Pharmacy' || isPharmacist) {
           setItems([]);
+          setInvoiceType('Pharmacy');
+          if (!queryDoctorId && !queryDoctorName) {
+            setDoctorId('PHARM-STAFF');
+            setDoctorName('Staff Pharmacist / OTC');
+            setDoctorSpecialty('Pharmacy & Dispensary');
+          }
         }
       })
       .catch((err) => {

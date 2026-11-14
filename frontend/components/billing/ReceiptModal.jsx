@@ -48,6 +48,14 @@ export default function ReceiptModal({
   const paymentMode = invoice.paymentMethod || invoice.paymentMode || 'Cash';
   const isFullyPaid = balanceDue <= 0 || invoice.status === 'Paid';
 
+  const isPharmacy =
+    (invoice.invoiceType || invoice.type || '').toLowerCase() === 'pharmacy' ||
+    (invoice.category || '').toLowerCase() === 'pharmacy' ||
+    String(invoice.invoiceNumber || invoice.id || '').startsWith('DSP-') ||
+    (invoice.summaryService || '').toLowerCase().includes('pharmacy') ||
+    (invoice.summaryService || '').toLowerCase().includes('medicine') ||
+    (Array.isArray(items) && items.length > 0 && items.some((it) => (it.category || '').toLowerCase() === 'medicines' || (it.category || '').toLowerCase() === 'pharmacy'));
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div
@@ -94,13 +102,15 @@ export default function ReceiptModal({
               <div className="flex items-center gap-2.5">
                 <img
                   src="/logo.png"
-                  alt="Dr. Abhisek Anand Logo"
+                  alt={isPharmacy ? "New Life Pharmacy Logo" : "Dr. Abhisek Anand Logo"}
                   className="w-12 h-12 rounded-full object-cover shrink-0 border-2 border-amber-400 shadow-sm"
                 />
                 <div>
-                  <h1 className="text-xl font-black text-slate-950 tracking-tight">Dr. Abhisek Anand</h1>
+                  <h1 className="text-xl font-black text-slate-950 tracking-tight">
+                    {isPharmacy ? 'New Life Pharmacy' : 'Dr. Abhisek Anand'}
+                  </h1>
                   <p className="text-[10px] uppercase font-extrabold text-[#087E80] tracking-wider">
-                    New Life Clinic · Pediatric Surgery
+                    {isPharmacy ? 'New Life Clinic · Licensed Pharmacy & Dispensary' : 'New Life Clinic · Pediatric Surgery'}
                   </p>
                 </div>
               </div>
@@ -113,7 +123,7 @@ export default function ReceiptModal({
 
             <div className="text-left sm:text-right shrink-0">
               <span className="inline-block px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
-                Payment Receipt
+                {isPharmacy ? 'Pharmacy Retail Bill / Receipt' : 'Payment Receipt'}
               </span>
               <div className="mt-2 text-xs font-black font-mono text-[#087E80]">
                 {receiptNo}
@@ -152,14 +162,20 @@ export default function ReceiptModal({
             {/* Doctor / Attending Meta */}
             <div className="space-y-1 sm:text-right">
               <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block">
-                Consulting Clinician / Dept
+                {isPharmacy ? 'Dispensing Desk / Practitioner' : 'Consulting Clinician / Dept'}
               </span>
               <div className="text-sm font-black text-slate-950 flex items-center gap-1.5 sm:justify-end">
                 <Stethoscope className="w-3.5 h-3.5 text-[#087E80]" />
-                <span>{invoice.doctorName || invoice.doctor_name || 'Dr. Consultant'}</span>
+                <span>
+                  {isPharmacy && (!invoice.doctorName || invoice.doctorName.toLowerCase().includes('abhishek') || invoice.doctorName.toLowerCase().includes('abhisek'))
+                    ? 'Staff Pharmacist / OTC'
+                    : (invoice.doctorName || invoice.doctor_name || (isPharmacy ? 'Staff Pharmacist' : 'Dr. Consultant'))}
+                </span>
               </div>
               <div className="text-[11px] text-[#087E80] font-bold">
-                {invoice.doctorSpecialty || invoice.doctor_specialty || invoice.summaryService || 'Outpatient Department'}
+                {isPharmacy
+                  ? 'Pharmacy Department · Outpatient Counter'
+                  : (invoice.doctorSpecialty || invoice.doctor_specialty || invoice.summaryService || 'Outpatient Department')}
               </div>
               <div className="text-[11px] text-slate-600 font-medium">
                 Payment Status:{' '}
@@ -332,13 +348,19 @@ export default function ReceiptModal({
           {/* Authorized Signature Block */}
           <div className="pt-6 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
             <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">Cashier / Pharmacist</span>
-              <span className="font-serif italic text-xs text-slate-900">Suresh Verma (Pharmacy Desk)</span>
+              <span className="text-slate-400 block text-[10px] uppercase font-bold">
+                {isPharmacy ? 'Dispensing Pharmacist' : 'Cashier / Pharmacist'}
+              </span>
+              <span className="font-serif italic text-xs text-slate-900">
+                {isPharmacy ? 'Staff Pharmacist (Pharmacy Desk)' : 'Suresh Verma (Pharmacy Desk)'}
+              </span>
             </div>
 
             <div className="text-right">
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Authorized Signatory</span>
-              <span className="font-serif italic text-xs text-[#087E80]">New Life Clinic Hospital</span>
+              <span className="font-serif italic text-xs text-[#087E80]">
+                {isPharmacy ? 'New Life Pharmacy' : 'New Life Clinic Hospital'}
+              </span>
             </div>
           </div>
         </div>

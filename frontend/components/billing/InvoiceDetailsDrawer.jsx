@@ -39,6 +39,14 @@ export default function InvoiceDetailsDrawer({
 
   if (!isOpen || !invoice) return null;
 
+  const isPharmacy =
+    (invoice.invoiceType || invoice.type || '').toLowerCase() === 'pharmacy' ||
+    (invoice.category || '').toLowerCase() === 'pharmacy' ||
+    String(invoice.invoiceNumber || invoice.id || '').startsWith('DSP-') ||
+    (invoice.summaryService || '').toLowerCase().includes('pharmacy') ||
+    (invoice.summaryService || '').toLowerCase().includes('medicine') ||
+    (Array.isArray(invoice.items) && invoice.items.length > 0 && invoice.items.some((it) => (it.category || '').toLowerCase() === 'medicines' || (it.category || '').toLowerCase() === 'pharmacy'));
+
   const handlePrint = () => {
     window.print();
   };
@@ -208,26 +216,28 @@ export default function InvoiceDetailsDrawer({
                   <div className="flex items-center gap-2.5">
                     <img
                       src="/logo.png"
-                      alt="Logo"
+                      alt={isPharmacy ? "New Life Pharmacy Logo" : "Logo"}
                       className="w-9 h-9 rounded-full object-cover shrink-0 border border-amber-400 shadow-2xs"
                     />
                     <div>
                       <span className="text-base font-black text-slate-900 tracking-tight block leading-tight">
-                        Dr. Abhisek Anand
+                        {isPharmacy ? 'New Life Pharmacy' : 'Dr. Abhisek Anand'}
                       </span>
                       <span className="text-[11px] font-bold text-[#087E80] block">
-                        New Life Clinic · Pediatric Surgery
+                        {isPharmacy ? 'New Life Clinic · Pharmacy & Dispensary' : 'New Life Clinic · Pediatric Surgery'}
                       </span>
                     </div>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
-                    Speciality Dermatology, Trichology & Family Care
+                    {isPharmacy
+                      ? 'Speciality Pharmacy & Outpatient Prescription Dispensary'
+                      : 'Speciality Dermatology, Trichology & Family Care'}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Suite 401, Health Hub, FC Road, Pune, Maharashtra 411004
+                    14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Phone: +91 (20) 2567-8900 • GSTIN: 27AABCU9603R1ZM
+                    Phone: +91 (800) 246-CLINIC • DL: DL-DL2026-9988 • GSTIN: 07AAAAA0000A1Z5
                   </p>
                 </div>
 
@@ -258,10 +268,16 @@ export default function InvoiceDetailsDrawer({
 
                 <div className="text-right">
                   <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block mb-1">
-                    Consulting Practitioner
+                    {isPharmacy ? 'Dispensing Practitioner / Counter' : 'Consulting Practitioner'}
                   </span>
-                  <div className="font-bold text-slate-900">{invoice.doctorName || '—'}</div>
-                  <div className="text-slate-500 text-[11px]">{invoice.doctorSpecialty || 'Clinical Specialist'}</div>
+                  <div className="font-bold text-slate-900">
+                    {isPharmacy && (!invoice.doctorName || invoice.doctorName.toLowerCase().includes('abhishek') || invoice.doctorName.toLowerCase().includes('abhisek'))
+                      ? 'Staff Pharmacist / OTC'
+                      : (invoice.doctorName || (isPharmacy ? 'Staff Pharmacist' : '—'))}
+                  </div>
+                  <div className="text-slate-500 text-[11px]">
+                    {isPharmacy ? 'Pharmacy Department · Outpatient Counter' : (invoice.doctorSpecialty || 'Clinical Specialist')}
+                  </div>
                   <div className="text-slate-400 text-[11px] mt-0.5">Type: {invoice.invoiceType}</div>
                 </div>
               </div>
@@ -450,7 +466,9 @@ export default function InvoiceDetailsDrawer({
                   <span className="text-slate-400 block text-[10px] uppercase font-bold">
                     Authorized Signatory
                   </span>
-                  <span className="text-slate-700 font-serif italic text-xs">New Life Clinic Desk</span>
+                  <span className="text-slate-700 font-serif italic text-xs">
+                    {isPharmacy ? 'New Life Pharmacy Desk' : 'New Life Clinic Desk'}
+                  </span>
                 </div>
               </div>
             </div>

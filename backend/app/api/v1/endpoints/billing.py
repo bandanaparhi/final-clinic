@@ -1559,8 +1559,17 @@ def create_invoice(
     p_phone = (payload.patientPhone or payload.patient_phone or "").strip()
     p_id = payload.patientId or payload.patient_id
     doc_id = payload.doctorId or payload.doctor_id
-    doc_name = (payload.doctorName or payload.doctor_name or "Dr. Abhishek Anand").strip()
-    doc_specialty = payload.doctorSpecialty or payload.doctor_specialty or "General OPD"
+    inv_type = (payload.invoiceType or payload.type or "").strip()
+    is_pharma = inv_type.lower() == "pharmacy" or any(
+        (it.category or "").lower() in ["medicines", "pharmacy"] for it in items
+    )
+    default_doc = "Staff Pharmacist / OTC" if is_pharma else "Dr. Abhishek Anand"
+    doc_name = (payload.doctorName or payload.doctor_name or default_doc).strip()
+    if is_pharma and any(x in doc_name.lower() for x in ["abhishek", "abhisek"]):
+        doc_name = "Staff Pharmacist / OTC"
+        doc_specialty = payload.doctorSpecialty or payload.doctor_specialty or "Pharmacy & Dispensary"
+    else:
+        doc_specialty = payload.doctorSpecialty or payload.doctor_specialty or ("Pharmacy & Dispensary" if is_pharma else "General OPD")
 
     existing_patient = None
     if p_id:
@@ -1865,8 +1874,8 @@ def record_payment(
                 avatar=initials,
                 avatar_bg="bg-teal-600",
                 mobile=inv.patient_phone or "+91 98000 00000",
-                doctor=inv.doctor_name or "Dr. Abhishek Anand",
-                type=inv.doctor_specialty or "General OPD",
+                doctor=inv.doctor_name if (inv.doctor_name and not (("pharmacy" in (inv.type or "").lower()) and any(x in inv.doctor_name.lower() for x in ["abhishek", "abhisek"]))) else ("Staff Pharmacist / OTC" if ("pharmacy" in (inv.type or "").lower()) else "Dr. Abhishek Anand"),
+                type=inv.doctor_specialty or ("Pharmacy & Dispensary" if ("pharmacy" in (inv.type or "").lower()) else "General OPD"),
                 created_at=datetime.utcnow(),
             )
             db.add(new_pat)
