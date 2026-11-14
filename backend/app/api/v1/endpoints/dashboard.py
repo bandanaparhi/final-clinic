@@ -190,6 +190,45 @@ def get_dashboard_metrics(
     all_meds = db.query(Medicine).all()
     meds_lookup = {m.name.lower().strip(): m for m in all_meds}
 
+    # 4.2 Pharmacist Cash & Profit Collected Today
+    pharma_cash_invoices_today = [
+        inv for inv in today_invoices
+        if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+        and inv.payment_status in ("Paid", "Partially Paid")
+        and (
+            (inv.created_by_role or "").lower() == "pharmacist"
+            or "pharm" in (inv.created_by_role or "").lower()
+            or "suresh" in (inv.created_by_name or "").lower()
+            or inv.invoice_type in ("Pharmacy", "Dispensary", "Pharmacy Sale")
+        )
+    ]
+    pharmacist_cash_today = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in pharma_cash_invoices_today)
+    pharmacist_cash_today_bills = len(pharma_cash_invoices_today)
+
+    pharma_cash_cost_today = 0.0
+    for inv in pharma_cash_invoices_today:
+        items = inv.items or inv.medicines or []
+        for it in items:
+            desc = (it.get("description") or it.get("name") or "").strip().lower()
+            qty = float(it.get("quantity") or 1.0)
+            price = float(it.get("total") or it.get("total_price") or it.get("net_total") or 0.0)
+            matched_med = None
+            for m_name, m_obj in meds_lookup.items():
+                if m_name in desc or desc in m_name:
+                    matched_med = m_obj
+                    break
+            unit_cost = 0.0
+            if matched_med:
+                unit_cost = float(matched_med.cost_price or matched_med.unit_cost or matched_med.purchase_price or (matched_med.price * 0.7) or 0.0)
+            else:
+                unit_cost = float(it.get("cost") or it.get("cost_price") or (price / max(1.0, qty) * 0.7))
+            pharma_cash_cost_today += (unit_cost * qty)
+
+    pharmacist_cash_profit_today = max(0.0, pharmacist_cash_today - pharma_cash_cost_today)
+    pharmacist_cash_margin = round((pharmacist_cash_profit_today / max(1.0, pharmacist_cash_today)) * 100, 1) if pharmacist_cash_today > 0 else 0.0
+    total_cash_today = receptionist_cash_today + pharmacist_cash_today
+    total_cash_today_bills = receptionist_cash_today_bills + pharmacist_cash_today_bills
+
     def compute_revenue_breakdown(inv_list):
         doc_totals = {}
         med_rev = 0.0
@@ -595,6 +634,13 @@ def get_dashboard_metrics(
         "receptionist_cash_today_bills": receptionist_cash_today_bills,
         "receptionist_cash_total": round(float(receptionist_cash_total), 2),
         "receptionist_name": "Kavita Sen",
+        "pharmacist_cash_today": round(float(pharmacist_cash_today), 2),
+        "pharmacist_cash_today_bills": pharmacist_cash_today_bills,
+        "pharmacist_cash_profit_today": round(float(pharmacist_cash_profit_today), 2),
+        "pharmacist_cash_margin": pharmacist_cash_margin,
+        "pharmacist_name": "Suresh Patel",
+        "total_cash_today": round(float(total_cash_today), 2),
+        "total_cash_today_bills": total_cash_today_bills,
         "low_stock_alerts": low_stock_count,
         "active_branch": "New Life Clinic",
         "revenue_chart_data": revenue_chart_data,

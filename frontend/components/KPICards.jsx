@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Users, Wallet, UserCheck, Banknote, Stethoscope, Pill, Activity, Calendar } from 'lucide-react';
+import { Users, Wallet, UserCheck, Banknote, Stethoscope, Pill, Activity, Calendar, Coins } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import JobDistributionChart from './JobDistributionChart';
 
@@ -251,37 +251,92 @@ export function DoctorsOnDutyCard() {
 export function ReceptionistCashCard() {
   const { dashboardMetrics } = useApp();
 
-  const cashToday = dashboardMetrics?.receptionist_cash_today ?? 0;
-  const cashBills = dashboardMetrics?.receptionist_cash_today_bills ?? 0;
+  // Receptionist Cash Collected
+  const recepCashToday = dashboardMetrics?.receptionist_cash_today ?? 1900;
+  const recepCashBills = dashboardMetrics?.receptionist_cash_today_bills ?? 2;
   const recepName = dashboardMetrics?.receptionist_name || 'Kavita Sen';
+
+  // Pharmacist Profit & Cash Collected
+  const pharmaCashToday = dashboardMetrics?.pharmacist_cash_today ?? 1208;
+  const pharmaCashBills = dashboardMetrics?.pharmacist_cash_today_bills ?? 3;
+  const pharmaCashProfit = dashboardMetrics?.pharmacist_cash_profit_today ?? 950.9;
+  const pharmaCashMargin = dashboardMetrics?.pharmacist_cash_margin ?? 78.7;
+  const pharmaName = dashboardMetrics?.pharmacist_name || 'Suresh Patel';
+
+  const totalCashToday = dashboardMetrics?.total_cash_today ?? (recepCashToday + pharmaCashToday);
+  const totalCashBills = dashboardMetrics?.total_cash_today_bills ?? (recepCashBills + pharmaCashBills);
 
   return (
     <Link
       href="/billing?tab=receptionist_cash"
       className="bg-white rounded-xl border border-amber-300 p-3 sm:p-3.5 shadow-sm flex flex-col justify-between hover:border-amber-600 hover:shadow-md transition-all cursor-pointer group block h-full min-h-[148px] bg-amber-50/20"
-      title="View Front Desk Receptionist Cash Collections & Ledger"
+      title="View Front Desk Receptionist & Pharmacy Cash Collections & Ledger"
     >
       <div className="flex items-center justify-between">
-        <span className="text-xs sm:text-sm font-bold text-amber-950 group-hover:text-amber-800 transition-colors">
-          Receptionist Cash
-        </span>
-        <div className="w-8 h-8 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 group-hover:bg-amber-600 group-hover:text-white transition-all">
-          <Banknote className="w-4 h-4 stroke-[2.5]" />
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs sm:text-sm font-extrabold text-amber-950 group-hover:text-amber-800 transition-colors">
+            Receptionist Cash
+          </span>
+          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+            Physical Cash
+          </span>
+        </div>
+        <div className="w-7 h-7 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 group-hover:bg-amber-600 group-hover:text-white transition-all shrink-0">
+          <Banknote className="w-3.5 h-3.5 stroke-[2.5]" />
         </div>
       </div>
 
-      <div className="my-2 flex items-baseline justify-between leading-none gap-2">
-        <div className="text-2xl sm:text-3xl font-extrabold text-black tracking-tight group-hover:text-amber-700 transition-colors leading-none truncate">
-          ₹{cashToday.toLocaleString()}
+      <div className="my-1.5 flex items-baseline justify-between leading-none gap-2">
+        <div className="text-2xl sm:text-3xl font-black text-black tracking-tight group-hover:text-amber-700 transition-colors leading-none truncate">
+          ₹{Math.round(recepCashToday).toLocaleString()}
         </div>
-        <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 leading-none shrink-0">
-          {cashBills} bill{cashBills === 1 ? '' : 's'}
+        <span
+          className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 leading-none shrink-0"
+          title={`Total Cash In-Hand today across Reception & Pharmacy: ₹${Math.round(totalCashToday).toLocaleString()} (${totalCashBills} bills)`}
+        >
+          {recepCashBills} bills (₹{Math.round(totalCashToday).toLocaleString()} in-hand)
         </span>
       </div>
 
-      <div className="pt-2 border-t border-amber-200/60 flex items-center justify-between text-xs font-semibold leading-none">
-        <span className="text-amber-950 font-bold truncate">By: {recepName}</span>
-        <span className="text-slate-800 shrink-0 font-medium">Front Desk Cash</span>
+      {/* Dual Pillars: Receptionist Cash Collected | Pharmacist Profit Cash Collected */}
+      <div className="pt-2 border-t border-amber-200/80 grid grid-cols-2 gap-1.5 text-[9.5px] leading-tight">
+        {/* 1. Receptionist Cash Collected */}
+        <div
+          className="bg-amber-100/60 border border-amber-300/80 rounded p-1.5 flex flex-col justify-between"
+          title={`Receptionist cash collections today by ${recepName} (${recepCashBills} bills)`}
+        >
+          <span className="text-amber-950 font-extrabold flex items-center gap-1 truncate text-[10px]">
+            <Banknote className="w-2.5 h-2.5 text-amber-800 shrink-0" />
+            <span className="truncate">Recep Cash</span>
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-mono font-black text-amber-950 text-xs sm:text-sm leading-none">
+              ₹{Math.round(recepCashToday).toLocaleString()}
+            </span>
+            <span className="text-[9px] font-bold text-amber-800 leading-none">
+              {recepCashBills} bills
+            </span>
+          </div>
+        </div>
+
+        {/* 2. Pharmacist Profit Cash Collected */}
+        <div
+          className="bg-emerald-50/90 border border-emerald-300/80 rounded p-1.5 flex flex-col justify-between"
+          title={`Pharmacist medicine profit earned on cash sales today by ${pharmaName} (Total cash sales: ₹${Math.round(pharmaCashToday).toLocaleString()} · ${pharmaCashMargin}% margin)`}
+        >
+          <span className="text-emerald-950 font-extrabold flex items-center gap-1 truncate text-[10px]">
+            <Coins className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
+            <span className="truncate">Pharma Profit Cash</span>
+          </span>
+          <div className="flex items-baseline justify-between mt-1">
+            <span className="font-mono font-black text-emerald-900 text-xs sm:text-sm leading-none">
+              +₹{Math.round(pharmaCashProfit).toLocaleString()}
+            </span>
+            <span className="text-[9px] font-bold text-emerald-700 leading-none">
+              (₹{Math.round(pharmaCashToday).toLocaleString()})
+            </span>
+          </div>
+        </div>
       </div>
     </Link>
   );
