@@ -56,10 +56,10 @@ export default function DoctorRevenueChart() {
   const monthDocAnalytics = dashboardMetrics?.revenue_analytics?.doctors?.Month;
 
   const docAnalytics = dashboardMetrics?.revenue_analytics?.doctors?.[activePeriod] || {
-    total: 5900,
+    total: 0,
     doctors: [
-      { name: 'Dr. Abhishek Anand', revenue: 3500 },
-      { name: 'Dr. Rajesh Sharma', revenue: 2400 },
+      { name: 'Dr. Abhishek Anand', revenue: 0 },
+      { name: 'Dr. Rajesh Sharma', revenue: 0 },
     ],
   };
 

@@ -28,11 +28,8 @@ export default function ServiceRevenueChart() {
   const activePeriod = period || revenuePeriod || 'Month';
 
   const srvAnalytics = dashboardMetrics?.revenue_analytics?.services?.[activePeriod] || {
-    total: 18900,
-    services: [
-      { name: 'Consultation', revenue: 9900 },
-      { name: 'Diagnostics', revenue: 9000 },
-    ],
+    total: 0,
+    services: [],
   };
 
   const totalRevenue = srvAnalytics?.total ?? 0;
@@ -164,24 +161,31 @@ export default function ServiceRevenueChart() {
 
       {/* Services Breakdown List */}
       <div className="pt-2 border-t border-slate-200 space-y-1.5">
-        {chartData.slice(0, 2).map((srv) => (
-          <div
-            key={srv.name}
-            className="flex items-center justify-between text-xs font-bold leading-none"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: srv.color }}
-              />
-              <span className="truncate text-black font-extrabold">{srv.name}</span>
+        {chartData && chartData.length > 0 ? (
+          chartData.slice(0, 2).map((srv) => (
+            <div
+              key={srv.name}
+              className="flex items-center justify-between text-xs font-bold leading-none"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: srv.color }}
+                />
+                <span className="truncate text-black font-extrabold">{srv.name}</span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 ml-1 font-mono">
+                <span className="font-black text-black">₹{srv.revenue.toLocaleString()}</span>
+                <span className="text-slate-800 text-xs font-bold">({srv.share})</span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0 ml-1 font-mono">
-              <span className="font-black text-black">₹{srv.revenue.toLocaleString()}</span>
-              <span className="text-slate-800 text-xs font-bold">({srv.share})</span>
-            </div>
+          ))
+        ) : (
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-400 leading-none py-1">
+            <span>No clinical services recorded yet</span>
+            <span className="font-mono">₹0</span>
           </div>
-        ))}
+        )}
       </div>
     </div>
   );

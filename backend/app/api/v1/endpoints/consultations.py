@@ -166,6 +166,7 @@ def get_consultation(
 
 
 @router.post("", response_model=ConsultationResponse)
+@router.post("/", response_model=ConsultationResponse)
 def create_or_save_consultation(
     payload: ConsultationCreate,
     db: Session = Depends(get_db),

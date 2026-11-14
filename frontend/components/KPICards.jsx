@@ -9,7 +9,7 @@ import JobDistributionChart from './JobDistributionChart';
 export function TotalPatientsCard() {
   const { clients, dashboardMetrics } = useApp();
 
-  const totalPatients = dashboardMetrics?.total_patients ?? (clients ? clients.length : 18);
+  const totalPatients = dashboardMetrics?.total_patients ?? (clients ? clients.length : 0);
   const thisMonthPatients = dashboardMetrics?.this_month_patients ??
     dashboardMetrics?.new_patients_this_month ?? (() => {
       if (!clients || clients.length === 0) return totalPatients;
@@ -26,13 +26,13 @@ export function TotalPatientsCard() {
     })();
 
   const todayPatients = dashboardMetrics?.today_patients ?? (() => {
-    if (!clients || clients.length === 0) return 1;
+    if (!clients || clients.length === 0) return 0;
     const todayStr = new Date().toISOString().slice(0, 10);
     const todayList = clients.filter((c) => {
       const dStr = c.created_at || c.createdAt || c.date;
       return dStr && dStr.slice(0, 10) === todayStr;
     });
-    return todayList.length > 0 ? todayList.length : 1;
+    return todayList.length > 0 ? todayList.length : 0;
   })();
 
   return (
@@ -114,21 +114,21 @@ export function TotalPatientsCard() {
 export function TotalRevenueCard() {
   const { dashboardMetrics, invoices } = useApp();
 
-  const totalRevenue = dashboardMetrics?.total_revenue ?? 8298;
-  const todayRevenue = dashboardMetrics?.today_revenue ?? 7728;
-  const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 7;
-  const totalBills = dashboardMetrics?.total_bills ?? (invoices?.length || 14);
+  const totalRevenue = dashboardMetrics?.total_revenue ?? 0;
+  const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
+  const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 0;
+  const totalBills = dashboardMetrics?.total_bills ?? (invoices ? invoices.length : 0);
 
   // 1. Total money earned by the doctor
   const doctorEarnings = dashboardMetrics?.doctor_earnings ??
-    dashboardMetrics?.revenue_analytics?.doctors?.Month?.total ?? 5900;
+    dashboardMetrics?.revenue_analytics?.doctors?.Month?.total ?? 0;
 
   // 2. Pharmacy sales & profit created in medicine
   const medicineRetail = dashboardMetrics?.medicine_revenue ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ?? 2398;
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ?? 0;
   const medicineProfit = dashboardMetrics?.medicine_profit ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ?? 1346.9;
-  const medicineMargin = dashboardMetrics?.medicine_profit_margin ?? 56.2;
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ?? 0;
+  const medicineMargin = dashboardMetrics?.medicine_profit_margin ?? 0;
   const medicineCost = dashboardMetrics?.medicine_cost ?? Math.max(0, medicineRetail - medicineProfit);
 
   // 3. Clinical service / procedures (genuine procedures, excluding doctor consultation)
@@ -270,16 +270,16 @@ export function ReceptionistCashCard() {
   const { dashboardMetrics } = useApp();
 
   // Receptionist Cash Collected
-  const recepCashToday = dashboardMetrics?.receptionist_cash_today ?? 1900;
-  const recepCashBills = dashboardMetrics?.receptionist_cash_today_bills ?? 2;
+  const recepCashToday = dashboardMetrics?.receptionist_cash_today ?? 0;
+  const recepCashBills = dashboardMetrics?.receptionist_cash_today_bills ?? 0;
   const recepName = dashboardMetrics?.receptionist_name || 'Kavita Sen';
 
   // Pharmacist Profit & Cash Collected
-  const pharmaCashToday = dashboardMetrics?.pharmacist_cash_today ?? 1208;
-  const pharmaCashBills = dashboardMetrics?.pharmacist_cash_today_bills ?? 3;
-  const pharmaCashProfit = dashboardMetrics?.pharmacist_cash_profit_today ?? 950.9;
-  const pharmaCashMargin = dashboardMetrics?.pharmacist_cash_margin ?? 78.7;
-  const pharmaName = dashboardMetrics?.pharmacist_name || 'Suresh Patel';
+  const pharmaCashToday = dashboardMetrics?.pharmacist_cash_today ?? 0;
+  const pharmaCashBills = dashboardMetrics?.pharmacist_cash_today_bills ?? 0;
+  const pharmaCashProfit = dashboardMetrics?.pharmacist_cash_profit_today ?? 0;
+  const pharmaCashMargin = dashboardMetrics?.pharmacist_cash_margin ?? 0;
+  const pharmaName = dashboardMetrics?.pharmacist_name || 'Suresh Verma';
 
   const totalCashToday = dashboardMetrics?.total_cash_today ?? (recepCashToday + pharmaCashToday);
   const totalCashBills = dashboardMetrics?.total_cash_today_bills ?? (recepCashBills + pharmaCashBills);

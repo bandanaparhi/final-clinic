@@ -27,64 +27,65 @@ export default function MedicineRevenueChart() {
 
   const activePeriod = period || revenuePeriod || 'Month';
 
+  const defaultDayTrend = [
+    { label: '08 AM', revenue: 0 },
+    { label: '10 AM', revenue: 0 },
+    { label: '12 PM', revenue: 0 },
+    { label: '02 PM', revenue: 0 },
+    { label: '04 PM', revenue: 0 },
+    { label: 'Now', revenue: 0 },
+  ];
+  const defaultWeekTrend = [
+    { label: 'Mon', revenue: 0 },
+    { label: 'Tue', revenue: 0 },
+    { label: 'Wed', revenue: 0 },
+    { label: 'Thu', revenue: 0 },
+    { label: 'Fri', revenue: 0 },
+    { label: 'Sat', revenue: 0 },
+    { label: 'Sun', revenue: 0 },
+  ];
+  const defaultMonthTrend = [
+    { label: 'Wk 1', revenue: 0 },
+    { label: 'Wk 2', revenue: 0 },
+    { label: 'Wk 3', revenue: 0 },
+    { label: 'Wk 4', revenue: 0 },
+  ];
+
+  const defaultTrendMap = {
+    Day: defaultDayTrend,
+    Week: defaultWeekTrend,
+    Month: defaultMonthTrend,
+  };
+
   // Extract structured metrics for each period (Day, Week, Month)
   const dayStats = dashboardMetrics?.revenue_analytics?.medicines?.Day || {
-    total: dashboardMetrics?.today_medicine_revenue ?? 1828,
-    units_sold: dashboardMetrics?.today_medicine_units_sold ?? 37,
-    cost: dashboardMetrics?.today_medicine_cost ?? 652.1,
-    profit: dashboardMetrics?.today_medicine_profit ?? 1175.9,
-    margin_percent: dashboardMetrics?.today_medicine_margin ?? 64.3,
-    items: dashboardMetrics?.today_medicine_items ?? [
-      { name: 'CANNULA FIXATOR', units_sold: 11, revenue: 968, profit: 878.9 },
-      { name: 'Amoxicillin 500mg', units_sold: 2, revenue: 240, profit: 72 },
-    ],
-    trend: [
-      { label: '08 AM', revenue: 0 },
-      { label: '10 AM', revenue: 0 },
-      { label: '12 PM', revenue: 550 },
-      { label: '02 PM', revenue: 860 },
-      { label: '04 PM', revenue: 1828 },
-      { label: 'Now', revenue: 1828 },
-    ],
+    total: dashboardMetrics?.today_medicine_revenue ?? 0,
+    units_sold: dashboardMetrics?.today_medicine_units_sold ?? 0,
+    cost: dashboardMetrics?.today_medicine_cost ?? 0,
+    profit: dashboardMetrics?.today_medicine_profit ?? 0,
+    margin_percent: dashboardMetrics?.today_medicine_margin ?? 0,
+    items: dashboardMetrics?.today_medicine_items ?? [],
+    trend: defaultDayTrend,
   };
 
   const weekStats = dashboardMetrics?.revenue_analytics?.medicines?.Week || {
-    total: dashboardMetrics?.week_medicine_revenue ?? 2398,
-    units_sold: dashboardMetrics?.week_medicine_units_sold ?? 42,
-    cost: dashboardMetrics?.week_medicine_cost ?? 1051.1,
-    profit: dashboardMetrics?.week_medicine_profit ?? 1346.9,
-    margin_percent: dashboardMetrics?.week_medicine_margin ?? 56.2,
-    items: dashboardMetrics?.week_medicine_items ?? [
-      { name: 'CANNULA FIXATOR', units_sold: 11, revenue: 968, profit: 878.9 },
-      { name: 'Amoxicillin 500mg', units_sold: 2, revenue: 240, profit: 72 },
-    ],
-    trend: [
-      { label: 'Mon', revenue: 0 },
-      { label: 'Tue', revenue: 0 },
-      { label: 'Wed', revenue: 570 },
-      { label: 'Thu', revenue: 0 },
-      { label: 'Fri', revenue: 0 },
-      { label: 'Sat', revenue: 1828 },
-      { label: 'Sun', revenue: 0 },
-    ],
+    total: dashboardMetrics?.week_medicine_revenue ?? 0,
+    units_sold: dashboardMetrics?.week_medicine_units_sold ?? 0,
+    cost: dashboardMetrics?.week_medicine_cost ?? 0,
+    profit: dashboardMetrics?.week_medicine_profit ?? 0,
+    margin_percent: dashboardMetrics?.week_medicine_margin ?? 0,
+    items: dashboardMetrics?.week_medicine_items ?? [],
+    trend: defaultWeekTrend,
   };
 
   const monthStats = dashboardMetrics?.revenue_analytics?.medicines?.Month || {
-    total: dashboardMetrics?.month_medicine_revenue ?? dashboardMetrics?.medicine_revenue ?? 2398,
-    units_sold: dashboardMetrics?.month_medicine_units_sold ?? 42,
-    cost: dashboardMetrics?.month_medicine_cost ?? dashboardMetrics?.medicine_cost ?? 1051.1,
-    profit: dashboardMetrics?.month_medicine_profit ?? dashboardMetrics?.medicine_profit ?? 1346.9,
-    margin_percent: dashboardMetrics?.month_medicine_margin ?? dashboardMetrics?.medicine_profit_margin ?? 56.2,
-    items: dashboardMetrics?.month_medicine_items ?? [
-      { name: 'CANNULA FIXATOR', units_sold: 11, revenue: 968, profit: 878.9 },
-      { name: 'Amoxicillin 500mg', units_sold: 2, revenue: 240, profit: 72 },
-    ],
-    trend: [
-      { label: 'Wk 1', revenue: 410 },
-      { label: 'Wk 2', revenue: 1988 },
-      { label: 'Wk 3', revenue: 0 },
-      { label: 'Wk 4', revenue: 0 },
-    ],
+    total: dashboardMetrics?.month_medicine_revenue ?? dashboardMetrics?.medicine_revenue ?? 0,
+    units_sold: dashboardMetrics?.month_medicine_units_sold ?? 0,
+    cost: dashboardMetrics?.month_medicine_cost ?? dashboardMetrics?.medicine_cost ?? 0,
+    profit: dashboardMetrics?.month_medicine_profit ?? dashboardMetrics?.medicine_profit ?? 0,
+    margin_percent: dashboardMetrics?.month_medicine_margin ?? dashboardMetrics?.medicine_profit_margin ?? 0,
+    items: dashboardMetrics?.month_medicine_items ?? [],
+    trend: defaultMonthTrend,
   };
 
   const periodStatsMap = {
@@ -100,7 +101,9 @@ export default function MedicineRevenueChart() {
   const currentCost = currentStats?.cost ?? Math.max(0, currentRevenue - currentProfit);
   const currentMargin = currentStats?.margin_percent ?? (currentRevenue > 0 ? Math.round((currentProfit / currentRevenue) * 1000) / 10 : 0);
   const currentItems = currentStats?.items || [];
-  const trendData = currentStats?.trend && currentStats.trend.length > 0 ? currentStats.trend : (monthStats?.trend || []);
+  const trendData = (currentStats?.trend && currentStats.trend.length > 0)
+    ? currentStats.trend
+    : (defaultTrendMap[activePeriod] || defaultMonthTrend);
 
   const periodLabel = activePeriod === 'Day' ? 'Today' : activePeriod === 'Week' ? 'This Week' : 'This Month';
   const periodSubtitle = activePeriod === 'Day' ? 'today' : activePeriod === 'Week' ? 'this week' : 'this month';
@@ -231,26 +234,33 @@ export default function MedicineRevenueChart() {
 
       {/* Top Dispensed Medicines Breakdown List */}
       <div className="pt-2 border-t border-slate-200 space-y-1.5">
-        {currentItems.slice(0, 2).map((med, index) => (
-          <div
-            key={med.name || index}
-            className="flex items-center justify-between text-xs font-bold leading-none"
-          >
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
-              <span className="truncate text-black font-extrabold">{med.name}</span>
-              <span className="text-[10px] font-semibold text-slate-500 truncate">
-                ({med.units_sold} sold)
-              </span>
+        {currentItems && currentItems.length > 0 ? (
+          currentItems.slice(0, 2).map((med, index) => (
+            <div
+              key={med.name || index}
+              className="flex items-center justify-between text-xs font-bold leading-none"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+                <span className="truncate text-black font-extrabold">{med.name}</span>
+                <span className="text-[10px] font-semibold text-slate-500 truncate">
+                  ({med.units_sold} sold)
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 ml-1 font-mono">
+                <span className="font-black text-black">₹{Math.round(med.revenue).toLocaleString()}</span>
+                <span className="text-emerald-700 text-[10px] font-black bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200/70">
+                  +₹{Math.round(med.profit).toLocaleString()}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0 ml-1 font-mono">
-              <span className="font-black text-black">₹{Math.round(med.revenue).toLocaleString()}</span>
-              <span className="text-emerald-700 text-[10px] font-black bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200/70">
-                +₹{Math.round(med.profit).toLocaleString()}
-              </span>
-            </div>
+          ))
+        ) : (
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-400 leading-none py-1">
+            <span>No dispensed medicines yet</span>
+            <span className="font-mono">₹0</span>
           </div>
-        ))}
+        )}
       </div>
 
       {/* Summary Footer with Retail & Profit Created */}
