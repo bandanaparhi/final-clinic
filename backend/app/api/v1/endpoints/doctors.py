@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.models.doctor import Doctor
+from app.models.doctor import Doctor, DoctorProfileAudit
 from app.models.appointment import Appointment
 from app.models.auth import User, AuditLog
 from app.api.deps import require_permission, get_current_user, get_user_permissions, invalidate_deps_cache
-from app.schemas.doctor import DoctorCreate, DoctorUpdate, DoctorResponse
+from app.schemas.doctor import DoctorCreate, DoctorUpdate, DoctorResponse, DoctorProfileAuditResponse
 from app.core.cache import fast_cache
 
 router = APIRouter()
@@ -19,6 +19,20 @@ router = APIRouter()
 class DoctorStatusPayload(BaseModel):
     status: str = Field(..., example="Available")
     available: Optional[bool] = None
+
+
+class UploadPhotoPayload(BaseModel):
+    photo: str  # Base64 data URL or URL
+
+
+class UploadDocumentPayload(BaseModel):
+    title: str
+    type: str = "Qualification Certificate"  # Qualification Certificate, Medical Registration, Other
+    url: str
+
+
+class AccountStatusPayload(BaseModel):
+    status: str = Field(..., example="Active")
 
 
 def resolve_doctor_for_user(current_user: User, db: Session, doctor_id: Optional[str] = None) -> Optional[Doctor]:
@@ -407,22 +421,20 @@ def update_doctor(
     # Permission check: owner doctor or staff:edit permission
     is_owner_doctor = False
     if current_user.role == "doctor":
-        if current_user.doctor_id == doctor_id:
-            is_owner_doctor = True
-        elif not current_user.doctor_id:
-            # Auto-link if email or name matches or single doctor in DB
-            clean_user_name = current_user.full_name.replace("Dr. ", "").replace("Dr.", "").strip().lower()
-            clean_doc_name = doc.name.replace("Dr. ", "").replace("Dr.", "").strip().lower()
-            if (doc.email and doc.email.lower() == current_user.email.lower()) or (clean_user_name in clean_doc_name or clean_doc_name in clean_user_name):
-                current_user.doctor_id = doc.id
-                db.commit()
-                is_owner_doctor = True
-            elif db.query(Doctor).count() == 1:
-                current_user.doctor_id = doc.id
-                db.commit()
-                is_owner_doctor = True
-            else:
-                is_owner_doctor = True
+        my_doc = resolve_doctor_for_user(current_user, db)
+        if not my_doc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Doctor profile not found for authenticated doctor user.",
+            )
+        if doctor_id != "me" and doctor_id != my_doc.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Doctors can only modify their own doctor profile.",
+            )
+        doc = my_doc
+        doctor_id = my_doc.id
+        is_owner_doctor = True
 
     perms = get_user_permissions(current_user, db)
     has_staff_edit = (
@@ -548,17 +560,69 @@ def update_doctor(
         except Exception:
             pass
 
+    # Track field-by-field audit entries
+    audit_entries = []
     for field, value in update_data.items():
         if field == "status" and value:
+            old_val = doc.status
             doc.status = value
             if value in ["Available", "Active"]:
                 doc.available = True
             elif value in ["On Leave", "Offline"]:
                 doc.available = False
+            if str(old_val) != str(value):
+                audit_entries.append(
+                    DoctorProfileAudit(
+                        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{field}",
+                        doctor_id=doc.id,
+                        modified_by_id=current_user.id,
+                        modified_by_name=current_user.full_name or current_user.username,
+                        user_role=current_user.role,
+                        field_updated="status",
+                        previous_value=str(old_val) if old_val is not None else None,
+                        new_value=str(value) if value is not None else None,
+                        created_at=datetime.utcnow(),
+                    )
+                )
         elif field == "available" and value is not None:
+            old_val = doc.available
             doc.available = bool(value)
+            if old_val != bool(value):
+                audit_entries.append(
+                    DoctorProfileAudit(
+                        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{field}",
+                        doctor_id=doc.id,
+                        modified_by_id=current_user.id,
+                        modified_by_name=current_user.full_name or current_user.username,
+                        user_role=current_user.role,
+                        field_updated="available",
+                        previous_value=str(old_val),
+                        new_value=str(value),
+                        created_at=datetime.utcnow(),
+                    )
+                )
         elif hasattr(doc, field):
+            old_val = getattr(doc, field)
+            s_old = str(old_val) if old_val is not None else ""
+            s_new = str(value) if value is not None else ""
+            if s_old != s_new:
+                audit_entries.append(
+                    DoctorProfileAudit(
+                        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_{field}",
+                        doctor_id=doc.id,
+                        modified_by_id=current_user.id,
+                        modified_by_name=current_user.full_name or current_user.username,
+                        user_role=current_user.role,
+                        field_updated=field,
+                        previous_value=s_old[:500] if s_old else None,
+                        new_value=s_new[:500] if s_new else None,
+                        created_at=datetime.utcnow(),
+                    )
+                )
             setattr(doc, field, value)
+
+    for entry in audit_entries:
+        db.add(entry)
 
     # Sync with linked User if present
     linked_user = db.query(User).filter(User.doctor_id == doc.id).first()
@@ -569,12 +633,208 @@ def update_doctor(
             linked_user.email = update_data["email"].strip().lower()
         if "phone" in update_data and update_data["phone"]:
             linked_user.phone = update_data["phone"].strip()
+        if "profile_photo" in update_data and update_data["profile_photo"]:
+            pass
         invalidate_deps_cache()
         fast_cache.invalidate_prefix("users")
 
     db.commit()
     db.refresh(doc)
     fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
+    return doc
+
+
+@router.get("/{doctor_id}/history", response_model=List[DoctorProfileAuditResponse])
+def get_doctor_profile_history(
+    doctor_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Retrieve audit history of profile updates for a doctor.
+    Accessible to Super Admin and the owner doctor.
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Doctor profile not found for current user")
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
+
+    perms = get_user_permissions(current_user, db)
+    is_owner = (current_user.role == "doctor" and (current_user.doctor_id == doc.id))
+    can_view = (
+        is_owner
+        or current_user.is_super_admin
+        or ("staff:view" in perms)
+        or ("staff:edit" in perms)
+        or (current_user.role in ("super_admin", "clinic_admin"))
+    )
+    if not can_view:
+        raise HTTPException(status_code=403, detail="Access denied.")
+
+    history = (
+        db.query(DoctorProfileAudit)
+        .filter(DoctorProfileAudit.doctor_id == doc.id)
+        .order_by(DoctorProfileAudit.created_at.desc())
+        .limit(100)
+        .all()
+    )
+    return history
+
+
+@router.post("/{doctor_id}/upload-photo", response_model=DoctorResponse)
+def upload_doctor_photo(
+    doctor_id: str,
+    payload: UploadPhotoPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Upload or update doctor profile photograph.
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Doctor profile not found for current user")
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
+
+    perms = get_user_permissions(current_user, db)
+    is_owner = (current_user.role == "doctor" and current_user.doctor_id == doc.id)
+    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
+    if not can_edit:
+        raise HTTPException(status_code=403, detail="Access denied.")
+
+    photo_str = payload.photo.strip()
+    if not photo_str:
+        raise HTTPException(status_code=400, detail="Photo payload cannot be empty.")
+    if len(photo_str) > 7_000_000:
+        raise HTTPException(status_code=400, detail="Image size exceeds 5MB limit.")
+
+    old_photo = doc.profile_photo
+    doc.profile_photo = photo_str
+
+    audit = DoctorProfileAudit(
+        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_photo",
+        doctor_id=doc.id,
+        modified_by_id=current_user.id,
+        modified_by_name=current_user.full_name or current_user.username,
+        user_role=current_user.role,
+        field_updated="profile_photo",
+        previous_value=old_photo[:50] if old_photo else None,
+        new_value=photo_str[:50],
+        created_at=datetime.utcnow(),
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
+    return doc
+
+
+@router.post("/{doctor_id}/documents", response_model=DoctorResponse)
+def add_doctor_document(
+    doctor_id: str,
+    payload: UploadDocumentPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Record or upload a professional document/certificate for a doctor.
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Doctor profile not found for current user")
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
+
+    perms = get_user_permissions(current_user, db)
+    is_owner = (current_user.role == "doctor" and current_user.doctor_id == doc.id)
+    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
+    if not can_edit:
+        raise HTTPException(status_code=403, detail="Access denied.")
+
+    docs_list = list(doc.documents or [])
+    doc_id = f"DOCU_{int(datetime.utcnow().timestamp())}_{len(docs_list)+1}"
+    docs_list.append({
+        "id": doc_id,
+        "title": payload.title,
+        "type": payload.type,
+        "url": payload.url,
+        "uploaded_at": datetime.utcnow().isoformat(),
+        "uploaded_by": current_user.full_name or current_user.username,
+    })
+    doc.documents = docs_list
+
+    audit = DoctorProfileAudit(
+        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_document",
+        doctor_id=doc.id,
+        modified_by_id=current_user.id,
+        modified_by_name=current_user.full_name or current_user.username,
+        user_role=current_user.role,
+        field_updated="documents",
+        previous_value=None,
+        new_value=f"Added: {payload.title} ({payload.type})",
+        created_at=datetime.utcnow(),
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    return doc
+
+
+@router.put("/{doctor_id}/account-status", response_model=DoctorResponse)
+def set_doctor_account_status(
+    doctor_id: str,
+    payload: AccountStatusPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("staff:manage")),
+):
+    """
+    Super Admin endpoint to activate or deactivate a doctor and their linked user account.
+    """
+    doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
+
+    old_status = doc.status
+    doc.status = payload.status
+    doc.available = (payload.status == "Active")
+
+    linked_user = db.query(User).filter(User.doctor_id == doc.id).first()
+    if linked_user:
+        linked_user.is_active = (payload.status == "Active")
+
+    audit = DoctorProfileAudit(
+        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_account_status",
+        doctor_id=doc.id,
+        modified_by_id=current_user.id,
+        modified_by_name=current_user.full_name or current_user.username,
+        user_role=current_user.role,
+        field_updated="status",
+        previous_value=old_status,
+        new_value=payload.status,
+        created_at=datetime.utcnow(),
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("users")
     fast_cache.invalidate_prefix("dashboard")
     return doc
 

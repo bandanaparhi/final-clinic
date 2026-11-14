@@ -534,6 +534,41 @@ export function normalizeDoctor(doc) {
     specialization: doc.specialization,
     avatar: doc.avatar || 'DR',
     avatarBg: doc.avatar_bg || doc.avatarBg || 'bg-teal-600',
+    profile_photo: doc.profile_photo || doc.avatar_url || '',
+    profilePhoto: doc.profile_photo || doc.avatar_url || '',
+    gender: doc.gender || 'Male',
+    dob: doc.dob || '',
+    address: doc.address || '',
+    emergency_contact: doc.emergency_contact || doc.emergencyContact || '',
+    emergencyContact: doc.emergency_contact || doc.emergencyContact || '',
+    qualifications: doc.qualifications || 'MBBS, MD',
+    degrees: Array.isArray(doc.degrees) ? doc.degrees : [],
+    experience_years: doc.experience_years || doc.experience || '8 yrs',
+    experienceYears: doc.experience_years || doc.experience || '8 yrs',
+    experience: doc.experience_years || doc.experience || '8 yrs',
+    registration_number: doc.registration_number || doc.registrationNumber || 'DMC-12345',
+    registrationNumber: doc.registration_number || doc.registrationNumber || 'DMC-12345',
+    medical_council: doc.medical_council || doc.medicalCouncil || 'Medical Council of India',
+    medicalCouncil: doc.medical_council || doc.medicalCouncil || 'Medical Council of India',
+    languages: Array.isArray(doc.languages) ? doc.languages : ['English', 'Hindi'],
+    bio: doc.bio || '',
+    clinical_expertise: Array.isArray(doc.clinical_expertise) ? doc.clinical_expertise : [],
+    clinicalExpertise: Array.isArray(doc.clinical_expertise) ? doc.clinical_expertise : [],
+    areas_of_interest: Array.isArray(doc.areas_of_interest) ? doc.areas_of_interest : [],
+    areasOfInterest: Array.isArray(doc.areas_of_interest) ? doc.areas_of_interest : [],
+    procedures_offered: Array.isArray(doc.procedures_offered) ? doc.procedures_offered : [],
+    proceduresOffered: Array.isArray(doc.procedures_offered) ? doc.procedures_offered : [],
+    services_offered: Array.isArray(doc.services_offered) ? doc.services_offered : [],
+    servicesOffered: Array.isArray(doc.services_offered) ? doc.services_offered : [],
+    department: doc.department || 'General OPD',
+    consultation_duration: doc.consultation_duration || doc.consultationDuration || 15,
+    consultationDuration: doc.consultation_duration || doc.consultationDuration || 15,
+    opd_guidelines: doc.opd_guidelines || '',
+    patient_instructions: doc.patient_instructions || '',
+    follow_up_instructions: doc.follow_up_instructions || '',
+    documents: Array.isArray(doc.documents) ? doc.documents : [],
+    leaves: Array.isArray(doc.leaves) ? doc.leaves : [],
+    special_availability: doc.special_availability || {},
     available: doc.available ?? true,
     status: doc.status || 'Active',
     room: doc.room || 'OPD-101',
@@ -920,6 +955,77 @@ export async function deleteDoctor(doctorId) {
     return res.ok;
   } catch (err) {
     console.error('Error deleting doctor:', err);
+    throw err;
+  }
+}
+
+export async function getDoctorProfileHistory(doctorId) {
+  try {
+    const res = await requestApi(`/doctors/${doctorId}/history`);
+    if (!res.ok) return [];
+    return await res.json();
+  } catch (err) {
+    console.error('Error fetching doctor profile history:', err);
+    return [];
+  }
+}
+
+export async function uploadDoctorPhoto(doctorId, photo) {
+  try {
+    const res = await requestApi(`/doctors/${doctorId}/upload-photo`, {
+      method: 'POST',
+      body: JSON.stringify({ photo }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Failed to upload photo');
+    }
+    const updated = await res.json();
+    invalidateClientCache('doctors');
+    invalidateClientCache('dashboard');
+    return normalizeDoctor(updated);
+  } catch (err) {
+    console.error('Error uploading doctor photo:', err);
+    throw err;
+  }
+}
+
+export async function addDoctorDocument(doctorId, docData) {
+  try {
+    const res = await requestApi(`/doctors/${doctorId}/documents`, {
+      method: 'POST',
+      body: JSON.stringify(docData),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Failed to add document');
+    }
+    const updated = await res.json();
+    invalidateClientCache('doctors');
+    return normalizeDoctor(updated);
+  } catch (err) {
+    console.error('Error adding doctor document:', err);
+    throw err;
+  }
+}
+
+export async function setDoctorAccountStatus(doctorId, status) {
+  try {
+    const res = await requestApi(`/doctors/${doctorId}/account-status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Failed to update account status');
+    }
+    const updated = await res.json();
+    invalidateClientCache('doctors');
+    invalidateClientCache('users');
+    invalidateClientCache('dashboard');
+    return normalizeDoctor(updated);
+  } catch (err) {
+    console.error('Error updating doctor account status:', err);
     throw err;
   }
 }

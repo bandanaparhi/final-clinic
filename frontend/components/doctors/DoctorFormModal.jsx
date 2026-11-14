@@ -63,6 +63,12 @@ export default function DoctorFormModal({
   const [email, setEmail] = useState('');
   const [consultationFee, setConsultationFee] = useState('₹700');
   const [status, setStatus] = useState('Active');
+  const [registrationNumber, setRegistrationNumber] = useState('DMC-12345');
+  const [medicalCouncil, setMedicalCouncil] = useState('Medical Council of India');
+  const [consultationDuration, setConsultationDuration] = useState(15);
+  const [department, setDepartment] = useState('General OPD');
+  const [bio, setBio] = useState('');
+  const [clinicalExpertise, setClinicalExpertise] = useState('');
 
   // Day-by-Day customizable slots state
   const [daySlots, setDaySlots] = useState(createDefaultDaySlots);
@@ -80,8 +86,18 @@ export default function DoctorFormModal({
       setRoom(doctorToEdit.room || 'OPD-101');
       setPhone(doctorToEdit.phone || '+91 98765 ');
       setEmail(doctorToEdit.email || '');
-      setConsultationFee(doctorToEdit.consultationFee || '₹700');
+      setConsultationFee(doctorToEdit.consultationFee || doctorToEdit.consultation_fee || '₹700');
       setStatus(doctorToEdit.status || 'Active');
+      setRegistrationNumber(doctorToEdit.registration_number || doctorToEdit.registrationNumber || 'DMC-12345');
+      setMedicalCouncil(doctorToEdit.medical_council || doctorToEdit.medicalCouncil || 'Medical Council of India');
+      setConsultationDuration(doctorToEdit.consultation_duration || doctorToEdit.consultationDuration || 15);
+      setDepartment(doctorToEdit.department || 'General OPD');
+      setBio(doctorToEdit.bio || '');
+      setClinicalExpertise(
+        Array.isArray(doctorToEdit.clinical_expertise)
+          ? doctorToEdit.clinical_expertise.join(', ')
+          : doctorToEdit.clinical_expertise || ''
+      );
 
       // Initialize day slots from existing doctor
       const existingDaySlots = doctorToEdit.daySlots || doctorToEdit.day_slots || doctorToEdit.slot1?.day_slots;
@@ -123,6 +139,12 @@ export default function DoctorFormModal({
       setEmail('');
       setConsultationFee('₹700');
       setStatus('Active');
+      setRegistrationNumber('DMC-' + Math.floor(10000 + Math.random() * 90000));
+      setMedicalCouncil('Medical Council of India');
+      setConsultationDuration(15);
+      setDepartment('General OPD');
+      setBio('');
+      setClinicalExpertise('');
       setDaySlots(createDefaultDaySlots());
       setActiveDayTab('Mon');
       setErrors({});
@@ -351,6 +373,15 @@ export default function DoctorFormModal({
       consultationFee: consultationFee.startsWith('₹') ? consultationFee : `₹${consultationFee}`,
       status,
       available: status === 'Active',
+      registration_number: registrationNumber,
+      registrationNumber: registrationNumber,
+      medical_council: medicalCouncil,
+      medicalCouncil: medicalCouncil,
+      consultation_duration: Number(consultationDuration) || 15,
+      consultationDuration: Number(consultationDuration) || 15,
+      department: department,
+      bio: bio,
+      clinical_expertise: clinicalExpertise ? clinicalExpertise.split(',').map((s) => s.trim()).filter(Boolean) : [],
       avatar: doctorToEdit?.avatar || initials,
       avatarBg: doctorToEdit?.avatarBg || randomBg,
       workingDays: activeWorkingDays,
@@ -565,6 +596,95 @@ export default function DoctorFormModal({
                     <option value="On Leave">On Leave</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Registration & Council */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Registration Number
+                  </label>
+                  <input
+                    type="text"
+                    value={registrationNumber}
+                    onChange={(e) => setRegistrationNumber(e.target.value)}
+                    placeholder="e.g. DMC-54321"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Medical Council
+                  </label>
+                  <input
+                    type="text"
+                    value={medicalCouncil}
+                    onChange={(e) => setMedicalCouncil(e.target.value)}
+                    placeholder="e.g. Delhi Medical Council"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  />
+                </div>
+              </div>
+
+              {/* Department & Consultation Duration */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Department
+                  </label>
+                  <input
+                    type="text"
+                    value={department}
+                    onChange={(e) => setDepartment(e.target.value)}
+                    placeholder="e.g. Dermatology & Cosmetology"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">
+                    Consultation Duration (Mins)
+                  </label>
+                  <input
+                    type="number"
+                    min="5"
+                    max="120"
+                    step="5"
+                    value={consultationDuration}
+                    onChange={(e) => setConsultationDuration(e.target.value)}
+                    placeholder="15"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  />
+                </div>
+              </div>
+
+              {/* Clinical Expertise */}
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Clinical Expertise (comma-separated)
+                </label>
+                <input
+                  type="text"
+                  value={clinicalExpertise}
+                  onChange={(e) => setClinicalExpertise(e.target.value)}
+                  placeholder="e.g. Acne Treatment, Laser Therapy, Hair Restoration"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                />
+              </div>
+
+              {/* Bio */}
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Professional Biography
+                </label>
+                <textarea
+                  rows={2}
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  placeholder="Summary of experience, clinical background and patient care philosophy..."
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                />
               </div>
             </div>
 

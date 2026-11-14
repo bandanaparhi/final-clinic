@@ -1,5 +1,5 @@
 from app.db.base import Base
-from app.models.doctor import Doctor
+from app.models.doctor import Doctor, DoctorProfileAudit
 from app.models.patient import Patient
 from app.models.appointment import Appointment
 from app.models.service import ClinicalService, ClinicalServiceCategory, ServiceAuditLog
@@ -11,6 +11,7 @@ from app.models.auth import Role, Permission, RolePermission, User, UserRole, Au
 __all__ = [
     "Base",
     "Doctor",
+    "DoctorProfileAudit",
     "Patient",
     "Appointment",
     "ClinicalService",

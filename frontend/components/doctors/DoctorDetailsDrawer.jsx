@@ -101,9 +101,17 @@ export default function DoctorDetailsDrawer({
               <div
                 className={`w-12 h-12 rounded-xl ${
                   doctor.avatarBg || 'bg-teal-600'
-                } text-white font-bold text-base flex items-center justify-center shadow-xs shrink-0`}
+                } text-white font-bold text-base flex items-center justify-center shadow-xs shrink-0 overflow-hidden`}
               >
-                {doctor.avatar}
+                {doctor.profile_photo || doctor.profilePhoto ? (
+                  <img
+                    src={doctor.profile_photo || doctor.profilePhoto}
+                    alt={doctor.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  doctor.avatar
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-1.5">
@@ -173,7 +181,30 @@ export default function DoctorDetailsDrawer({
                     <span>{doctor.experience || '8 Years'}</span>
                   </span>
                 </div>
+                <div>
+                  <span className="text-slate-400 text-[10px] block">Registration No.</span>
+                  <span className="font-semibold text-slate-800 font-mono flex items-center gap-1 mt-0.5">
+                    <span>{doctor.registration_number || doctor.registrationNumber || 'MCI Verified'}</span>
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 text-[10px] block">Consultation Duration</span>
+                  <span className="font-semibold text-slate-800 flex items-center gap-1 mt-0.5">
+                    <Clock className="w-3 h-3 text-[#087E80]" />
+                    <span>{doctor.consultation_duration || doctor.consultationDuration || 15} mins</span>
+                  </span>
+                </div>
               </div>
+              {doctor.bio && (
+                <div className="pt-2 border-t border-slate-100">
+                  <span className="text-slate-400 text-[10px] block uppercase font-bold tracking-wider mb-1">
+                    Professional Biography
+                  </span>
+                  <p className="text-[11px] text-slate-600 leading-relaxed italic">
+                    &quot;{doctor.bio}&quot;
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Day-by-Day OPD Consultation Schedule */}

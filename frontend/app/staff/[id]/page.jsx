@@ -382,9 +382,17 @@ export default function DoctorProfilePage() {
               <div
                 className={`w-16 h-16 sm:w-20 sm:h-20 rounded-2xl ${
                   doctor.avatarBg || 'bg-teal-600'
-                } text-white font-bold text-xl sm:text-2xl flex items-center justify-center shrink-0 shadow-md ring-4 ring-slate-50`}
+                } text-white font-bold text-xl sm:text-2xl flex items-center justify-center shrink-0 shadow-md ring-4 ring-slate-50 overflow-hidden`}
               >
-                {doctor.avatar || 'DR'}
+                {doctor.profile_photo || doctor.profilePhoto ? (
+                  <img
+                    src={doctor.profile_photo || doctor.profilePhoto}
+                    alt={doctor.name}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  doctor.avatar || 'DR'
+                )}
               </div>
 
               <div>
@@ -623,7 +631,7 @@ export default function DoctorProfilePage() {
                   <span>About &amp; Clinical Credentials</span>
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  {doctor.name} is a leading specialist in {doctor.specialization} at New Life Clinic with over {doctor.experience || '8 years'} of clinical practice. Recognized for precision diagnostics, empathetic patient communication, and comprehensive treatment plans for both acute conditions and long-term wellness.
+                  {doctor.bio || `${doctor.name} is a leading specialist in ${doctor.specialization} at New Life Clinic with over ${doctor.experience || '8 years'} of clinical practice. Recognized for precision diagnostics, empathetic patient communication, and comprehensive treatment plans for both acute conditions and long-term wellness.`}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 text-xs border-t border-slate-100">
                   <div>
@@ -639,7 +647,8 @@ export default function DoctorProfilePage() {
                       Medical Registration
                     </span>
                     <span className="font-semibold text-slate-800 font-mono">
-                      MCI / State Council Verified
+                      {doctor.registration_number || doctor.registrationNumber || 'MCI / State Council'}
+                      {doctor.medical_council || doctor.medicalCouncil ? ` (${doctor.medical_council || doctor.medicalCouncil})` : ''}
                     </span>
                   </div>
                   <div>
@@ -647,7 +656,15 @@ export default function DoctorProfilePage() {
                       Consultation Duration
                     </span>
                     <span className="font-semibold text-slate-800">
-                      15 – 20 mins per patient
+                      {doctor.consultation_duration || doctor.consultationDuration || 15} mins per patient
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                      Department
+                    </span>
+                    <span className="font-semibold text-slate-800">
+                      {doctor.department || 'General OPD'}
                     </span>
                   </div>
                   <div>
@@ -655,9 +672,19 @@ export default function DoctorProfilePage() {
                       Languages Spoken
                     </span>
                     <span className="font-semibold text-slate-800">
-                      English, Hindi, Regional
+                      {Array.isArray(doctor.languages) ? doctor.languages.join(', ') : (doctor.languages || 'English, Hindi')}
                     </span>
                   </div>
+                  {doctor.clinical_expertise && (
+                    <div>
+                      <span className="text-slate-400 block text-[10px] uppercase font-bold tracking-wider">
+                        Areas of Expertise
+                      </span>
+                      <span className="font-semibold text-slate-800">
+                        {Array.isArray(doctor.clinical_expertise) ? doctor.clinical_expertise.join(', ') : doctor.clinical_expertise}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
