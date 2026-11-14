@@ -33,6 +33,7 @@ import {
   Lock,
   ChevronDown,
   CalendarClock,
+  FlaskConical,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
@@ -40,6 +41,9 @@ import {
   getPatients,
   getDoctors,
   getInvoices,
+  getMedicines,
+  getLabTests,
+  getClinicalServices,
   createInvoice,
   createPatient,
   createAppointment,
@@ -147,6 +151,26 @@ function NewInvoiceForm() {
   const [isMedicineModalOpen, setIsMedicineModalOpen] = useState(false);
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
+
+  // Default Real-Time Autocomplete Search State (Connected to Medicine Inventory & Lab Tests)
+  const [medicinesDb, setMedicinesDb] = useState([]);
+  const [labTestsDb, setLabTestsDb] = useState([]);
+  const [servicesDb, setServicesDb] = useState([]);
+  const [quickSearchQuery, setQuickSearchQuery] = useState('');
+  const [quickSearchFilter, setQuickSearchFilter] = useState('ALL'); // 'ALL' | 'MED' | 'LAB' | 'SERVICE'
+  const [isQuickSearchOpen, setIsQuickSearchOpen] = useState(false);
+  const quickSearchRef = useRef(null);
+
+  // Close quick search autocomplete dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (quickSearchRef.current && !quickSearchRef.current.contains(e.target)) {
+        setIsQuickSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Form State
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -301,15 +325,18 @@ function NewInvoiceForm() {
     }
   };
 
-  // Load live patients, doctors, and compute next sequential invoice number from database
+  // Load live patients, doctors, medicines, lab tests, and clinical services from database
   useEffect(() => {
     let isMounted = true;
     Promise.all([
       getPatients().catch((err) => { console.warn('Failed getPatients:', err); return []; }),
       getDoctors().catch((err) => { console.warn('Failed getDoctors:', err); return []; }),
       getInvoices().catch((err) => { console.warn('Failed getInvoices:', err); return []; }),
+      getMedicines().catch((err) => { console.warn('Failed getMedicines:', err); return []; }),
+      getLabTests({ status: 'active' }).catch((err) => { console.warn('Failed getLabTests:', err); return []; }),
+      getClinicalServices().catch((err) => { console.warn('Failed getClinicalServices:', err); return []; }),
     ])
-      .then(([pts, docs, invs]) => {
+      .then(([pts, docs, invs, meds, labs, srvs]) => {
         if (!isMounted) return;
 
         const ptsList = Array.isArray(pts) ? pts : [];
@@ -319,6 +346,9 @@ function NewInvoiceForm() {
         setPatients(ptsList);
         setDoctors(docsList);
         setExistingInvoices(invsList);
+        setMedicinesDb(Array.isArray(meds) ? meds : []);
+        setLabTestsDb(Array.isArray(labs) ? labs : []);
+        setServicesDb(Array.isArray(srvs) ? srvs : []);
 
         // Auto-assign invoice number in format INV-YYYY-MMDD (e.g. INV-2026-1026)
         const autoInvoiceNo = generateDateInvoiceNo(date, invsList);
@@ -514,8 +544,152 @@ function NewInvoiceForm() {
   };
 
   const handleRemoveItem = (id) => {
-    if (items.length <= 1) return;
     setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  // Real-time Autocomplete Matching across Medicine Inventory & Lab Tests
+  const filteredQuickResults = useMemo(() => {
+    const q = quickSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+
+    let medMatches = [];
+    if (quickSearchFilter === 'ALL' || quickSearchFilter === 'MED') {
+      medMatches = (medicinesDb || [])
+        .filter((m) => {
+          const name = (m.name || m.brandName || '').toLowerCase();
+          const generic = (m.genericName || m.generic_name || '').toLowerCase();
+          const category = (m.category || '').toLowerCase();
+          const sku = (m.sku || m.id || '').toLowerCase();
+          const batchMatch = (m.batches || []).some((b) => (b.batch_number || '').toLowerCase().includes(q));
+          return name.includes(q) || generic.includes(q) || category.includes(q) || sku.includes(q) || batchMatch;
+        })
+        .slice(0, 10)
+        .map((m) => ({ ...m, _itemType: 'medicine' }));
+    }
+
+    let labMatches = [];
+    if (quickSearchFilter === 'ALL' || quickSearchFilter === 'LAB') {
+      labMatches = (labTestsDb || [])
+        .filter((t) => {
+          const name = (t.test_name || '').toLowerCase();
+          const code = (t.test_code || '').toLowerCase();
+          const cat = (t.category || '').toLowerCase();
+          return name.includes(q) || code.includes(q) || cat.includes(q);
+        })
+        .slice(0, 10)
+        .map((t) => ({ ...t, _itemType: 'lab_test' }));
+    }
+
+    let serviceMatches = [];
+    if (quickSearchFilter === 'ALL' || quickSearchFilter === 'SERVICE') {
+      serviceMatches = (servicesDb || [])
+        .filter((s) => {
+          const name = (s.name || '').toLowerCase();
+          const cat = (s.category || '').toLowerCase();
+          const spec = (s.specialty || s.department || '').toLowerCase();
+          return name.includes(q) || cat.includes(q) || spec.includes(q);
+        })
+        .slice(0, 6)
+        .map((s) => ({ ...s, _itemType: 'service' }));
+    }
+
+    return [...medMatches, ...labMatches, ...serviceMatches];
+  }, [quickSearchQuery, quickSearchFilter, medicinesDb, labTestsDb, servicesDb]);
+
+  const handleQuickAddMedicine = (med) => {
+    const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
+    const ps = Number(med.pack_size || 10);
+    const activeBatch = (med.batches && med.batches.length > 0) ? med.batches[0] : null;
+    const batchNum = activeBatch?.batch_number || activeBatch?.batchNumber || med.batch_no || med.batchNumber || 'BAT-001';
+    const batchId = activeBatch?.id || null;
+    const stripPrice = Number(activeBatch?.selling_price || med.selling_price || med.sellingPrice || 150);
+
+    const descDetail = isStrip
+      ? `${med.name} [Batch: ${batchNum} • ${ps} Tab/Strip]`
+      : `${med.name} [Batch: ${batchNum}]`;
+
+    const newItem = {
+      id: Date.now() + Math.random(),
+      description: descDetail,
+      category: 'Medicines',
+      quantity: 1,
+      unit_type: isStrip ? 'strip' : 'unit',
+      pack_size: ps,
+      units_to_deduct: isStrip ? ps : 1,
+      unitPrice: stripPrice,
+      stripPrice: stripPrice,
+      discountPercent: 0,
+      discount: 0,
+      total: stripPrice,
+      medicineId: med.id,
+      medicine_id: med.id,
+      batch_number: batchNum,
+      batch_no: batchNum,
+      batch_id: batchId,
+      sku: med.sku || '',
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setQuickSearchQuery('');
+    setIsQuickSearchOpen(false);
+  };
+
+  const handleQuickAddLabTest = (test) => {
+    const price = Number(test.price ?? test.cost ?? 350);
+    const newItem = {
+      id: Date.now() + Math.random(),
+      description: `${test.test_name}${test.test_code ? ` [Code: ${test.test_code}]` : ''}`,
+      category: 'Laboratory Tests',
+      quantity: 1,
+      unitPrice: price,
+      discountPercent: 0,
+      discount: 0,
+      total: price,
+      specialty: test.category || 'Diagnostics / Lab',
+      lab_test_id: test.id,
+      test_code: test.test_code,
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setQuickSearchQuery('');
+    setIsQuickSearchOpen(false);
+  };
+
+  const handleQuickAddService = (service) => {
+    const price = Number(service.price ?? service.standard_fee ?? 500);
+    const newItem = {
+      id: Date.now() + Math.random(),
+      description: `${service.name}${service.code ? ` (${service.code})` : ''}`,
+      category: service.category || 'Clinical Services',
+      quantity: 1,
+      unitPrice: price,
+      discountPercent: 0,
+      discount: 0,
+      total: price,
+      specialty: service.department || service.specialty || 'OPD',
+      service_id: service.id,
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setQuickSearchQuery('');
+    setIsQuickSearchOpen(false);
+  };
+
+  const handleQuickAddCustom = (customName) => {
+    if (!customName.trim()) return;
+    const newItem = {
+      id: Date.now() + Math.random(),
+      description: customName.trim(),
+      category: isPharmacist ? 'Medicines' : 'Consultation',
+      quantity: 1,
+      unitPrice: 100,
+      discountPercent: 0,
+      discount: 0,
+      total: 100,
+    };
+    setItems((prev) => [...prev, newItem]);
+    setQuickSearchQuery('');
+    setIsQuickSearchOpen(false);
   };
 
   const handleItemChange = (id, field, value) => {
@@ -1629,6 +1803,309 @@ function NewInvoiceForm() {
               </div>
             </div>
 
+            {/* By Default: Live Autocomplete Search Input Connected to Medicine Inventory & Lab Tests */}
+            <div ref={quickSearchRef} className="relative space-y-2 pt-1">
+              <div className="relative flex items-center">
+                <Search className="w-4 h-4 text-[#087E80] absolute left-3.5 pointer-events-none" />
+                <input
+                  type="text"
+                  value={quickSearchQuery}
+                  onChange={(e) => {
+                    setQuickSearchQuery(e.target.value);
+                    setIsQuickSearchOpen(true);
+                  }}
+                  onFocus={() => {
+                    if (quickSearchQuery.trim().length > 0) setIsQuickSearchOpen(true);
+                  }}
+                  placeholder="🔍 Type medicine (e.g. Irolix, Otinax, Paracetamol) or lab test (e.g. CBC, Vitamin D, Lipid) to search & click to add..."
+                  className="w-full pl-10 pr-10 py-2.5 text-xs bg-slate-50/90 hover:bg-slate-50 focus:bg-white border-2 border-slate-200 focus:border-[#087E80] rounded-xl text-slate-900 placeholder:text-slate-400 font-medium transition-all focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 shadow-2xs"
+                />
+                {quickSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickSearchQuery('');
+                      setIsQuickSearchOpen(false);
+                    }}
+                    className="absolute right-3 p-1 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+                    title="Clear search"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Quick filter chips & catalog counters */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 overflow-x-auto text-[11px]">
+                  <span className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">Search Scope:</span>
+                  <button
+                    type="button"
+                    onClick={() => setQuickSearchFilter('ALL')}
+                    className={`px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer ${
+                      quickSearchFilter === 'ALL'
+                        ? 'bg-slate-800 text-white shadow-2xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    All Items
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickSearchFilter('MED')}
+                    className={`px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer flex items-center gap-1 ${
+                      quickSearchFilter === 'MED'
+                        ? 'bg-teal-700 text-white shadow-2xs'
+                        : 'bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200/60'
+                    }`}
+                  >
+                    <Pill className="w-3 h-3" />
+                    Medicines ({medicinesDb.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickSearchFilter('LAB')}
+                    className={`px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer flex items-center gap-1 ${
+                      quickSearchFilter === 'LAB'
+                        ? 'bg-blue-700 text-white shadow-2xs'
+                        : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200/60'
+                    }`}
+                  >
+                    <FlaskConical className="w-3 h-3" />
+                    Lab Tests ({labTestsDb.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickSearchFilter('SERVICE')}
+                    className={`px-2 py-0.5 rounded-md font-bold transition-colors cursor-pointer flex items-center gap-1 ${
+                      quickSearchFilter === 'SERVICE'
+                        ? 'bg-purple-700 text-white shadow-2xs'
+                        : 'bg-purple-50 text-purple-800 hover:bg-purple-100 border border-purple-200/60'
+                    }`}
+                  >
+                    <Stethoscope className="w-3 h-3" />
+                    Services ({servicesDb.length})
+                  </button>
+                </div>
+
+                <div className="text-[11px] text-slate-500 font-medium">
+                  {items.length > 0 ? (
+                    <span className="text-[#087E80] font-bold">
+                      ✓ {items.length} item{items.length !== 1 ? 's' : ''} added to bill
+                    </span>
+                  ) : (
+                    <span>Type above to search &amp; add multiple items</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Autocomplete Dropdown List */}
+              {isQuickSearchOpen && quickSearchQuery.trim().length > 0 && (
+                <div className="absolute z-40 left-0 right-0 mt-1 bg-white border border-slate-300 rounded-xl shadow-2xl max-h-80 overflow-y-auto divide-y divide-slate-100 animate-in fade-in zoom-in-95">
+                  <div className="px-3.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-[11px] font-bold text-slate-600">
+                    <span>
+                      Matching Inventory &amp; Lab Tests ({filteredQuickResults.length})
+                    </span>
+                    <span className="text-[10px] font-normal text-slate-500">
+                      Click any item to add immediately · Multiple can be selected
+                    </span>
+                  </div>
+
+                  {filteredQuickResults.length === 0 ? (
+                    <div className="p-4 text-center space-y-2">
+                      <p className="text-xs font-bold text-slate-600">
+                        No medicine or lab test found matching &quot;<span className="text-slate-900">{quickSearchQuery}</span>&quot;
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAddCustom(quickSearchQuery)}
+                        className="px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#066567] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add as Custom Item: &quot;{quickSearchQuery}&quot;</span>
+                      </button>
+                    </div>
+                  ) : (
+                    filteredQuickResults.map((result) => {
+                      if (result._itemType === 'medicine') {
+                        const med = result;
+                        const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
+                        const ps = Number(med.pack_size || 10);
+                        const batch = (med.batches && med.batches.length > 0) ? med.batches[0] : null;
+                        const batchNum = batch?.batch_number || med.batch_no || med.batchNumber || 'BAT-001';
+                        const stripPrice = Number(batch?.selling_price || med.selling_price || med.sellingPrice || 150);
+                        const stock = Number(med.stock_quantity ?? med.stockQuantity ?? 0);
+
+                        return (
+                          <div
+                            key={`med-${med.id}`}
+                            onClick={() => handleQuickAddMedicine(med)}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-teal-50/70 group"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
+                                  <Pill className="w-2.5 h-2.5" />
+                                  Medicine
+                                </span>
+                                <span className="text-xs font-bold text-slate-900 group-hover:text-[#087E80] transition-colors">
+                                  {med.name}
+                                </span>
+                                {med.strength && (
+                                  <span className="text-[11px] text-slate-500 font-mono">
+                                    ({med.strength})
+                                  </span>
+                                )}
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 text-slate-600 border border-slate-200">
+                                  Batch: {batchNum}
+                                </span>
+                                {isStrip && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    💊 {ps} Tab/Strip
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
+                                <span className={stock > 0 ? "text-emerald-700 font-medium" : "text-rose-600 font-bold"}>
+                                  {stock > 0 ? `In Stock: ${stock} units ${isStrip ? `(${(stock / ps).toFixed(1)} strips)` : ''}` : 'Out of stock'}
+                                </span>
+                                <span>•</span>
+                                <span className="font-mono text-slate-700 font-bold">
+                                  ₹{stripPrice.toFixed(2)} {isStrip ? '/ strip' : '/ unit'}
+                                </span>
+                                {med.category && (
+                                  <>
+                                    <span>•</span>
+                                    <span>{med.category}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-[#087E80] group-hover:bg-[#066567] transition-all shrink-0 shadow-2xs flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3 stroke-[3]" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (result._itemType === 'lab_test') {
+                        const test = result;
+                        const price = Number(test.price ?? test.cost ?? 350);
+
+                        return (
+                          <div
+                            key={`lab-${test.id}`}
+                            onClick={() => handleQuickAddLabTest(test)}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-blue-50/70 group"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                                  <FlaskConical className="w-2.5 h-2.5" />
+                                  Lab Test
+                                </span>
+                                <span className="text-xs font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
+                                  {test.test_name}
+                                </span>
+                                {test.test_code && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 text-slate-600 border border-slate-200">
+                                    {test.test_code}
+                                  </span>
+                                )}
+                                {test.category && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200">
+                                    {test.category}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
+                                <span className="font-mono text-blue-700 font-bold">
+                                  ₹{price.toFixed(2)}
+                                </span>
+                                {test.sample_type && (
+                                  <>
+                                    <span>•</span>
+                                    <span>Sample: {test.sample_type}</span>
+                                  </>
+                                )}
+                                {test.tat && (
+                                  <>
+                                    <span>•</span>
+                                    <span>TAT: {test.tat}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-blue-600 group-hover:bg-blue-700 transition-all shrink-0 shadow-2xs flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3 stroke-[3]" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (result._itemType === 'service') {
+                        const srv = result;
+                        const price = Number(srv.price ?? srv.standard_fee ?? 500);
+
+                        return (
+                          <div
+                            key={`srv-${srv.id}`}
+                            onClick={() => handleQuickAddService(srv)}
+                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-purple-50/70 group"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                                  <Stethoscope className="w-2.5 h-2.5" />
+                                  Service
+                                </span>
+                                <span className="text-xs font-bold text-slate-900 group-hover:text-purple-700 transition-colors">
+                                  {srv.name}
+                                </span>
+                                {srv.category && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-50 text-purple-700 border border-purple-200">
+                                    {srv.category}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
+                                <span className="font-mono text-purple-700 font-bold">
+                                  ₹{price.toFixed(2)}
+                                </span>
+                                {srv.department && (
+                                  <>
+                                    <span>•</span>
+                                    <span>Dept: {srv.department}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-purple-600 group-hover:bg-purple-700 transition-all shrink-0 shadow-2xs flex items-center gap-1 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3 stroke-[3]" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      return null;
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
             {/* Quick Prescription Presets */}
             {!isReceptionist && (
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-500">
@@ -1735,6 +2212,7 @@ function NewInvoiceForm() {
                           <option value="Medicines">Medicines</option>
                           <option value="Procedures">Procedures</option>
                           <option value="Diagnostics">Diagnostics</option>
+                          <option value="Laboratory Tests">Laboratory Tests</option>
                           <option value="Consumables">Consumables</option>
                         </select>
                       </td>
@@ -1788,11 +2266,10 @@ function NewInvoiceForm() {
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(item.id)}
-                          disabled={items.length <= 1}
-                          className="p-1.5 text-slate-400 hover:text-rose-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors rounded"
-                          title="Remove item"
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors rounded-md cursor-pointer inline-flex items-center justify-center group"
+                          title="Delete item"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5 group-hover:scale-110 transition-transform" />
                         </button>
                       </td>
                     </tr>
