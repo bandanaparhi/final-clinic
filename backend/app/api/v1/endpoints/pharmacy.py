@@ -1303,28 +1303,75 @@ def dispense_medicines(
         med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == item.medicine_id).first()
         prev_qty = med.stock_qty or 0
         rem_to_deduct = item.quantity
-        batches_sorted = sorted(med.batches or [], key=lambda b: (b.expiry_date or date.max))
+        allocated_batches = []
+
+        if item.batch_id:
+            b = db.query(MedicineBatch).filter(MedicineBatch.id == str(item.batch_id)).with_for_update().first()
+            if not b:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch ID '{item.batch_id}' not found for medicine '{med.name}'")
+            if (b.batch_quantity or 0) < rem_to_deduct:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient stock for '{med.name}' in batch '{b.batch_number}'. Available: {b.batch_quantity}, Requested: {rem_to_deduct}")
+            allocated_batches.append((b, rem_to_deduct))
+        elif item.batch_no:
+            b = db.query(MedicineBatch).filter(MedicineBatch.medicine_id == med.id, MedicineBatch.batch_number == str(item.batch_no).strip()).with_for_update().first()
+            if not b:
+                b = db.query(MedicineBatch).filter(MedicineBatch.batch_number == str(item.batch_no).strip()).with_for_update().first()
+            if not b:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch '{item.batch_no}' not found for medicine '{med.name}'")
+            if (b.batch_quantity or 0) < rem_to_deduct:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient stock for '{med.name}' in batch '{b.batch_number}'. Available: {b.batch_quantity}, Requested: {rem_to_deduct}")
+            allocated_batches.append((b, rem_to_deduct))
+        else:
+            # FEFO among active unexpired batches
+            today = date.today()
+            candidate_batches = db.query(MedicineBatch).filter(
+                MedicineBatch.medicine_id == med.id,
+                MedicineBatch.batch_quantity > 0,
+            ).order_by(MedicineBatch.expiry_date.asc().nullslast()).with_for_update().all()
+
+            non_expired = [b for b in candidate_batches if not b.expiry_date or b.expiry_date >= today]
+            batches_to_use = non_expired if non_expired else candidate_batches
+            total_avail = sum(b.batch_quantity or 0 for b in batches_to_use)
+            if total_avail < rem_to_deduct:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient stock for '{med.name}'. Required: {rem_to_deduct}, Available: {total_avail}")
+
+            for b in batches_to_use:
+                if rem_to_deduct <= 0:
+                    break
+                avail = b.batch_quantity or 0
+                if avail <= 0:
+                    continue
+                take = min(rem_to_deduct, avail)
+                allocated_batches.append((b, take))
+                rem_to_deduct -= take
 
         dispensed_batch_nos = []
-        for b in batches_sorted:
-            if rem_to_deduct <= 0:
-                break
-            b_avail = (b.batch_quantity or 0) + (b.free_quantity or 0)
-            if b_avail <= 0:
-                continue
-            deduct = min(rem_to_deduct, b_avail)
-            # Deduct from free_quantity first, then batch_quantity
-            if b.free_quantity >= deduct:
-                b.free_quantity -= deduct
+        deducted_meta = []
+        for b, take in allocated_batches:
+            b.batch_quantity = max(0, (b.batch_quantity or 0) - take)
+            p_cost = float(b.purchase_price or 0.0)
+            p_mrp = float(b.selling_price or b.mrp or 0.0)
+            b.total_cost = round(b.batch_quantity * p_cost, 2)
+            b.total_mrp = round(b.batch_quantity * p_mrp, 2)
+            b.margin_percent = round(((b.total_mrp - b.total_cost) / b.total_mrp * 100), 2) if b.total_mrp > 0 else 0.0
+            if b.total_quantity <= 0:
+                b.stock_status = "Out of Stock"
+            elif b.total_quantity <= (b.minimum_stock_level or 20):
+                b.stock_status = "Low Stock"
             else:
-                rem_deduct = deduct - b.free_quantity
-                b.free_quantity = 0
-                b.batch_quantity = max(0, b.batch_quantity - rem_deduct)
+                b.stock_status = "Active"
 
-            rem_to_deduct -= deduct
             dispensed_batch_nos.append(b.batch_number)
+            deducted_meta.append({
+                "batch_id": b.id,
+                "batch_number": b.batch_number,
+                "quantity": take,
+                "medicine_id": med.id,
+                "unit_cost": p_cost,
+                "unit_mrp": p_mrp,
+            })
 
-        med.recalculate_stock_and_status()
+        _enrich_medicine(med)
 
         u_price = item.unit_price if item.unit_price is not None else (med.unit_price or 0.0)
         item_total = u_price * item.quantity
@@ -1337,9 +1384,11 @@ def dispense_medicines(
             "strength": med.strength,
             "dosage_form": med.dosage_form,
             "batch_no": batch_str,
+            "batch_id": allocated_batches[0][0].id if allocated_batches else None,
             "quantity": item.quantity,
             "unit_price": u_price,
             "total_price": item_total,
+            "deducted_batches": deducted_meta,
         })
 
         # Log movement
@@ -1354,7 +1403,7 @@ def dispense_medicines(
             batch_no=batch_str,
             reference_no=dispense_id,
             notes=f"Dispensed to Patient: {payload.patient_name}",
-            performed_by="Pharmacist",
+            performed_by=current_user.full_name or "Pharmacist",
         )
         db.add(mov)
 
@@ -1392,6 +1441,10 @@ def dispense_medicines(
             "unitPrice": it["unit_price"],
             "discount": 0,
             "total": it["total_price"],
+            "medicine_id": it["medicine_id"],
+            "batch_number": it.get("batch_no"),
+            "batch_id": it.get("batch_id"),
+            "deducted_batches": it.get("deducted_batches", []),
         }
         for idx, it in enumerate(dispensed_items_detail)
     ]
@@ -1404,6 +1457,7 @@ def dispense_medicines(
         time=time_str,
         due_date=date_str,
         invoice_type="Pharmacy",
+        stock_deducted=True,
         patient_id=payload.patient_id or "WALK-IN",
         patient_name=payload.patient_name or "Walk-in Patient",
         items=invoice_line_items,

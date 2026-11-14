@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Float, Integer, JSON, DateTime, ForeignKey
+from sqlalchemy import Column, String, Float, Integer, JSON, DateTime, ForeignKey, Boolean
 from datetime import datetime
 from app.db.base import Base
 
@@ -12,6 +12,7 @@ class Invoice(Base):
     time = Column(String, nullable=True)  # '10:30 AM'
     due_date = Column(String, nullable=True)  # '2026-10-26'
     invoice_type = Column(String, default="Consultation")  # 'Consultation', 'Procedure', 'Medicines', etc.
+    stock_deducted = Column(Boolean, default=False, nullable=True)
 
     patient_id = Column(String, nullable=True, index=True)
     patient_name = Column(String, nullable=False, index=True)

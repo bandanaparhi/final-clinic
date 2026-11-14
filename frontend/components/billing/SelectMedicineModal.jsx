@@ -32,6 +32,7 @@ export default function SelectMedicineModal({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedMed, setSelectedMed] = useState(null);
+  const [selectedBatch, setSelectedBatch] = useState(null);
   const [quantity, setQuantity] = useState(1);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [customDosage, setCustomDosage] = useState('1 tab after meals');
@@ -79,6 +80,8 @@ export default function SelectMedicineModal({
 
   const handleSelectMedicineRow = (med) => {
     setSelectedMed(med);
+    const firstBatch = (med?.batches && med.batches.length > 0) ? med.batches[0] : null;
+    setSelectedBatch(firstBatch);
   };
 
   const handleConfirmAdd = (medToUse) => {
@@ -90,6 +93,10 @@ export default function SelectMedicineModal({
     const pct = Math.max(0, Math.min(100, Number(discountPercent) || 0));
     const discountAmt = Math.round((qty * unitPrice * pct) / 100);
 
+    const activeBatch = selectedBatch || (med.batches && med.batches.length > 0 ? med.batches[0] : null);
+    const batchNum = activeBatch?.batch_number || activeBatch?.batchNumber || med.batch_no || med.batchNumber || '';
+    const batchId = activeBatch?.id || null;
+
     const lineItem = {
       id: Date.now(),
       description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'}) · ${med.unit || 'Strip'}`,
@@ -100,6 +107,10 @@ export default function SelectMedicineModal({
       discount: discountAmt,
       total: Math.max(0, qty * unitPrice - discountAmt),
       medicineId: med.id,
+      medicine_id: med.id,
+      batch_number: batchNum,
+      batch_no: batchNum,
+      batch_id: batchId,
       sku: med.sku,
       dosageInstructions: customDosage || 'As directed by physician',
       genericName: med.genericName,
@@ -107,6 +118,7 @@ export default function SelectMedicineModal({
 
     onAddMedicine(lineItem);
     setSelectedMed(null);
+    setSelectedBatch(null);
     setQuantity(1);
     setDiscountPercent(0);
     onClose();
@@ -277,6 +289,31 @@ export default function SelectMedicineModal({
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
+              {/* Batch Selector if multiple batches exist */}
+              {selectedMed.batches && selectedMed.batches.length > 1 ? (
+                <div className="flex items-center gap-1 text-xs">
+                  <span className="text-slate-500 text-[11px] font-medium">Batch:</span>
+                  <select
+                    value={selectedBatch?.id || selectedBatch?.batch_number || ''}
+                    onChange={(e) => {
+                      const found = selectedMed.batches.find((b) => (b.id || b.batch_number) === e.target.value);
+                      if (found) setSelectedBatch(found);
+                    }}
+                    className="px-2 py-1 text-xs border border-slate-200 rounded-md bg-white font-mono font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  >
+                    {selectedMed.batches.map((b) => (
+                      <option key={b.id || b.batch_number} value={b.id || b.batch_number}>
+                        {b.batch_number} ({b.batch_quantity ?? b.quantity ?? 0} in stock)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (selectedMed.batch_no || selectedMed.batches?.[0]?.batch_number) ? (
+                <span className="text-[11px] text-slate-500 font-mono">
+                  Batch: <strong>{selectedMed.batches?.[0]?.batch_number || selectedMed.batch_no}</strong>
+                </span>
+              ) : null}
+
               <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-slate-500 text-[11px]">Qty:</span>
                 <input

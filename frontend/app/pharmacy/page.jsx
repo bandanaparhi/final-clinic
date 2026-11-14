@@ -228,6 +228,8 @@ export default function PharmacyPage() {
         items: [
           {
             medicineId: dispenseData.medicineId,
+            batchNumber: dispenseData.batchNumber,
+            batchId: dispenseData.batchId,
             quantity: dispenseData.quantity,
             unitPrice: dispenseData.unitPrice,
           },

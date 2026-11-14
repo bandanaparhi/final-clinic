@@ -186,12 +186,16 @@ export default function DispenseMedicineDrawer({
     e.preventDefault();
     if (!validate()) return;
 
+    const chosenBatchNo = formData.batchNumber || currentMedicine?.batchNumber || 'BT-2026-001';
+    const chosenBatch = (currentMedicine?.batches || []).find((b) => (b.batch_number || b.batchNumber) === chosenBatchNo);
+
     onSubmitDispense({
       patientId: formData.patientId || 'WALK-IN',
       patientName: formData.patientName?.trim() || 'Walk-in Patient',
       medicineId: formData.medicineId,
       medicineName: currentMedicine?.name || 'Medicine',
-      batchNumber: currentMedicine?.batchNumber || 'BT-2026-001',
+      batchNumber: chosenBatchNo,
+      batchId: chosenBatch?.id || null,
       quantity: qty,
       unitPrice: unitPrice,
       discount: discount,
@@ -332,6 +336,27 @@ export default function DispenseMedicineDrawer({
               <div className="p-2.5 bg-emerald-50/60 border border-emerald-200/60 rounded-lg flex items-center justify-between text-xs text-emerald-800">
                 <span>Available in stock: <strong>{availableStock} {currentMedicine?.unit}s</strong></span>
                 <span className="font-mono text-[11px]">Batch: {currentMedicine?.batchNumber}</span>
+              </div>
+            )}
+
+            {/* Batch Selector if multiple batches exist */}
+            {currentMedicine?.batches && currentMedicine.batches.length > 1 && (
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Select Batch <span className="text-slate-400 font-normal">({currentMedicine.batches.length} batches available)</span>
+                </label>
+                <select
+                  name="batchNumber"
+                  value={formData.batchNumber || currentMedicine.batchNumber}
+                  onChange={handleChange}
+                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80] bg-white"
+                >
+                  {currentMedicine.batches.map((b) => (
+                    <option key={b.id || b.batch_number} value={b.batch_number}>
+                      Batch {b.batch_number} · Exp: {b.expiry_date || 'N/A'} · Avail: {b.batch_quantity ?? b.quantity ?? 0}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 

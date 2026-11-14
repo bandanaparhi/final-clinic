@@ -44,7 +44,7 @@ class InvoiceBase(BaseModel):
 
     patient_id: Optional[str] = None
     patientId: Optional[str] = None
-    patient_name: str = Field(..., example="Rahul Sharma")
+    patient_name: Optional[str] = None
     patientName: Optional[str] = None
     patient_phone: Optional[str] = None
     patientPhone: Optional[str] = None
@@ -85,6 +85,7 @@ class InvoiceBase(BaseModel):
     summary_service: Optional[str] = None
     summary_items: Optional[str] = None
     notes: Optional[str] = None
+    stock_deducted: Optional[bool] = False
     received_by: Optional[str] = None
     receivedBy: Optional[str] = None
     created_by_name: Optional[str] = None
@@ -180,6 +181,7 @@ class InvoiceResponse(BaseModel):
     summary_service: Optional[str] = None
     summary_items: Optional[str] = None
     notes: Optional[str] = None
+    stock_deducted: Optional[bool] = False
     received_by: Optional[str] = None
     receivedBy: Optional[str] = None
     created_by_name: Optional[str] = None

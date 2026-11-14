@@ -1339,6 +1339,8 @@ export async function dispenseMedicines(dispenseData) {
         medicine_id: item.medicineId || item.medicine_id,
         quantity: parseInt(item.quantity, 10),
         unit_price: item.unitPrice ? parseFloat(item.unitPrice) : undefined,
+        batch_id: item.batchId || item.batch_id || undefined,
+        batch_no: item.batchNumber || item.batch_no || item.batch_number || undefined,
       })),
       discount_amount: parseFloat(dispenseData.discountAmount || 0),
       payment_mode: dispenseData.paymentMode || 'Cash',

@@ -1,5 +1,5 @@
 from typing import List, Optional, Dict, Any
-from datetime import datetime
+from datetime import datetime, date
 import time
 import re
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -9,11 +9,12 @@ from sqlalchemy import or_, func, desc
 from app.db.session import get_db
 from app.models.billing import Invoice, Payment
 from app.models.service import ClinicalService
-from app.models.pharmacy import Medicine
+from app.models.pharmacy import Medicine, MedicineBatch, StockMovement
 from app.models.patient import Patient
 from app.models.auth import User
 from app.api.deps import require_permission
 from app.api.v1.endpoints.patients import generate_daily_patient_id
+from app.api.v1.endpoints.pharmacy import _enrich_medicine
 from app.core.cache import fast_cache
 from app.schemas.billing import (
     InvoiceCreate,
@@ -168,6 +169,7 @@ def format_invoice(inv: Invoice) -> Dict[str, Any]:
         "summary_service": summary_service,
         "summary_items": summary_items,
         "notes": inv.notes,
+        "stock_deducted": getattr(inv, "stock_deducted", False) or False,
         "created_by_id": getattr(inv, "created_by_id", None),
         "created_by_name": getattr(inv, "created_by_name", None) or "Kavita Sen",
         "created_by_role": getattr(inv, "created_by_role", None) or "receptionist",
@@ -1017,6 +1019,357 @@ def get_invoice_by_id(
     return format_invoice(inv)
 
 
+def deduct_invoice_inventory(
+    invoice: Invoice,
+    db: Session,
+    current_user_name: str = "Pharmacist",
+):
+    """
+    Performs atomic, batch-wise inventory deduction for all medicine items in an invoice.
+    Uses PostgreSQL row-level locking (with_for_update) to prevent overselling or race conditions.
+    Supports specific batch selection as well as FEFO (First Expiry First Out) allocation.
+    Deducts from paid stock (batch_quantity) while preserving separate free stock (free_quantity).
+    Logs an audit StockMovement record for each deduction and records deduction details on invoice items.
+    """
+    if getattr(invoice, "stock_deducted", False):
+        return  # Prevent double deduction
+
+    status_lower = (invoice.payment_status or "").lower()
+    if status_lower == "draft":
+        return  # Do not deduct stock for draft invoices
+
+    items = invoice.items or []
+    has_meds = any(
+        it.get("category") in ("Medicines", "Pharmacy") or
+        it.get("medicine_id") or it.get("medicineId")
+        for it in items
+    ) or bool(invoice.medicines)
+
+    if not has_meds:
+        return
+
+    updated_items = []
+    dispensed_records = []
+    touched_meds = set()
+
+    for item in items:
+        is_medicine = (
+            item.get("category") in ("Medicines", "Pharmacy") or
+            item.get("medicine_id") or item.get("medicineId")
+        )
+        if not is_medicine:
+            updated_items.append(item)
+            continue
+
+        qty_to_deduct = int(item.get("quantity") or 1)
+        if qty_to_deduct <= 0:
+            updated_items.append(item)
+            continue
+
+        # 1. Resolve Medicine
+        med = None
+        med_id = item.get("medicine_id") or item.get("medicineId")
+        if med_id:
+            med = db.query(Medicine).filter(Medicine.id == str(med_id)).first()
+
+        raw_id = str(item.get("id") or "")
+        if not med and raw_id.startswith("MED-"):
+            med = db.query(Medicine).filter(Medicine.id == raw_id).first()
+
+        desc = (item.get("description") or "").strip()
+        if not med and desc:
+            med = db.query(Medicine).filter(Medicine.name.ilike(desc)).first()
+            if not med:
+                clean_desc = re.sub(r'\(.*?\)', '', desc).strip()
+                if clean_desc:
+                    med = db.query(Medicine).filter(Medicine.name.ilike(f"{clean_desc}%")).first()
+            if not med:
+                # Try word match
+                first_word = desc.split()[0] if desc.split() else ""
+                if len(first_word) >= 3:
+                    med = db.query(Medicine).filter(Medicine.name.ilike(f"{first_word}%")).first()
+
+        if not med:
+            updated_items.append(item)
+            continue
+
+        prev_med_stock = med.stock_qty or 0
+
+        # 2. Resolve target batch(es) with row-level locking (with_for_update)
+        target_batch_id = item.get("batch_id") or item.get("batchId")
+        target_batch_no = item.get("batch_number") or item.get("batchNumber") or item.get("batch_no")
+
+        allocated_batches = []
+        rem_needed = qty_to_deduct
+
+        if target_batch_id:
+            batch = db.query(MedicineBatch).filter(
+                MedicineBatch.id == str(target_batch_id)
+            ).with_for_update().first()
+            if not batch:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Batch ID '{target_batch_id}' not found for medicine '{med.name}'",
+                )
+            if (batch.batch_quantity or 0) < rem_needed:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock for '{med.name}' (Batch: {batch.batch_number}). Available: {batch.batch_quantity}, Requested: {rem_needed}",
+                )
+            allocated_batches.append((batch, rem_needed))
+        elif target_batch_no:
+            batch = db.query(MedicineBatch).filter(
+                MedicineBatch.medicine_id == med.id,
+                MedicineBatch.batch_number == str(target_batch_no).strip()
+            ).with_for_update().first()
+            if not batch:
+                batch = db.query(MedicineBatch).filter(
+                    MedicineBatch.batch_number == str(target_batch_no).strip()
+                ).with_for_update().first()
+            if not batch:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Batch '{target_batch_no}' not found for medicine '{med.name}'",
+                )
+            if (batch.batch_quantity or 0) < rem_needed:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock for '{med.name}' (Batch: {batch.batch_number}). Available: {batch.batch_quantity}, Requested: {rem_needed}",
+                )
+            allocated_batches.append((batch, rem_needed))
+        else:
+            # FEFO Allocation (First Expiry First Out) among active batches with stock > 0
+            today = date.today()
+            candidate_batches = db.query(MedicineBatch).filter(
+                MedicineBatch.medicine_id == med.id,
+                MedicineBatch.batch_quantity > 0
+            ).order_by(MedicineBatch.expiry_date.asc().nullslast()).with_for_update().all()
+
+            non_expired = [b for b in candidate_batches if not b.expiry_date or b.expiry_date >= today]
+            batches_to_use = non_expired if non_expired else candidate_batches
+
+            total_available = sum(b.batch_quantity or 0 for b in batches_to_use)
+            if total_available < rem_needed:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock for '{med.name}'. Total Available: {total_available}, Requested: {rem_needed}",
+                )
+
+            for b in batches_to_use:
+                if rem_needed <= 0:
+                    break
+                avail = b.batch_quantity or 0
+                if avail <= 0:
+                    continue
+                take = min(rem_needed, avail)
+                allocated_batches.append((b, take))
+                rem_needed -= take
+
+            if rem_needed > 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock for '{med.name}'. Required: {qty_to_deduct}, Available: {total_available}",
+                )
+
+        # 3. Perform deductions on the allocated batches
+        deducted_batches_meta = []
+        for batch, take_qty in allocated_batches:
+            batch.batch_quantity = max(0, (batch.batch_quantity or 0) - take_qty)
+
+            p_cost = float(batch.purchase_price or 0.0)
+            p_mrp = float(batch.selling_price or batch.mrp or 0.0)
+            batch.total_cost = round(batch.batch_quantity * p_cost, 2)
+            batch.total_mrp = round(batch.batch_quantity * p_mrp, 2)
+            batch.margin_percent = round(((batch.total_mrp - batch.total_cost) / batch.total_mrp * 100), 2) if batch.total_mrp > 0 else 0.0
+
+            if batch.total_quantity <= 0:
+                batch.stock_status = "Out of Stock"
+            elif batch.total_quantity <= (batch.minimum_stock_level or 20):
+                batch.stock_status = "Low Stock"
+            else:
+                batch.stock_status = "Active"
+
+            deducted_batches_meta.append({
+                "batch_id": batch.id,
+                "batch_number": batch.batch_number,
+                "quantity": take_qty,
+                "medicine_id": med.id,
+                "unit_cost": p_cost,
+                "unit_mrp": p_mrp,
+            })
+
+            mov_id = f"MOV-{int(time.time()*1000)}-{batch.id[:6]}-{take_qty}"
+            mov = StockMovement(
+                id=mov_id,
+                medicine_id=med.id,
+                medicine_name=med.name,
+                movement_type="Dispensed / Billing",
+                quantity_change=-take_qty,
+                previous_stock=prev_med_stock,
+                new_stock=max(0, prev_med_stock - take_qty),
+                batch_no=batch.batch_number,
+                reference_no=invoice.invoice_number,
+                notes=f"Dispensed via Invoice {invoice.invoice_number} to Patient: {invoice.patient_name}",
+                performed_by=current_user_name,
+                created_at=datetime.utcnow(),
+            )
+            db.add(mov)
+
+        touched_meds.add(med)
+
+        item_copy = dict(item)
+        item_copy["medicine_id"] = med.id
+        item_copy["medicineId"] = med.id
+        item_copy["deducted_batches"] = deducted_batches_meta
+        if allocated_batches:
+            item_copy["batch_number"] = allocated_batches[0][0].batch_number
+            item_copy["batch_id"] = allocated_batches[0][0].id
+        updated_items.append(item_copy)
+
+        dispensed_records.append({
+            "medicine_id": med.id,
+            "name": med.name,
+            "quantity": qty_to_deduct,
+            "unit_price": item.get("unitPrice") or item.get("unit_price") or float(med.selling_price or 0.0),
+            "total_price": item.get("total") or 0.0,
+            "batch_number": ", ".join([b[0].batch_number for b in allocated_batches]),
+            "deducted_batches": deducted_batches_meta,
+        })
+
+    for med in touched_meds:
+        _enrich_medicine(med)
+
+    invoice.items = updated_items
+    if dispensed_records:
+        invoice.medicines = dispensed_records
+    invoice.stock_deducted = True
+
+
+def restore_invoice_inventory(
+    invoice: Invoice,
+    db: Session,
+    current_user_name: str = "Pharmacist",
+    reason: str = "Invoice Cancelled",
+):
+    """
+    Restores dispensed medicine stock back into PostgreSQL batches when an invoice is cancelled.
+    Restores the exact quantities back to the specific batches from which they were deducted.
+    Recalculates batch valuations, medicine stock totals, and logs an audit StockMovement.
+    Prevents duplicate restorations if cancellation is repeated.
+    """
+    if not getattr(invoice, "stock_deducted", False):
+        return  # Nothing to restore or already restored
+
+    items = invoice.items or []
+    medicines = invoice.medicines or []
+    to_restore = []
+
+    for item in items:
+        deducted = item.get("deducted_batches") or []
+        for d in deducted:
+            to_restore.append({
+                "batch_id": d.get("batch_id"),
+                "batch_number": d.get("batch_number"),
+                "medicine_id": d.get("medicine_id"),
+                "quantity": int(d.get("quantity") or 0),
+            })
+
+    if not to_restore:
+        for m in medicines:
+            deducted = m.get("deducted_batches") or []
+            if deducted:
+                for d in deducted:
+                    to_restore.append({
+                        "batch_id": d.get("batch_id"),
+                        "batch_number": d.get("batch_number"),
+                        "medicine_id": d.get("medicine_id"),
+                        "quantity": int(d.get("quantity") or 0),
+                    })
+            else:
+                to_restore.append({
+                    "batch_id": m.get("batch_id"),
+                    "batch_number": m.get("batch_number") or m.get("batch_no"),
+                    "medicine_id": m.get("medicine_id") or m.get("id"),
+                    "quantity": int(m.get("quantity") or 1),
+                })
+
+    if not to_restore:
+        for item in items:
+            if item.get("category") in ("Medicines", "Pharmacy") or item.get("medicine_id"):
+                to_restore.append({
+                    "batch_id": item.get("batch_id"),
+                    "batch_number": item.get("batch_number") or item.get("batch_no"),
+                    "medicine_id": item.get("medicine_id") or item.get("medicineId") or item.get("id"),
+                    "quantity": int(item.get("quantity") or 1),
+                })
+
+    touched_medicines = set()
+
+    for entry in to_restore:
+        b_id = entry.get("batch_id")
+        b_no = entry.get("batch_number")
+        med_id = str(entry.get("medicine_id") or "")
+        qty = entry.get("quantity", 0)
+        if qty <= 0:
+            continue
+
+        batch = None
+        if b_id:
+            batch = db.query(MedicineBatch).filter(MedicineBatch.id == str(b_id)).with_for_update().first()
+        if not batch and b_no and med_id:
+            batch = db.query(MedicineBatch).filter(
+                MedicineBatch.medicine_id == med_id,
+                MedicineBatch.batch_number == str(b_no).strip()
+            ).with_for_update().first()
+        if not batch and med_id:
+            batch = db.query(MedicineBatch).filter(
+                MedicineBatch.medicine_id == med_id
+            ).order_by(MedicineBatch.created_at.desc()).with_for_update().first()
+
+        if batch:
+            med = db.query(Medicine).filter(Medicine.id == batch.medicine_id).first()
+            prev_stock = med.stock_qty if med else 0
+
+            batch.batch_quantity = (batch.batch_quantity or 0) + qty
+            p_cost = float(batch.purchase_price or 0.0)
+            p_mrp = float(batch.selling_price or batch.mrp or 0.0)
+            batch.total_cost = round(batch.batch_quantity * p_cost, 2)
+            batch.total_mrp = round(batch.batch_quantity * p_mrp, 2)
+            batch.margin_percent = round(((batch.total_mrp - batch.total_cost) / batch.total_mrp * 100), 2) if batch.total_mrp > 0 else 0.0
+
+            if batch.total_quantity <= 0:
+                batch.stock_status = "Out of Stock"
+            elif batch.total_quantity <= (batch.minimum_stock_level or 20):
+                batch.stock_status = "Low Stock"
+            else:
+                batch.stock_status = "Active"
+
+            if med:
+                touched_medicines.add(med)
+
+            mov_id = f"MOV-RET-{int(time.time()*1000)}-{batch.id[:6]}-{qty}"
+            mov = StockMovement(
+                id=mov_id,
+                medicine_id=batch.medicine_id,
+                medicine_name=med.name if med else "Medicine",
+                movement_type="Return / Invoice Cancelled",
+                quantity_change=+qty,
+                previous_stock=prev_stock,
+                new_stock=prev_stock + qty,
+                batch_no=batch.batch_number,
+                reference_no=invoice.invoice_number,
+                notes=f"Restored stock from cancelled invoice {invoice.invoice_number}. Reason: {reason}",
+                performed_by=current_user_name,
+                created_at=datetime.utcnow(),
+            )
+            db.add(mov)
+
+    for med in touched_medicines:
+        _enrich_medicine(med)
+
+    invoice.stock_deducted = False
+
+
 @router.post("", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 def create_invoice(
@@ -1069,7 +1422,8 @@ def create_invoice(
             subtotal += raw_line
             total_discount += disc_amt
 
-            processed_items.append({
+            item_data = dict(item)
+            item_data.update({
                 "id": item.get("id") or idx,
                 "description": item.get("description") or "Item",
                 "category": item.get("category") or "Consultation",
@@ -1080,7 +1434,13 @@ def create_invoice(
                 "discount_percent": disc_pct,
                 "discountPercent": disc_pct,
                 "total": net_line,
+                "medicine_id": item.get("medicine_id") or item.get("medicineId"),
+                "medicineId": item.get("medicineId") or item.get("medicine_id"),
+                "batch_number": item.get("batch_number") or item.get("batchNumber") or item.get("batch_no"),
+                "batch_no": item.get("batch_no") or item.get("batch_number") or item.get("batchNumber"),
+                "batch_id": item.get("batch_id") or item.get("batchId"),
             })
+            processed_items.append(item_data)
         items = processed_items
     else:
         # Fallback to legacy services / medicines if provided
@@ -1135,16 +1495,22 @@ def create_invoice(
     # Payments & Status derivation
     p_status = payload.status or payload.payment_status or "Paid"
     amt_paid = round(payload.amountPaid if payload.amountPaid is not None else (payload.amount_paid or 0.0), 2)
-    if p_status == "Paid" and amt_paid == 0.0:
-        amt_paid = total_val
+    
+    if (p_status or "").lower() == "draft":
+        p_status = "Draft"
+        amt_paid = 0.0
+        balance_due = total_val
+    else:
+        if p_status == "Paid" and amt_paid == 0.0:
+            amt_paid = total_val
 
-    balance_due = max(0.0, round(total_val - amt_paid, 2))
-    if balance_due <= 0.01 and amt_paid > 0:
-        p_status = "Paid"
-    elif amt_paid > 0:
-        p_status = "Partially Paid"
-    elif p_status != "Cancelled" and p_status != "Refunded":
-        p_status = "Pending"
+        balance_due = max(0.0, round(total_val - amt_paid, 2))
+        if balance_due <= 0.01 and amt_paid > 0:
+            p_status = "Paid"
+        elif amt_paid > 0:
+            p_status = "Partially Paid"
+        elif p_status not in ("Cancelled", "Refunded", "Draft"):
+            p_status = "Pending"
 
     p_method = payload.paymentMethod or payload.payment_method or payload.payment_mode or "Cash"
     p_ref = payload.transactionReference or payload.transaction_reference or ""
@@ -1301,11 +1667,16 @@ def create_invoice(
         )
         db.add(payment_record)
 
+    # Deduct inventory for confirmed billing (non-draft)
+    staff_dispenser = current_user.full_name if current_user else (staff_name or "Pharmacist")
+    deduct_invoice_inventory(invoice, db, current_user_name=staff_dispenser)
+
     db.commit()
     db.refresh(invoice)
     fast_cache.invalidate_prefix("patients")
     fast_cache.invalidate_prefix("billing")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("pharmacy")
     fast_cache.invalidate_prefix("appointments")
     return format_invoice(invoice)
 
@@ -1380,10 +1751,16 @@ def update_invoice(
     if payload.transaction_reference:
         inv.transaction_reference = payload.transaction_reference
 
+    # If invoice was previously draft and is now confirmed/paid, deduct inventory
+    if not getattr(inv, "stock_deducted", False) and (inv.payment_status or "").lower() != "draft":
+        staff_dispenser = current_user.full_name if current_user else "Pharmacist"
+        deduct_invoice_inventory(inv, db, current_user_name=staff_dispenser)
+
     db.commit()
     db.refresh(inv)
     fast_cache.invalidate_prefix("billing")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("pharmacy")
     return format_invoice(inv)
 
 
@@ -1512,12 +1889,19 @@ def cancel_invoice(
             detail=f"Invoice '{invoice_id}' not found",
         )
 
+    if inv.payment_status == "Cancelled":
+        return format_invoice(inv)
+
+    staff_name = current_user.full_name if current_user else "Pharmacist"
+    restore_invoice_inventory(inv, db, current_user_name=staff_name, reason=payload.reason or "Invoice Cancelled")
+
     inv.payment_status = "Cancelled"
     inv.notes = f"{inv.notes or ''} [Cancelled: {payload.reason}]".strip()
     db.commit()
     db.refresh(inv)
     fast_cache.invalidate_prefix("billing")
     fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("pharmacy")
     return format_invoice(inv)
 
 
