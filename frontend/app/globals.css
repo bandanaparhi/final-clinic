@@ -86,3 +86,14 @@ html {
     font-size: 16px;
   }
 }
+
+/* Isolated Prescription Printing Engine */
+@media print {
+  body.prescription-print-open > *:not(#rx-modal-portal) {
+    display: none !important;
+    visibility: hidden !important;
+    height: 0 !important;
+    max-height: 0 !important;
+    overflow: hidden !important;
+  }
+}

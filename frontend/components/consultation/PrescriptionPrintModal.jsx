@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Printer,
   X,
@@ -47,6 +48,28 @@ export default function PrescriptionPrintModal({
 
   // Density mode: 'normal' | 'compact'
   const [density, setDensity] = useState('normal');
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('prescription-print-open');
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isOpen) {
+      document.body.classList.add('prescription-print-open');
+    } else {
+      document.body.classList.remove('prescription-print-open');
+    }
+    return () => {
+      document.body.classList.remove('prescription-print-open');
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (isAbhishekAnand) {
@@ -61,12 +84,16 @@ export default function PrescriptionPrintModal({
       if (e.key === 'Escape' && isOpen) {
         onClose();
       }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'p' && isOpen) {
+        e.preventDefault();
+        handlePrint();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen || !consultation) return null;
+  if (!isOpen || !consultation || !mounted) return null;
 
   const vitals = consultation.vitals || {};
   const examination = consultation.examination || {};
@@ -122,130 +149,29 @@ export default function PrescriptionPrintModal({
         hour12: true,
       });
 
-  // Isolated IFrame Print Handler (Guarantees zero background bleed, clean 1-page A4 output)
+  // Bulletproof Prescription Print Handler
   const handlePrint = () => {
-    const printContent = document.getElementById('printable-prescription-wrapper');
-    if (!printContent) {
-      window.print();
-      return;
+    if (typeof document !== 'undefined') {
+      document.body.classList.add('prescription-print-open');
     }
-
-    try {
-      let iframe = document.getElementById('rx-print-isolated-iframe');
-      if (iframe) {
-        iframe.remove();
-      }
-      iframe = document.createElement('iframe');
-      iframe.id = 'rx-print-isolated-iframe';
-      iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
-      iframe.style.border = '0';
-      iframe.style.zIndex = '-9999';
-      iframe.style.visibility = 'hidden';
-      document.body.appendChild(iframe);
-
-      const doc = iframe.contentDocument || iframe.contentWindow.document;
-
-      // Extract all stylesheets and style tags
-      const styles = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
-        .map((el) => el.outerHTML)
-        .join('\n');
-
-      const printHtml = `
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-          <meta charset="utf-8" />
-          <title>Prescription_${String(patientName).replace(/\\s+/g, '_')}_${String(patientUhid)}</title>
-          ${styles}
-          <style>
-            @page {
-              size: A4 portrait;
-              margin: 0;
-            }
-            *, *::before, *::after {
-              box-sizing: border-box;
-              -webkit-print-color-adjust: exact !important;
-              print-color-adjust: exact !important;
-            }
-            html, body {
-              margin: 0 !important;
-              padding: 0 !important;
-              background: #ffffff !important;
-              width: 210mm !important;
-              height: 297mm !important;
-              max-height: 297mm !important;
-              overflow: hidden !important;
-              font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            }
-            #printable-prescription-wrapper {
-              width: 210mm !important;
-              height: 297mm !important;
-              max-height: 297mm !important;
-              margin: 0 !important;
-              padding: 0 !important;
-              position: relative !important;
-              box-shadow: none !important;
-              border: none !important;
-              border-radius: 0 !important;
-              overflow: hidden !important;
-              background: #ffffff !important;
-              page-break-inside: avoid !important;
-              page-break-after: avoid !important;
-            }
-            .print-hide {
-              display: none !important;
-            }
-          </style>
-        </head>
-        <body>
-          ${printContent.outerHTML}
-        </body>
-        </html>
-      `;
-
-      doc.open();
-      doc.write(printHtml);
-      doc.close();
-
-      const triggerPrint = () => {
-        try {
-          iframe.contentWindow.focus();
-          iframe.contentWindow.print();
-        } catch (err) {
-          console.warn('Iframe print failed, falling back to window.print():', err);
-          window.print();
-        }
-      };
-
-      // Ensure template background image has loaded inside iframe
-      const iframeImg = doc.querySelector('img');
-      if (iframeImg && !iframeImg.complete) {
-        iframeImg.onload = () => setTimeout(triggerPrint, 80);
-        iframeImg.onerror = () => triggerPrint();
-        setTimeout(triggerPrint, 400);
-      } else {
-        setTimeout(triggerPrint, 200);
-      }
-    } catch (e) {
-      console.error('Error during iframe printing, falling back to window.print():', e);
-      window.print();
-    }
+    window.print();
   };
 
-  return (
-    <div id="rx-modal-root">
-      {/* Global Fallback Print Stylesheet */}
+  const modalContent = (
+    <div id="rx-modal-portal">
+      {/* Isolated Prescription Print Stylesheet */}
       <style
         dangerouslySetInnerHTML={{
           __html: `
             @media print {
               @page {
                 size: A4 portrait;
-                margin: 0;
+                margin: 0 !important;
+              }
+              *, *::before, *::after {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                box-sizing: border-box !important;
               }
               html, body {
                 margin: 0 !important;
@@ -253,52 +179,92 @@ export default function PrescriptionPrintModal({
                 background: #ffffff !important;
                 width: 210mm !important;
                 height: 297mm !important;
-                max-height: 297mm !important;
+                min-height: 297mm !important;
+                overflow: visible !important;
+              }
+              /* 1. HIDE ENTIRE BACKGROUND APPLICATION (Sidebar, Header, Main, Consultation Screen) */
+              body > *:not(#rx-modal-portal) {
+                display: none !important;
+                visibility: hidden !important;
+                height: 0 !important;
+                max-height: 0 !important;
                 overflow: hidden !important;
               }
-              body > *:not(#rx-modal-root) {
-                display: none !important;
+              /* 2. ISOLATE PORTAL TO TOP-LEFT 210mm x 297mm */
+              #rx-modal-portal {
+                display: block !important;
+                visibility: visible !important;
+                position: absolute !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 210mm !important;
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                z-index: 9999999 !important;
+                overflow: hidden !important;
               }
               #rx-modal-backdrop {
+                display: block !important;
+                visibility: visible !important;
                 position: static !important;
                 background: transparent !important;
                 backdrop-filter: none !important;
                 -webkit-backdrop-filter: none !important;
                 padding: 0 !important;
                 margin: 0 !important;
+                width: 210mm !important;
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
                 overflow: visible !important;
               }
               #rx-modal-card {
+                display: block !important;
+                visibility: visible !important;
                 position: static !important;
                 border: none !important;
                 box-shadow: none !important;
-                max-width: none !important;
-                max-height: none !important;
-                overflow: visible !important;
-                margin: 0 !important;
-                padding: 0 !important;
-              }
-              #printable-prescription-wrapper {
-                position: absolute !important;
-                left: 0 !important;
-                top: 0 !important;
                 width: 210mm !important;
                 height: 297mm !important;
+                min-height: 297mm !important;
                 max-height: 297mm !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                box-shadow: none !important;
+                overflow: hidden !important;
+                background: #ffffff !important;
+              }
+              #printable-prescription-wrapper {
+                display: block !important;
+                visibility: visible !important;
+                position: relative !important;
+                width: 210mm !important;
+                height: 297mm !important;
+                min-height: 297mm !important;
+                max-height: 297mm !important;
+                margin: 0 auto !important;
+                padding: 0 !important;
                 border: none !important;
+                box-shadow: none !important;
                 border-radius: 0 !important;
                 overflow: hidden !important;
-                -webkit-print-color-adjust: exact !important;
-                print-color-adjust: exact !important;
                 background: #ffffff !important;
                 page-break-inside: avoid !important;
                 page-break-after: avoid !important;
               }
-              .print-hide {
+              /* 3. HIDE MODAL UI CONTROLS */
+              #rx-modal-header,
+              #rx-modal-footer,
+              .print\\:hidden,
+              button,
+              header,
+              aside,
+              nav {
                 display: none !important;
+                visibility: hidden !important;
               }
             }
           `,
@@ -318,7 +284,7 @@ export default function PrescriptionPrintModal({
           {/* ===================================================================== */}
           {/* MODAL TOOLBAR (Hidden during print)                                   */}
           {/* ===================================================================== */}
-          <div className="px-3.5 sm:px-5 py-3 bg-slate-100 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2.5 print:hidden">
+          <div id="rx-modal-header" className="px-3.5 sm:px-5 py-3 bg-slate-100 border-b border-slate-300 flex flex-wrap items-center justify-between gap-2.5 print:hidden">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-teal-100 border border-teal-300 flex items-center justify-center text-[#087E80] shrink-0 shadow-xs">
                 <Printer className="w-4 h-4 stroke-[2.5]" />
@@ -1102,7 +1068,7 @@ export default function PrescriptionPrintModal({
           {/* ===================================================================== */}
           {/* MODAL FOOTER (Hidden during print)                                   */}
           {/* ===================================================================== */}
-          <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between print:hidden">
+          <div id="rx-modal-footer" className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between print:hidden">
             <div className="text-xs text-slate-600 font-medium hidden sm:block">
               {templateStyle === 'abhishek' ? (
                 <span className="text-[#087E80] font-bold">
@@ -1135,4 +1101,6 @@ export default function PrescriptionPrintModal({
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 }
