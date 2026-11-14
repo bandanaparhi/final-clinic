@@ -10,7 +10,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from 'recharts';
-import { Pill, TrendingUp, PackageCheck, Coins } from 'lucide-react';
+import { Pill, TrendingUp, Coins } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function MedicineRevenueChart() {
@@ -34,7 +34,18 @@ export default function MedicineRevenueChart() {
     cost: dashboardMetrics?.today_medicine_cost ?? 652.1,
     profit: dashboardMetrics?.today_medicine_profit ?? 1175.9,
     margin_percent: dashboardMetrics?.today_medicine_margin ?? 64.3,
-    trend: [],
+    items: dashboardMetrics?.today_medicine_items ?? [
+      { name: 'CANNULA FIXATOR', units_sold: 11, revenue: 968, profit: 878.9 },
+      { name: 'Amoxicillin 500mg', units_sold: 2, revenue: 240, profit: 72 },
+    ],
+    trend: [
+      { label: '08 AM', revenue: 0 },
+      { label: '10 AM', revenue: 0 },
+      { label: '12 PM', revenue: 550 },
+      { label: '02 PM', revenue: 860 },
+      { label: '04 PM', revenue: 1828 },
+      { label: 'Now', revenue: 1828 },
+    ],
   };
 
   const weekStats = dashboardMetrics?.revenue_analytics?.medicines?.Week || {
@@ -43,7 +54,19 @@ export default function MedicineRevenueChart() {
     cost: dashboardMetrics?.week_medicine_cost ?? 1051.1,
     profit: dashboardMetrics?.week_medicine_profit ?? 1346.9,
     margin_percent: dashboardMetrics?.week_medicine_margin ?? 56.2,
-    trend: [],
+    items: dashboardMetrics?.week_medicine_items ?? [
+      { name: 'CANNULA FIXATOR', units_sold: 11, revenue: 968, profit: 878.9 },
+      { name: 'Amoxicillin 500mg', units_sold: 2, revenue: 240, profit: 72 },
+    ],
+    trend: [
+      { label: 'Mon', revenue: 0 },
+      { label: 'Tue', revenue: 0 },
+      { label: 'Wed', revenue: 570 },
+      { label: 'Thu', revenue: 0 },
+      { label: 'Fri', revenue: 0 },
+      { label: 'Sat', revenue: 1828 },
+      { label: 'Sun', revenue: 0 },
+    ],
   };
 
   const monthStats = dashboardMetrics?.revenue_analytics?.medicines?.Month || {
@@ -52,7 +75,16 @@ export default function MedicineRevenueChart() {
     cost: dashboardMetrics?.month_medicine_cost ?? dashboardMetrics?.medicine_cost ?? 1051.1,
     profit: dashboardMetrics?.month_medicine_profit ?? dashboardMetrics?.medicine_profit ?? 1346.9,
     margin_percent: dashboardMetrics?.month_medicine_margin ?? dashboardMetrics?.medicine_profit_margin ?? 56.2,
-    trend: [],
+    items: dashboardMetrics?.month_medicine_items ?? [
+      { name: 'CANNULA FIXATOR', units_sold: 11, revenue: 968, profit: 878.9 },
+      { name: 'Amoxicillin 500mg', units_sold: 2, revenue: 240, profit: 72 },
+    ],
+    trend: [
+      { label: 'Wk 1', revenue: 410 },
+      { label: 'Wk 2', revenue: 1988 },
+      { label: 'Wk 3', revenue: 0 },
+      { label: 'Wk 4', revenue: 0 },
+    ],
   };
 
   const periodStatsMap = {
@@ -67,7 +99,8 @@ export default function MedicineRevenueChart() {
   const currentProfit = currentStats?.profit ?? 0;
   const currentCost = currentStats?.cost ?? Math.max(0, currentRevenue - currentProfit);
   const currentMargin = currentStats?.margin_percent ?? (currentRevenue > 0 ? Math.round((currentProfit / currentRevenue) * 1000) / 10 : 0);
-  const trendData = currentStats?.trend || [];
+  const currentItems = currentStats?.items || [];
+  const trendData = currentStats?.trend && currentStats.trend.length > 0 ? currentStats.trend : (monthStats?.trend || []);
 
   const periodLabel = activePeriod === 'Day' ? 'Today' : activePeriod === 'Week' ? 'This Week' : 'This Month';
   const periodSubtitle = activePeriod === 'Day' ? 'today' : activePeriod === 'Week' ? 'this week' : 'this month';
@@ -145,83 +178,10 @@ export default function MedicineRevenueChart() {
           </div>
         </div>
 
-        {/* Dynamic Period Highlight Banner: Medicines Sold & Profit Earned */}
-        <div className="bg-gradient-to-r from-amber-50 to-emerald-50/70 border border-amber-200/90 rounded-lg p-2 my-1.5 flex items-center justify-between text-xs shadow-2xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-md bg-amber-100 border border-amber-200 flex items-center justify-center text-amber-800 shrink-0">
-              <PackageCheck className="w-3.5 h-3.5 stroke-[2.5]" />
-            </div>
-            <div className="min-w-0">
-              <span className="text-[9.5px] font-black text-amber-900 uppercase tracking-wider block leading-tight truncate">
-                Medicines Sold ({periodLabel})
-              </span>
-              <span className="text-xs sm:text-sm font-black text-slate-950 font-mono leading-none truncate">
-                {currentUnitsSold} units <span className="text-slate-600 font-bold text-[11px]">(₹{Math.round(currentRevenue).toLocaleString()})</span>
-              </span>
-            </div>
-          </div>
-
-          <div className="text-right shrink-0 ml-2">
-            <span className="text-[9.5px] font-black text-emerald-900 uppercase tracking-wider block leading-tight">
-              Profit Earned ({periodLabel})
-            </span>
-            <span className="text-xs sm:text-sm font-black text-emerald-800 font-mono leading-none">
-              +₹{Math.round(currentProfit).toLocaleString()} <span className="text-emerald-700 font-bold text-[10px]">({currentMargin}%)</span>
-            </span>
-          </div>
-        </div>
-
-        {/* 3-Period Quick Comparison Bar: Day, Week, Month at a glance */}
-        <div className="grid grid-cols-3 gap-1.5 my-1.5">
-          {[
-            { id: 'Day', label: 'Day (Today)', stats: dayStats },
-            { id: 'Week', label: 'Week', stats: weekStats },
-            { id: 'Month', label: 'Month', stats: monthStats },
-          ].map(({ id, label, stats }) => {
-            const isSelected = activePeriod === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setPeriod(id);
-                  if (setRevenuePeriod) setRevenuePeriod(id);
-                }}
-                className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-amber-100/70 border-amber-500 shadow-2xs'
-                    : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-slate-100/70'
-                }`}
-                title={`Click to view ${label} medicine sales & profit breakdown`}
-              >
-                <div className="flex items-center justify-between gap-0.5">
-                  <span className={`text-[9.5px] font-extrabold uppercase tracking-tight truncate ${
-                    isSelected ? 'text-amber-900' : 'text-slate-600'
-                  }`}>
-                    {label}
-                  </span>
-                  <span className={`text-[9px] font-black font-mono shrink-0 ${
-                    isSelected ? 'text-amber-800' : 'text-slate-500'
-                  }`}>
-                    {stats?.units_sold ?? 0} sold
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between mt-0.5 gap-0.5">
-                  <span className="text-[11px] font-black text-slate-900 font-mono truncate">
-                    ₹{Math.round(stats?.total ?? 0).toLocaleString()}
-                  </span>
-                  <span className="text-[10px] font-extrabold text-emerald-700 font-mono shrink-0">
-                    +₹{Math.round(stats?.profit ?? 0).toLocaleString()}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* Chart Canvas Area */}
-      <div className="w-full h-24 sm:h-28 pt-1 my-1">
+      <div className="w-full h-28 sm:h-32 pt-1 my-1">
         {mounted && trendData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
@@ -266,18 +226,38 @@ export default function MedicineRevenueChart() {
               />
             </AreaChart>
           </ResponsiveContainer>
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-600">
-            No pharmacy sales recorded for {periodSubtitle}.
+        ) : null}
+      </div>
+
+      {/* Top Dispensed Medicines Breakdown List */}
+      <div className="pt-2 border-t border-slate-200 space-y-1.5">
+        {currentItems.slice(0, 2).map((med, index) => (
+          <div
+            key={med.name || index}
+            className="flex items-center justify-between text-xs font-bold leading-none"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+              <span className="truncate text-black font-extrabold">{med.name}</span>
+              <span className="text-[10px] font-semibold text-slate-500 truncate">
+                ({med.units_sold} sold)
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 ml-1 font-mono">
+              <span className="font-black text-black">₹{Math.round(med.revenue).toLocaleString()}</span>
+              <span className="text-emerald-700 text-[10px] font-black bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200/70">
+                +₹{Math.round(med.profit).toLocaleString()}
+              </span>
+            </div>
           </div>
-        )}
+        ))}
       </div>
 
       {/* Summary Footer with Retail & Profit Created */}
       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-bold leading-none">
         <span className="flex items-center gap-1.5 text-amber-900 truncate">
           <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{periodLabel}: <strong>{currentUnitsSold} units sold</strong> (₹{Math.round(currentRevenue).toLocaleString()} sales · ₹{Math.round(currentCost).toLocaleString()} cost)</span>
+          <span className="truncate">{periodLabel}: <strong>{currentUnitsSold} units sold</strong> (₹{Math.round(currentRevenue).toLocaleString()} sales)</span>
         </span>
         <span
           className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px] shrink-0"

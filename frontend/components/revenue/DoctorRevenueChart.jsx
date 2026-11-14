@@ -187,55 +187,10 @@ export default function DoctorRevenueChart() {
             <span>2 Doctors On Duty</span>
           </div>
         </div>
-
-        {/* 3-Period Quick Comparison Bar */}
-        <div className="grid grid-cols-3 gap-1.5 my-1.5">
-          {[
-            { id: 'Day', label: 'Day (Today)', total: dayTotal },
-            { id: 'Week', label: 'Week', total: weekTotal },
-            { id: 'Month', label: 'Month', total: monthTotal },
-          ].map(({ id, label, total }) => {
-            const isSelected = activePeriod === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setPeriod(id);
-                  if (setRevenuePeriod) setRevenuePeriod(id);
-                }}
-                className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
-                  isSelected
-                    ? 'bg-teal-100/70 border-teal-500 shadow-2xs'
-                    : 'bg-slate-50 border-slate-200 hover:border-slate-300 hover:bg-slate-100/70'
-                }`}
-                title={`Click to view ${label} doctor revenue`}
-              >
-                <div className="flex items-center justify-between gap-0.5">
-                  <span className={`text-[9.5px] font-extrabold uppercase tracking-tight truncate ${
-                    isSelected ? 'text-teal-900' : 'text-slate-600'
-                  }`}>
-                    {label}
-                  </span>
-                </div>
-                <div className="flex items-baseline justify-between mt-0.5 gap-0.5">
-                  <span className="text-[11px] font-black text-slate-900 font-mono truncate">
-                    ₹{Math.round(total).toLocaleString()}
-                  </span>
-                  <span className={`text-[9px] font-bold ${
-                    isSelected ? 'text-teal-800' : 'text-slate-400'
-                  }`}>
-                    OPD
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
       </div>
 
       {/* Chart Canvas Area */}
-      <div className="w-full h-24 sm:h-28 pt-1 my-1">
+      <div className="w-full h-28 sm:h-32 pt-1 my-1">
         {mounted && chartData.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
