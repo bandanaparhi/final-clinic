@@ -22,7 +22,6 @@ import {
   CreditCard,
   UserCheck,
   Building2,
-  Users,
   Plus,
   UserPlus,
   Calendar,
@@ -218,15 +217,6 @@ function DashboardContent() {
                   >
                     <Plus className="w-4 h-4 stroke-[3]" />
                     <span>Book Appointment</span>
-                  </Link>
-                )}
-                {role !== 'receptionist' && hasPermission('patients:create') && (
-                  <Link
-                    href="/clients/create"
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs sm:text-sm font-black transition-colors"
-                  >
-                    <Users className="w-4 h-4 text-black" />
-                    <span>New UHID</span>
                   </Link>
                 )}
               </>
