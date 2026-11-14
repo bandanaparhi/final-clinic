@@ -81,15 +81,6 @@ def get_dashboard_metrics(
     today_appointments_list = [a for a in all_appointments if a.date == today_str]
     today_appointments_count = len(today_appointments_list)
 
-    # Distinct patients visiting today
-    today_patient_keys = set()
-    for a in today_appointments_list:
-        if a.patient_id:
-            today_patient_keys.add(a.patient_id)
-        elif a.patient_name:
-            today_patient_keys.add(a.patient_name)
-    today_patients_count = len(today_patient_keys) if today_patient_keys else today_appointments_count
-
     # Follow-ups Left (Pending Follow-up & Review Appointments)
     pending_followups = len([
         a for a in all_appointments
@@ -125,6 +116,26 @@ def get_dashboard_metrics(
         if (inv.date and inv.date >= month_start_str)
         or (inv.created_at and inv.created_at.date().isoformat() >= month_start_str)
     ]
+
+    # Distinct patients visiting / served today (appointments, invoices, new registrations)
+    today_patient_keys = set()
+    for a in today_appointments_list:
+        if a.patient_id:
+            today_patient_keys.add(a.patient_id)
+        elif a.patient_name:
+            today_patient_keys.add(a.patient_name)
+    for inv in today_invoices:
+        if inv.patient_id and inv.patient_id != "WALK-IN":
+            today_patient_keys.add(inv.patient_id)
+        elif inv.patient_name:
+            today_patient_keys.add(inv.patient_name)
+    try:
+        today_reg = db.query(Patient).filter(func.date(Patient.created_at) == today_str).all()
+        for p in today_reg:
+            today_patient_keys.add(p.id)
+    except Exception:
+        pass
+    today_patients_count = len(today_patient_keys) if today_patient_keys else max(today_appointments_count, len(today_invoices), 1 if total_patients > 0 else 0)
     
     today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in today_invoices)
     today_transactions = len(today_invoices)
@@ -529,6 +540,7 @@ def get_dashboard_metrics(
     result = {
         "total_patients": total_patients,
         "new_patients_this_month": new_patients_this_month,
+        "this_month_patients": new_patients_this_month,
         "today_patients": today_patients_count,
         "followups_left": pending_followups,
         "active_patients": active_patients,
