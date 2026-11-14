@@ -1006,9 +1006,11 @@ function ConsultationContent() {
       patient_age: patient?.age,
       patient_gender: patient?.gender,
       patient_phone: patient?.mobile,
-      doctor_name: consultingDoctor?.name || currentUser?.full_name,
+      doctor_name: consultingDoctor?.name || currentUser?.full_name || 'Dr. Abhishek Anand',
       chief_complaints: complaints,
       vitals,
+      examination,
+      investigations,
       diagnosis: {
         primary: diagnosisPrimary,
         secondary: (typeof diagnosisSecondary === 'string'
@@ -1036,6 +1038,8 @@ function ConsultationContent() {
     currentUser,
     complaints,
     vitals,
+    examination,
+    investigations,
     diagnosisPrimary,
     diagnosisSecondary,
     prescriptions,
@@ -1192,7 +1196,7 @@ function ConsultationContent() {
       setConsultationId(row.consultationObj.id);
       setTablePrintConsultation(row.consultationObj);
       const matchedDoc = (allDoctors || []).find((d) => d.id === row.doctorId || d.name === row.doctorName);
-      setTablePrintDoctor(matchedDoc || { id: row.doctorId, name: row.doctorName });
+      setTablePrintDoctor(matchedDoc || { id: row.doctorId, name: row.doctorName || 'Dr. Abhishek Anand', specialization: row.doctorSpecialty || 'Pediatric Surgery' });
       const matchedPt = (patientsDb || []).find((p) => p.id === row.patientId || p.name === row.patientName);
       setTablePrintPatient(matchedPt || { id: row.patientId, name: row.patientName, mobile: row.patientPhone });
       setIsPrintModalOpen(true);
@@ -2031,6 +2035,18 @@ function ConsultationContent() {
                   <History className="w-3.5 h-3.5 text-indigo-700 stroke-[2.5]" />
                   <span>History ({historyList.length})</span>
                 </button>
+
+                {/* Print Prescription Button */}
+                <button
+                  type="button"
+                  onClick={() => setIsPrintModalOpen(true)}
+                  className="px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                  title="Preview or print official prescription"
+                >
+                  <Printer className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span className="hidden sm:inline">Print Prescription</span>
+                  <span className="sm:hidden">Print</span>
+                </button>
               </div>
             </div>
           </div>
@@ -2718,9 +2734,10 @@ function ConsultationContent() {
                   type="button"
                   onClick={() => setIsPrintModalOpen(true)}
                   className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                  title="Print prescription"
                 >
                   <Printer className="w-4 h-4 stroke-[2.5]" />
-                  <span className="hidden xs:inline">View / Print Rx</span>
+                  <span className="hidden xs:inline">Print Prescription</span>
                   <span className="xs:hidden">Print Rx</span>
                 </button>
 
@@ -2769,6 +2786,16 @@ function ConsultationContent() {
         onClose={() => setIsHistoryDrawerOpen(false)}
         history={historyList}
         patient={patient}
+        onPrintPrescription={(record) => {
+          setTablePrintConsultation(record);
+          setTablePrintDoctor({
+            name: record.doctor_name || consultingDoctor?.name || 'Dr. Abhishek Anand',
+            specialization: 'Pediatric Surgery',
+          });
+          setTablePrintPatient(patient);
+          setIsHistoryDrawerOpen(false);
+          setIsPrintModalOpen(true);
+        }}
       />
 
       <ChangePatientModal

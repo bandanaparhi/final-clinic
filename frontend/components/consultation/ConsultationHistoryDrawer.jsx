@@ -13,6 +13,7 @@ import {
   ChevronUp,
   FileText,
   AlertCircle,
+  Printer,
 } from 'lucide-react';
 
 export default function ConsultationHistoryDrawer({
@@ -21,6 +22,7 @@ export default function ConsultationHistoryDrawer({
   history = [],
   patient,
   onSelectHistoricalPrescription,
+  onPrintPrescription,
 }) {
   const [expandedId, setExpandedId] = useState(null);
 
@@ -212,6 +214,21 @@ export default function ConsultationHistoryDrawer({
                             <p className="font-bold text-slate-800 mt-0.5 whitespace-pre-line">
                               {record.advice}
                             </p>
+                          </div>
+                        )}
+
+                        {/* Print Prescription Button */}
+                        {onPrintPrescription && (
+                          <div className="pt-2 border-t border-slate-200 flex items-center justify-end">
+                            <button
+                              type="button"
+                              onClick={() => onPrintPrescription(record)}
+                              className="px-3 py-1.5 rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                              title="Print prescription from this visit"
+                            >
+                              <Printer className="w-3.5 h-3.5 stroke-[2.5]" />
+                              <span>Print Prescription</span>
+                            </button>
                           </div>
                         )}
                       </div>
