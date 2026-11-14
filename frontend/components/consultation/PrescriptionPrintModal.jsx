@@ -764,23 +764,33 @@ export default function PrescriptionPrintModal({
                 </div>
 
                 {/* =============================================================== */}
-                {/* DOCTOR DIGITAL SIGNATURE OVERLAY                                */}
-                {/* Positioned right above "Dr Abhishek Anand" at bottom right      */}
+                {/* DOCTOR MANUAL SIGNATURE UNDERLINE & DETAILS                     */}
+                {/* Positioned right above the doctor details for manual pen sign   */}
                 {/* =============================================================== */}
                 <div
                   className="absolute text-center pointer-events-none z-20"
                   style={{
                     right: '3.8%',
-                    bottom: '9.2%',
+                    bottom: '8.8%',
                     width: '21%',
                   }}
                 >
-                  <div className="font-serif italic font-black text-sm text-[#0B3B48] transform -rotate-1 select-none tracking-wide">
-                    Dr. Abhishek Anand
-                  </div>
-                  <div className="text-[7.5px] font-mono font-bold text-slate-500 uppercase tracking-tight">
-                    Digitally Signed E-Prescription
-                  </div>
+                  {/* Underline for doctor's manual physical signature */}
+                  <div className="border-b-2 border-[#0B3B48] w-full mb-1"></div>
+                  {/* In case letterhead background is toggled off, preserve doctor credential details */}
+                  {!showLetterheadBg && (
+                    <div className="text-right">
+                      <div className="text-xs font-black text-[#0B3B48] leading-tight">
+                        {consultation.doctor_name || doctor?.name || 'Dr. Abhishek Anand'}
+                      </div>
+                      <div className="text-[9px] font-bold text-slate-700">
+                        {doctor?.qualifications || doctor?.degree || 'MBBS, DrNB, FMAS'}
+                      </div>
+                      <div className="text-[8.5px] font-semibold text-[#087E80]">
+                        {doctor?.specialization || 'Pediatric Surgery'}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1070,16 +1080,18 @@ export default function PrescriptionPrintModal({
                   </div>
 
                   <div className="text-right">
-                    <div className="inline-block border-b border-slate-900 pb-1 w-44 text-center">
-                      <span className="font-serif text-base text-slate-800 font-bold italic block">
-                        {consultation.doctor_name || doctor?.name || 'Dr. Abhishek Anand'}
-                      </span>
+                    {/* Blank clearance above underline for doctor's physical manual signature */}
+                    <div className="inline-block border-b-2 border-slate-900 w-52 mb-1.5 h-14">
+                      {/* Empty space reserved for manual physical signature with pen */}
                     </div>
-                    <div className="text-xs font-black text-black mt-1">
+                    <div className="text-xs font-black text-black">
                       {consultation.doctor_name || doctor?.name || 'Dr. Abhishek Anand'}
                     </div>
-                    <div className="text-[10px] font-bold text-slate-700">
-                      Authorised Medical Practitioner
+                    <div className="text-[11px] font-bold text-slate-800">
+                      {doctor?.qualifications || doctor?.degree || 'MBBS, DrNB, FMAS'} · {doctor?.specialization || 'Pediatric Surgery'}
+                    </div>
+                    <div className="text-[10px] font-semibold text-slate-600">
+                      {doctor?.reg_no ? `Reg No: ${doctor.reg_no}` : 'Reg No: MCI-2018-84729'} · Authorised Medical Practitioner
                     </div>
                   </div>
                 </div>
@@ -1097,7 +1109,7 @@ export default function PrescriptionPrintModal({
                   ✓ Official Dr. Abhishek Anand Pediatric Surgery letterhead loaded.
                 </span>
               ) : (
-                <span>Prescription electronically signed &amp; ready for pharmacy dispensing.</span>
+                <span>Prescription formatted with signature line for manual doctor signing.</span>
               )}
             </div>
             <div className="flex items-center gap-2 ml-auto">
