@@ -227,12 +227,14 @@ function AppointmentsContent() {
 
       setTimeout(() => {
         const dest = `/invoices/new?patientId=${encodeURIComponent(pId)}&patientName=${encodeURIComponent(pName)}&patientPhone=${encodeURIComponent(pPhone)}&doctorId=${encodeURIComponent(dId)}&doctorName=${encodeURIComponent(dName)}&doctorSpecialty=${encodeURIComponent(dSpec)}&fee=${encodeURIComponent(fee)}&pendingAppointment=true&type=Consultation`;
-        if (typeof window !== 'undefined') {
-          window.location.assign(dest);
-        } else {
+        try {
           router.push(dest);
+        } catch (_) {
+          if (typeof window !== 'undefined') {
+            window.location.assign(dest);
+          }
         }
-      }, 700);
+      }, 500);
     } catch (err) {
       console.error('Failed to prepare appointment for payment:', err);
       showToast(err.message || 'Failed to prepare appointment.');

@@ -43,30 +43,71 @@ def format_invoice(inv: Invoice) -> Dict[str, Any]:
     if not items:
         if inv.services:
             for s in inv.services:
-                items.append({
-                    "id": s.get("service_id") or f"SRV-{int(time.time()*1000)}",
-                    "description": s.get("name") or "Clinical Service",
-                    "category": "Consultation",
-                    "quantity": s.get("quantity") or 1,
-                    "unitPrice": s.get("rate") or 0.0,
-                    "unit_price": s.get("rate") or 0.0,
-                    "discount": 0.0,
-                    "discount_percent": 0.0,
-                    "total": s.get("total") or 0.0,
-                })
+                if isinstance(s, dict):
+                    items.append({
+                        "id": s.get("service_id") or f"SRV-{int(time.time()*1000)}",
+                        "description": s.get("name") or "Clinical Service",
+                        "category": "Consultation",
+                        "quantity": s.get("quantity") or 1,
+                        "unitPrice": s.get("rate") or 0.0,
+                        "unit_price": s.get("rate") or 0.0,
+                        "discount": 0.0,
+                        "discount_percent": 0.0,
+                        "total": s.get("total") or 0.0,
+                    })
+                elif isinstance(s, str):
+                    items.append({
+                        "id": f"SRV-{int(time.time()*1000)}",
+                        "description": s,
+                        "category": "Consultation",
+                        "quantity": 1,
+                        "unitPrice": 0.0,
+                        "unit_price": 0.0,
+                        "discount": 0.0,
+                        "discount_percent": 0.0,
+                        "total": 0.0,
+                    })
         if inv.medicines:
             for m in inv.medicines:
-                items.append({
-                    "id": m.get("medicine_id") or f"MED-{int(time.time()*1000)}",
-                    "description": m.get("name") or "Medicine",
-                    "category": "Medicines",
-                    "quantity": m.get("quantity") or 1,
-                    "unitPrice": m.get("unit_price") or 0.0,
-                    "unit_price": m.get("unit_price") or 0.0,
-                    "discount": m.get("discount_amount") or 0.0,
-                    "discount_percent": m.get("discount_percent") or 0.0,
-                    "total": m.get("net_total") or 0.0,
-                })
+                if isinstance(m, dict):
+                    items.append({
+                        "id": m.get("medicine_id") or f"MED-{int(time.time()*1000)}",
+                        "description": m.get("name") or "Medicine",
+                        "category": "Medicines",
+                        "quantity": m.get("quantity") or 1,
+                        "unitPrice": m.get("unit_price") or 0.0,
+                        "unit_price": m.get("unit_price") or 0.0,
+                        "discount": m.get("discount_amount") or 0.0,
+                        "discount_percent": m.get("discount_percent") or 0.0,
+                        "total": m.get("net_total") or 0.0,
+                    })
+                elif isinstance(m, str):
+                    items.append({
+                        "id": f"MED-{int(time.time()*1000)}",
+                        "description": m,
+                        "category": "Medicines",
+                        "quantity": 1,
+                        "unitPrice": 0.0,
+                        "unit_price": 0.0,
+                        "discount": 0.0,
+                        "discount_percent": 0.0,
+                        "total": 0.0,
+                    })
+
+    # Normalize services and medicines to list of dicts
+    formatted_services = []
+    for s in (inv.services or []):
+        if isinstance(s, dict):
+            formatted_services.append(s)
+        elif isinstance(s, str):
+            formatted_services.append({"name": s, "quantity": 1, "rate": 0.0, "total": 0.0})
+
+    formatted_medicines = []
+    for m in (inv.medicines or []):
+        if isinstance(m, dict):
+            formatted_medicines.append(m)
+        elif isinstance(m, str):
+            formatted_medicines.append({"name": m, "quantity": 1, "unit_price": 0.0, "net_total": 0.0})
 
     summary_service = inv.summary_service
     if not summary_service and items:
@@ -101,8 +142,8 @@ def format_invoice(inv: Invoice) -> Dict[str, Any]:
         "doctor_specialty": inv.doctor_specialty or "General OPD",
         "doctorSpecialty": inv.doctor_specialty or "General OPD",
         "items": items,
-        "services": inv.services or [],
-        "medicines": inv.medicines or [],
+        "services": formatted_services,
+        "medicines": formatted_medicines,
         "subtotal": subtotal_val,
         "discount": inv.discount or 0.0,
         "tax_percentage": inv.tax_percentage or 0.0,

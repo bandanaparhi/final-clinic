@@ -108,7 +108,10 @@ function NewAppointmentForm() {
     if (queryBloodGroup) setBloodGroup(queryBloodGroup);
     if (queryDob) setDob(queryDob);
     if (queryAddress) setAddress(queryAddress);
-  }, [queryPatientId, queryPatientName, queryPatientPhone, queryAge, queryGender, queryBloodGroup, queryDob, queryAddress]);
+    try {
+      router.prefetch('/invoices/new');
+    } catch (_) {}
+  }, [queryPatientId, queryPatientName, queryPatientPhone, queryAge, queryGender, queryBloodGroup, queryDob, queryAddress, router]);
 
   // Live Patient Search & Autocomplete State
   const { clients } = useApp();
@@ -438,12 +441,14 @@ function NewAppointmentForm() {
 
       setTimeout(() => {
         const dest = `/invoices/new?patientId=${encodeURIComponent(pId)}&patientName=${encodeURIComponent(pName)}&patientPhone=${encodeURIComponent(pPhone)}&doctorId=${encodeURIComponent(dId)}&doctorName=${encodeURIComponent(dName)}&doctorSpecialty=${encodeURIComponent(dSpec)}&fee=${encodeURIComponent(fee)}&pendingAppointment=true&type=Consultation`;
-        if (typeof window !== 'undefined') {
-          window.location.assign(dest);
-        } else {
+        try {
           router.push(dest);
+        } catch (_) {
+          if (typeof window !== 'undefined') {
+            window.location.assign(dest);
+          }
         }
-      }, 700);
+      }, 500);
     } catch (err) {
       console.error('Failed to prepare appointment for payment:', err);
       setErrorMessage(err.message || 'Failed to prepare appointment for payment.');

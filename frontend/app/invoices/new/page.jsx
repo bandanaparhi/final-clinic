@@ -311,7 +311,11 @@ function NewInvoiceForm() {
   // Load live patients, doctors, and compute next sequential invoice number from database
   useEffect(() => {
     let isMounted = true;
-    Promise.all([getPatients(), getDoctors(), getInvoices()])
+    Promise.all([
+      getPatients().catch((err) => { console.warn('Failed getPatients:', err); return []; }),
+      getDoctors().catch((err) => { console.warn('Failed getDoctors:', err); return []; }),
+      getInvoices().catch((err) => { console.warn('Failed getInvoices:', err); return []; }),
+    ])
       .then(([pts, docs, invs]) => {
         if (!isMounted) return;
 
@@ -824,12 +828,14 @@ function NewInvoiceForm() {
         const dest = shouldReturnToDashboard
           ? `/dashboard?booked=true&patientName=${encodeURIComponent(created.patientName || patientName)}`
           : `/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`;
-        if (typeof window !== 'undefined') {
-          window.location.assign(dest);
-        } else {
+        try {
           router.push(dest);
+        } catch (_) {
+          if (typeof window !== 'undefined') {
+            window.location.assign(dest);
+          }
         }
-      }, 900);
+      }, 700);
     } catch (err) {
       console.error('Failed to create invoice in database:', err);
       setErrorMessage(err.message || 'Failed to save invoice to database.');

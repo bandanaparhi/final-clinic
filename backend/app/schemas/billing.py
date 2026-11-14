@@ -57,8 +57,8 @@ class InvoiceBase(BaseModel):
     doctorSpecialty: Optional[str] = None
 
     items: List[Dict[str, Any]] = []
-    services: List[Dict[str, Any]] = []
-    medicines: List[Dict[str, Any]] = []
+    services: List[Any] = []
+    medicines: List[Any] = []
 
     subtotal: Optional[float] = 0.0
     discount: Optional[float] = 0.0
@@ -110,6 +110,8 @@ class InvoiceUpdate(BaseModel):
     doctor_name: Optional[str] = None
     doctor_specialty: Optional[str] = None
     items: Optional[List[Dict[str, Any]]] = None
+    services: Optional[List[Any]] = None
+    medicines: Optional[List[Any]] = None
     subtotal: Optional[float] = None
     discount: Optional[float] = None
     tax_percentage: Optional[float] = None
@@ -151,8 +153,8 @@ class InvoiceResponse(BaseModel):
     doctorSpecialty: Optional[str] = None
 
     items: List[Dict[str, Any]] = []
-    services: List[Dict[str, Any]] = []
-    medicines: List[Dict[str, Any]] = []
+    services: List[Any] = []
+    medicines: List[Any] = []
 
     subtotal: float = 0.0
     discount: float = 0.0
