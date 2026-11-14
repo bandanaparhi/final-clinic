@@ -363,9 +363,17 @@ export default function Header({
               title="Open user profile menu"
               aria-expanded={isUserMenuOpen}
             >
-              <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-2xs ring-1 ring-white">
-                {getInitials(user?.full_name || user?.username)}
-              </div>
+              {user?.full_name?.toLowerCase().includes('abhishek') || user?.username?.toLowerCase().includes('abhishek') ? (
+                <img
+                  src="/logo.png"
+                  alt="Dr. Abhisek Anand"
+                  className="w-8 h-8 rounded-full object-cover shrink-0 ring-1 ring-amber-400 shadow-2xs"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-xs font-black shrink-0 shadow-2xs ring-1 ring-white">
+                  {getInitials(user?.full_name || user?.username)}
+                </div>
+              )}
               <div className="hidden sm:flex flex-col text-left min-w-0">
                 <span className="text-xs font-black text-black leading-tight truncate max-w-[150px] lg:max-w-[200px]">
                   {user?.full_name || user?.username || 'My Profile'}
@@ -386,9 +394,17 @@ export default function Header({
               {/* Profile Card Header */}
               <div className="px-4 py-3.5 border-b border-slate-200 bg-slate-50/80 rounded-t-2xl">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-sm font-black shrink-0 shadow-xs ring-2 ring-white">
-                    {getInitials(user?.full_name || user?.username)}
-                  </div>
+                  {user?.full_name?.toLowerCase().includes('abhishek') || user?.username?.toLowerCase().includes('abhishek') ? (
+                    <img
+                      src="/logo.png"
+                      alt="Dr. Abhisek Anand"
+                      className="w-10 h-10 rounded-full object-cover shrink-0 ring-2 ring-amber-400/80 shadow-xs"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#087E80] to-[#0a5c5e] text-white flex items-center justify-center text-sm font-black shrink-0 shadow-xs ring-2 ring-white">
+                      {getInitials(user?.full_name || user?.username)}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-black text-black truncate leading-snug">
                       {user?.full_name || user?.username || 'Active User'}

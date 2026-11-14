@@ -205,13 +205,20 @@ export default function InvoiceDetailsDrawer({
               {/* Clinic Branding Header */}
               <div className="flex justify-between items-start pb-5 border-b border-slate-200">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-lg bg-[#087E80] text-white flex items-center justify-center font-bold text-sm">
-                      NL
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      src="/logo.png"
+                      alt="Logo"
+                      className="w-9 h-9 rounded-full object-cover shrink-0 border border-amber-400 shadow-2xs"
+                    />
+                    <div>
+                      <span className="text-base font-black text-slate-900 tracking-tight block leading-tight">
+                        Dr. Abhisek Anand
+                      </span>
+                      <span className="text-[11px] font-bold text-[#087E80] block">
+                        New Life Clinic · Pediatric Surgery
+                      </span>
                     </div>
-                    <span className="text-base font-bold text-slate-900 tracking-tight">
-                      New Life Clinic
-                    </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
                     Speciality Dermatology, Trichology & Family Care

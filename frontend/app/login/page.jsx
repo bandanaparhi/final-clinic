@@ -76,9 +76,10 @@ const TEST_ACCOUNTS = [
     id: 'doctor_derma',
     name: 'Dr. Abhishek Anand',
     role: 'doctor',
-    roleLabel: 'Doctor (Dermatology)',
+    roleLabel: 'Doctor (Pediatric Surgery)',
     category: 'doctor',
     avatarText: 'AA',
+    avatarImage: '/logo.png',
     theme: {
       cardBg: 'bg-teal-50/50 hover:bg-teal-50',
       border: 'border-teal-300',
@@ -91,7 +92,7 @@ const TEST_ACCOUNTS = [
     username: 'dr.abhishek',
     email: 'dr.abhishek@clinic.com',
     password: 'Doctor@123',
-    department: 'Dermatology OPD · Cabin 101',
+    department: 'Pediatric Surgery OPD · Cabin 101',
     description: 'Outpatient consultations, clinical triage, digital e-prescriptions & daily patient queue.',
     permissions: ['OPD Patient Queue', 'E-Prescriptions', 'Clinical History', 'Diagnosis & Rx'],
   },
@@ -310,19 +311,18 @@ export default function LoginPage() {
         <div className="max-w-xl sm:max-w-2xl mx-auto bg-white rounded-3xl shadow-2xl border-4 border-teal-600/20 p-4 xs:p-6 sm:p-10 md:p-12">
           {/* Brand Header */}
           <div className="text-center mb-7">
-            <div className="inline-flex flex-col xs:flex-row items-center gap-3 xs:gap-3.5 p-3 sm:p-3.5 bg-gradient-to-r from-teal-50 via-emerald-50 to-teal-50 rounded-2xl border-2 border-teal-300 mb-4 shadow-xs">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#087E80] to-[#044749] flex items-center justify-center text-white shadow-lg shadow-teal-900/40 shrink-0">
-                <div className="relative">
-                  <Activity className="w-8 h-8 sm:w-9 sm:h-9 stroke-[2.75]" />
-                  <Sparkles className="w-4 h-4 text-amber-300 absolute -top-1 -right-1" />
-                </div>
-              </div>
+            <div className="inline-flex flex-col xs:flex-row items-center gap-3.5 p-3.5 sm:p-4 bg-gradient-to-r from-teal-50 via-slate-50 to-teal-50 rounded-3xl border-2 border-teal-300 mb-4 shadow-sm">
+              <img
+                src="/logo.png"
+                alt="Dr. Abhisek Anand Logo"
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover shrink-0 border-2 border-amber-400 shadow-md"
+              />
               <div className="text-center xs:text-left pr-0 xs:pr-4">
                 <span className="font-black text-2xl sm:text-3xl text-slate-950 tracking-tight block leading-tight">
-                  New Life Clinic
+                  Dr. Abhisek Anand
                 </span>
-                <span className="text-xs sm:text-sm uppercase font-extrabold text-[#087E80] tracking-widest block mt-0.5">
-                  Healthcare Management System
+                <span className="text-xs sm:text-sm uppercase font-black text-[#087E80] tracking-wider block mt-0.5">
+                  New Life Clinic · Pediatric Surgery
                 </span>
               </div>
             </div>
@@ -531,11 +531,19 @@ export default function LoginPage() {
                     {/* Card Header: Avatar, Name & Role Badge */}
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm shrink-0 shadow-xs ${acc.theme.avatarBg}`}
-                        >
-                          {acc.avatarText}
-                        </div>
+                        {acc.avatarImage ? (
+                          <img
+                            src={acc.avatarImage}
+                            alt={acc.name}
+                            className="w-11 h-11 rounded-xl object-cover shrink-0 shadow-xs border border-amber-400/80"
+                          />
+                        ) : (
+                          <div
+                            className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm shrink-0 shadow-xs ${acc.theme.avatarBg}`}
+                          >
+                            {acc.avatarText}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <h3 className="text-base font-black text-slate-950 truncate">
                             {acc.name}

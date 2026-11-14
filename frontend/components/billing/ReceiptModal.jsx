@@ -92,13 +92,15 @@ export default function ReceiptModal({
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b-2 border-slate-200">
             <div>
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#087E80] text-white flex items-center justify-center font-black text-base shadow-sm">
-                  +
-                </div>
+                <img
+                  src="/logo.png"
+                  alt="Dr. Abhisek Anand Logo"
+                  className="w-12 h-12 rounded-full object-cover shrink-0 border-2 border-amber-400 shadow-sm"
+                />
                 <div>
-                  <h1 className="text-xl font-black text-slate-950 tracking-tight">New Life Clinic</h1>
+                  <h1 className="text-xl font-black text-slate-950 tracking-tight">Dr. Abhisek Anand</h1>
                   <p className="text-[10px] uppercase font-extrabold text-[#087E80] tracking-wider">
-                    Super-Speciality Healthcare &amp; OPD Pharmacy
+                    New Life Clinic · Pediatric Surgery
                   </p>
                 </div>
               </div>

@@ -794,13 +794,18 @@ export default function PrescriptionPrintModal({
                 {/* Clinic Header */}
                 <div className="border-b-2 border-slate-900 pb-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-[#087E80] text-white flex items-center justify-center font-black text-base print:bg-black print:text-white">
-                        +
+                    <div className="flex items-center gap-2.5">
+                      <img
+                        src="/logo.png"
+                        alt="Dr. Abhisek Anand Logo"
+                        className="w-11 h-11 rounded-full object-cover shrink-0 border border-amber-400 shadow-2xs"
+                      />
+                      <div>
+                        <h1 className="text-xl sm:text-2xl font-black text-black tracking-tight leading-tight">
+                          Dr. Abhisek Anand
+                        </h1>
+                        <p className="text-xs font-bold text-[#087E80]">{clinicInfo.name} · Pediatric Surgery</p>
                       </div>
-                      <h1 className="text-xl sm:text-2xl font-black text-black tracking-tight">
-                        {clinicInfo.name}
-                      </h1>
                     </div>
                     <p className="text-xs font-bold text-slate-800 mt-0.5">{clinicInfo.tagline}</p>
                     <p className="text-[11px] font-semibold text-slate-700 mt-1 flex items-center gap-1">

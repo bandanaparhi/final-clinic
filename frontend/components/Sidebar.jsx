@@ -158,17 +158,21 @@ export default function Sidebar() {
             <Link
               href="/dashboard"
               onClick={closeMobileSidebar}
-              className="flex items-center gap-3 overflow-hidden"
+              className="flex items-center gap-2.5 overflow-hidden group"
             >
-              <div className="w-9 h-9 rounded-xl bg-teal-100 flex items-center justify-center shrink-0 border border-teal-300 shadow-2xs">
-                <div className="relative">
-                  <Activity className="w-5 h-5 text-[#087E80] stroke-[2.5]" />
-                  <Sparkles className="w-2.5 h-2.5 text-[#087E80] absolute -top-1 -right-1" />
-                </div>
-              </div>
+              <img
+                src="/logo.png"
+                alt="Dr. Abhisek Anand Logo"
+                className="w-10 h-10 rounded-full object-cover shrink-0 border border-amber-400/60 shadow-xs"
+              />
               {!isCollapsed && (
-                <div className="flex items-center gap-1.5 overflow-hidden">
-                  <span className="font-black text-lg text-black tracking-tight">Goclinicbox</span>
+                <div className="flex flex-col min-w-0">
+                  <span className="font-black text-sm text-black tracking-tight leading-tight truncate">
+                    Dr. Abhisek Anand
+                  </span>
+                  <span className="text-[10px] font-bold text-[#087E80] tracking-wide truncate">
+                    New Life Clinic
+                  </span>
                 </div>
               )}
             </Link>
@@ -186,20 +190,22 @@ export default function Sidebar() {
           <div className="p-3 border-b border-slate-200">
             <div
               className={`w-full bg-slate-100 border border-slate-300 rounded-lg p-2 flex items-center ${
-                isCollapsed ? 'justify-center px-0' : 'justify-start gap-2'
+                isCollapsed ? 'justify-center px-0' : 'justify-start gap-2.5'
               }`}
-              title="New Life Clinic"
+              title="Dr. Abhisek Anand · New Life Clinic"
             >
-              <div className="w-7 h-7 rounded-md bg-[#087E80] text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
-                NL
-              </div>
+              <img
+                src="/logo.png"
+                alt="Logo"
+                className="w-7 h-7 rounded-full object-cover shrink-0 border border-amber-400 shadow-2xs"
+              />
               {!isCollapsed && (
                 <div className="truncate">
                   <div className="text-xs font-black text-black truncate leading-tight">
                     New Life Clinic
                   </div>
-                  <div className="text-[10px] text-teal-900 font-extrabold flex items-center gap-1">
-                    <span>Super-Speciality Clinic</span>
+                  <div className="text-[10px] text-[#087E80] font-black flex items-center gap-1">
+                    <span>Pediatric Surgery</span>
                   </div>
                 </div>
               )}
