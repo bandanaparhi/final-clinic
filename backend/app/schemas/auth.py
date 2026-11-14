@@ -136,9 +136,12 @@ class AuditLogResponse(BaseModel):
     id: str
     user_id: Optional[str] = None
     username: Optional[str] = None
+    user_role: Optional[str] = None
+    user_full_name: Optional[str] = None
     action: str
     resource: str
     resource_id: Optional[str] = None
+    target_name: Optional[str] = None
     details: Optional[Dict[str, Any]] = None
     ip_address: Optional[str] = None
     created_at: Optional[datetime] = None

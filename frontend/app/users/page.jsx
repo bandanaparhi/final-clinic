@@ -953,52 +953,92 @@ export default function UserManagementPage() {
                   <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase text-[10px] tracking-wider sticky top-0 z-10">
                     <th className="py-2.5 px-3">Timestamp</th>
                     <th className="py-2.5 px-3">Action</th>
-                    <th className="py-2.5 px-3">Actor</th>
-                    <th className="py-2.5 px-3">Target</th>
+                    <th className="py-2.5 px-3">Actor (Role)</th>
+                    <th className="py-2.5 px-3">Target Name</th>
                     <th className="py-2.5 px-3">IP Address</th>
-                    <th className="py-2.5 px-3">Details</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {auditLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <td colSpan={5} className="py-12 text-center text-slate-400">
                         No audit log entries recorded yet.
                       </td>
                     </tr>
                   ) : (
-                    auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50/60 font-mono text-[11px]">
-                        <td className="py-2 px-3 text-slate-500 whitespace-nowrap">
-                          {new Date(log.created_at).toLocaleString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                            second: '2-digit',
-                          })}
-                        </td>
-                        <td className="py-2 px-3">
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              log.action.includes('FAIL') || log.action.includes('DELETED')
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : log.action.includes('LOGIN')
-                                ? 'bg-teal-50 text-teal-700 border border-teal-200'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
-                          >
-                            {log.action}
-                          </span>
-                        </td>
-                        <td className="py-2 px-3 text-slate-800">{log.user_id || 'System / Anon'}</td>
-                        <td className="py-2 px-3 text-slate-600">{log.target_id || '—'}</td>
-                        <td className="py-2 px-3 text-slate-400">{log.ip_address || '—'}</td>
-                        <td className="py-2 px-3 text-slate-600 max-w-xs truncate">
-                          {log.details ? JSON.stringify(log.details) : '—'}
-                        </td>
-                      </tr>
-                    ))
+                    auditLogs.map((log) => {
+                      const matchedActor = users.find(
+                        (u) => u.id === log.user_id || (u.username && u.username.toLowerCase() === (log.username || '').toLowerCase())
+                      );
+                      const rawRole = log.user_role || matchedActor?.role || log.details?.role || log.details?.booked_by_role || 'System';
+                      const roleName = rawRole.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+                      const actorName = log.user_full_name || matchedActor?.full_name || log.username || 'System';
+
+                      const matchedTargetUser = users.find((u) => u.id === log.resource_id);
+                      const targetName =
+                        log.target_name ||
+                        log.details?.patient_name ||
+                        log.details?.target_user ||
+                        log.details?.full_name ||
+                        log.details?.doctor_name ||
+                        matchedTargetUser?.full_name ||
+                        matchedTargetUser?.username ||
+                        (log.resource === 'auth' ? actorName : null) ||
+                        log.resource_id ||
+                        log.details?.username ||
+                        '—';
+
+                      return (
+                        <tr key={log.id} className="hover:bg-slate-50/60 font-mono text-[11px]">
+                          <td className="py-2 px-3 text-slate-500 whitespace-nowrap">
+                            {new Date(log.created_at).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              second: '2-digit',
+                            })}
+                          </td>
+                          <td className="py-2 px-3">
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                log.action.includes('FAIL') || log.action.includes('DELETED')
+                                  ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                  : log.action.includes('LOGIN')
+                                  ? 'bg-teal-50 text-teal-700 border border-teal-200'
+                                  : 'bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {log.action}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold uppercase tracking-wide border ${
+                                  roleName.toLowerCase().includes('super')
+                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                    : roleName.toLowerCase().includes('doctor')
+                                    ? 'bg-teal-50 text-teal-800 border-teal-200'
+                                    : roleName.toLowerCase().includes('pharm')
+                                    ? 'bg-amber-50 text-amber-900 border-amber-200'
+                                    : 'bg-slate-100 text-slate-800 border-slate-300'
+                                }`}
+                              >
+                                {roleName}
+                              </span>
+                              <span className="text-slate-900 font-semibold truncate text-[11px]" title={actorName}>
+                                {actorName}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-2 px-3 text-slate-900 font-bold text-[11px] truncate" title={targetName}>
+                            {targetName}
+                          </td>
+                          <td className="py-2 px-3 text-slate-400 font-mono">{log.ip_address || '—'}</td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

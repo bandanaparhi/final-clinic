@@ -169,12 +169,55 @@ def get_audit_logs(
     current_user: User = Depends(require_permission("users:view")),
     db: Session = Depends(get_db)
 ):
-    """Retrieve system administrative audit logs."""
+    """Retrieve system administrative audit logs with enriched actor roles and target names."""
     query = db.query(AuditLog)
     if action:
         query = query.filter(AuditLog.action == action)
     logs = query.order_by(AuditLog.created_at.desc()).limit(limit).all()
-    return [AuditLogResponse.from_orm(log) for log in logs]
+
+    all_users = db.query(User).all()
+    user_map = {u.id: u for u in all_users}
+    username_map = {u.username.lower(): u for u in all_users if u.username}
+
+    results = []
+    for log in logs:
+        actor = user_map.get(log.user_id) or username_map.get((log.username or "").lower())
+        raw_role = actor.role if actor else ((log.details or {}).get("role") or (log.details or {}).get("booked_by_role") or "System")
+        actor_role = raw_role.replace("_", " ").title() if raw_role else "System"
+        actor_name = actor.full_name if (actor and actor.full_name) else (log.username or "System / Anon")
+
+        details = log.details or {}
+        target_name = (
+            details.get("patient_name")
+            or details.get("target_user")
+            or details.get("full_name")
+            or details.get("doctor_name")
+        )
+        if not target_name and log.resource_id in user_map:
+            target_user = user_map[log.resource_id]
+            target_name = target_user.full_name or target_user.username
+        if not target_name and log.resource == "auth" and actor:
+            target_name = actor.full_name or actor.username
+        if not target_name:
+            target_name = details.get("username") or log.resource_id or "—"
+
+        resp = AuditLogResponse(
+            id=log.id,
+            user_id=log.user_id,
+            username=log.username or (actor.username if actor else None),
+            user_role=actor_role,
+            user_full_name=actor_name,
+            action=log.action,
+            resource=log.resource,
+            resource_id=log.resource_id,
+            target_name=target_name,
+            details=log.details,
+            ip_address=log.ip_address,
+            created_at=log.created_at,
+        )
+        results.append(resp)
+
+    return results
 
 
 @router.get("/{user_id}", response_model=UserResponse)
