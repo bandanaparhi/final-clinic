@@ -43,6 +43,8 @@ export default function CreateInvoiceDrawer({
   const [isMedicineModalOpen, setIsMedicineModalOpen] = useState(false);
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
+  const [dynamicDiscountMode, setDynamicDiscountMode] = useState('percent');
+  const [dynamicDiscountVal, setDynamicDiscountVal] = useState('');
 
   const [formData, setFormData] = useState({
     invoiceNumber: '',
@@ -55,20 +57,22 @@ export default function CreateInvoiceDrawer({
     date: getLocalTodayDate(),
     time: '11:00 AM',
     dueDate: getLocalTodayDate(),
-    invoiceType: 'Consultation',
-    items: [
-      {
-        id: 1,
-        description: 'Consultation (Dermatology)',
-        category: 'Consultation',
-        quantity: 1,
-        unitPrice: 750,
-        discount: 0,
-        total: 750,
-      },
-    ],
+    invoiceType: isPharmacist ? 'Pharmacy' : 'Consultation',
+    items: isPharmacist
+      ? []
+      : [
+          {
+            id: 1,
+            description: 'Consultation (Dermatology)',
+            category: 'Consultation',
+            quantity: 1,
+            unitPrice: 750,
+            discount: 0,
+            total: 750,
+          },
+        ],
     taxPercentage: 0,
-    amountPaid: 0,
+    amountPaid: isPharmacist ? 0 : 750,
     paymentStatus: 'Pending',
     paymentMethod: '',
     transactionReference: '',
@@ -146,17 +150,7 @@ export default function CreateInvoiceDrawer({
             dueDate: today,
             invoiceType: isPharmacist ? 'Pharmacy' : 'Consultation',
             items: isPharmacist
-              ? [
-                  {
-                    id: 1,
-                    description: 'Prescription Medicine Dispensing',
-                    category: 'Medicines',
-                    quantity: 1,
-                    unitPrice: 150,
-                    discount: 0,
-                    total: 150,
-                  },
-                ]
+              ? []
               : [
                   {
                     id: 1,
@@ -264,11 +258,35 @@ export default function CreateInvoiceDrawer({
   };
 
   const handleRemoveItem = (id) => {
-    if (formData.items.length <= 1) return;
     setFormData((prev) => ({
       ...prev,
       items: prev.items.filter((item) => item.id !== id),
     }));
+  };
+
+  const handleApplyFlatDiscount = (flatAmount) => {
+    const numFlat = Math.max(0, Number(flatAmount) || 0);
+    setFormData((prev) => {
+      const medItems = prev.items.filter((it) => it.category === 'Medicines' || it.category === 'Pharmacy');
+      const targetItems = medItems.length > 0 ? medItems : prev.items;
+      const targetSub = targetItems.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+      if (targetSub <= 0) return prev;
+      const updatedItems = prev.items.map((it) => {
+        const isTarget = targetItems.some((t) => t.id === it.id);
+        if (!isTarget) return it;
+        const lineRaw = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
+        const lineShare = Math.round((lineRaw / targetSub) * numFlat * 100) / 100;
+        const lineDisc = Math.min(lineRaw, lineShare);
+        const linePct = lineRaw > 0 ? Math.round((lineDisc / lineRaw) * 100) : 0;
+        return {
+          ...it,
+          discountPercent: linePct,
+          discount: lineDisc,
+          total: Math.max(0, lineRaw - lineDisc),
+        };
+      });
+      return { ...prev, items: updatedItems };
+    });
   };
 
   const handleItemChange = (id, field, value) => {
@@ -871,38 +889,56 @@ export default function CreateInvoiceDrawer({
               )}
 
               <div className="space-y-2.5">
-                {formData.items.map((item, index) => (
-                  <div
-                    key={item.id}
-                    className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold text-slate-500">
-                          Line #{index + 1}
-                        </span>
-                        {(item.category === 'Medicines' || item.category === 'Pharmacy') && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#087E80] border border-teal-200">
-                            <Pill className="w-3 h-3" /> Pharmacy Medicine
+                {formData.items.length === 0 ? (
+                  <div className="p-5 rounded-xl border border-dashed border-teal-300 bg-teal-50/40 text-center space-y-2.5">
+                    <div className="w-9 h-9 rounded-full bg-teal-100 text-[#087E80] flex items-center justify-center mx-auto shadow-2xs">
+                      <Pill className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-800">No invoice items added yet</p>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Add medicines from the pharmacy catalogue or select clinical services above.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsMedicineModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#087E80] hover:bg-[#066567] transition-colors shadow-2xs cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Medicine
+                    </button>
+                  </div>
+                ) : formData.items.map((item, index) => (
+                    <div
+                      key={item.id}
+                      className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-slate-500">
+                            Line #{index + 1}
                           </span>
-                        )}
-                        {item.specialty && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                            {item.specialty}
-                          </span>
-                        )}
-                      </div>
-                      {formData.items.length > 1 && (
+                          {(item.category === 'Medicines' || item.category === 'Pharmacy') && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#087E80] border border-teal-200">
+                              <Pill className="w-3 h-3" /> Pharmacy Medicine
+                            </span>
+                          )}
+                          {item.specialty && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              {item.specialty}
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() => handleRemoveItem(item.id)}
-                          className="text-slate-400 hover:text-rose-600 transition-colors p-1"
+                          className="text-slate-400 hover:text-rose-600 transition-colors p-1 cursor-pointer"
                           title="Remove item"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
-                    </div>
+                      </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                       <div className="sm:col-span-5">
@@ -1023,16 +1059,81 @@ export default function CreateInvoiceDrawer({
             {/* Section 4: Totals & Tax */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
               <div className="flex justify-between text-xs text-slate-600">
-                <span>Subtotal</span>
-                <span className="font-semibold text-slate-800">₹{subtotal.toLocaleString('en-IN')}</span>
+                <span>Gross Subtotal</span>
+                <span className="font-semibold text-slate-800 font-mono">₹{subtotal.toLocaleString('en-IN')}</span>
               </div>
 
-              {totalItemDiscount > 0 && (
-                <div className="flex justify-between text-xs text-emerald-600">
-                  <span>Discounts</span>
-                  <span>- ₹{totalItemDiscount.toLocaleString('en-IN')}</span>
+              {/* Dynamic Medicine Discount (Shown Directly Above GST) */}
+              <div className="pt-2 pb-2 border-t border-slate-200/80 space-y-2 bg-emerald-50/50 p-2.5 rounded-lg border border-emerald-100">
+                <div className="flex items-center justify-between text-slate-700">
+                  <div className="flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5 text-emerald-600" />
+                    <span className="font-bold text-xs text-slate-800">Medicine Discount:</span>
+                  </div>
+                  <span className="font-mono font-bold text-emerald-700 text-xs">
+                    {totalItemDiscount > 0 ? `-₹${totalItemDiscount.toLocaleString('en-IN')}` : '₹0'}
+                  </span>
                 </div>
-              )}
+
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={dynamicDiscountVal}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDynamicDiscountVal(val);
+                        if (dynamicDiscountMode === 'percent') {
+                          handleApplyMedicineDiscount(val, 'ALL');
+                        } else {
+                          handleApplyFlatDiscount(val);
+                        }
+                      }}
+                      placeholder={dynamicDiscountMode === 'percent' ? "Custom dynamic % discount..." : "Custom dynamic ₹ discount..."}
+                      className="w-full text-xs px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                    />
+                  </div>
+                  <div className="flex items-center border border-slate-300 rounded-md overflow-hidden bg-white shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDynamicDiscountMode('percent');
+                        if (dynamicDiscountVal) handleApplyMedicineDiscount(dynamicDiscountVal, 'ALL');
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                        dynamicDiscountMode === 'percent'
+                          ? 'bg-[#087E80] text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      %
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDynamicDiscountMode('flat');
+                        if (dynamicDiscountVal) handleApplyFlatDiscount(dynamicDiscountVal);
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                        dynamicDiscountMode === 'flat'
+                          ? 'bg-[#087E80] text-white'
+                          : 'bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      ₹
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] text-slate-600 pt-0.5">
+                  <span>Taxable Amount (After Discount):</span>
+                  <span className="font-mono font-bold text-slate-800">
+                    ₹{taxableAmount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
 
               <div className="flex items-center justify-between text-xs text-slate-600">
                 <span className="flex items-center gap-1.5">
@@ -1043,15 +1144,15 @@ export default function CreateInvoiceDrawer({
                     max="28"
                     value={formData.taxPercentage}
                     onChange={(e) => setFormData({ ...formData, taxPercentage: e.target.value })}
-                    className="w-14 text-xs px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center"
+                    className="w-14 text-xs px-1.5 py-0.5 border border-slate-200 rounded bg-white text-center font-mono"
                   />
                 </span>
-                <span className="font-semibold text-slate-800">₹{taxAmount}</span>
+                <span className="font-semibold text-slate-800 font-mono">₹{taxAmount}</span>
               </div>
 
               <div className="flex justify-between text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
                 <span>Grand Total</span>
-                <span className="text-[#087E80] text-base">₹{grandTotal.toLocaleString('en-IN')}</span>
+                <span className="text-[#087E80] text-base font-mono">₹{grandTotal.toLocaleString('en-IN')}</span>
               </div>
             </div>
 

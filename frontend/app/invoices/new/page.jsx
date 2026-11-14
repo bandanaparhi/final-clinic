@@ -197,18 +197,7 @@ function NewInvoiceForm() {
   // Line items
   const [items, setItems] = useState(() =>
     isPharmacist
-      ? [
-          {
-            id: 1,
-            description: 'Prescription Medicine Dispensing',
-            category: 'Medicines',
-            quantity: 1,
-            unitPrice: 150,
-            discount: 0,
-            discountPercent: 0,
-            total: 150,
-          },
-        ]
+      ? []
       : [
           {
             id: 1,
@@ -222,6 +211,10 @@ function NewInvoiceForm() {
           },
         ]
   );
+
+  // Dynamic Medicine / Bill Discount (User-defined, not predefined)
+  const [dynamicDiscountVal, setDynamicDiscountVal] = useState('');
+  const [dynamicDiscountMode, setDynamicDiscountMode] = useState('percent'); // 'percent' | 'flat'
 
   // Tax & Totals
   const [taxPercentage, setTaxPercentage] = useState(0);
@@ -409,20 +402,9 @@ function NewInvoiceForm() {
           setIsDoctorFixed(true);
         }
 
-        // If queryType was pharmacy, adjust default item
-        if (queryType === 'Pharmacy') {
-          setItems([
-            {
-              id: 1,
-              description: 'Prescription Medicines Dispensed',
-              category: 'Medicines',
-              quantity: 1,
-              unitPrice: 250,
-              discount: 0,
-              discountPercent: 0,
-              total: 250,
-            },
-          ]);
+        // If queryType was pharmacy or role is pharmacist, keep items empty for fresh entry
+        if (queryType === 'Pharmacy' || isPharmacist) {
+          setItems([]);
         }
       })
       .catch((err) => {
@@ -579,6 +561,30 @@ function NewInvoiceForm() {
         return item;
       })
     );
+  };
+
+  const handleApplyFlatDiscount = (flatAmount) => {
+    const numFlat = Math.max(0, Number(flatAmount) || 0);
+    setItems((prev) => {
+      const medItems = prev.filter((it) => it.category === 'Medicines' || it.category === 'Pharmacy');
+      const targetItems = medItems.length > 0 ? medItems : prev;
+      const targetSub = targetItems.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+      if (targetSub <= 0) return prev;
+      return prev.map((it) => {
+        const isTarget = targetItems.some((t) => t.id === it.id);
+        if (!isTarget) return it;
+        const lineRaw = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
+        const lineShare = Math.round((lineRaw / targetSub) * numFlat * 100) / 100;
+        const lineDisc = Math.min(lineRaw, lineShare);
+        const linePct = lineRaw > 0 ? Math.round((lineDisc / lineRaw) * 100) : 0;
+        return {
+          ...it,
+          discount: lineDisc,
+          discountPercent: linePct,
+          total: Math.max(0, lineRaw - lineDisc),
+        };
+      });
+    });
   };
 
   // Quick preset medicines
@@ -1675,8 +1681,22 @@ function NewInvoiceForm() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {items.map((item, idx) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
+                  {items.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center bg-slate-50/50">
+                        <div className="max-w-xs mx-auto space-y-2">
+                          <div className="w-10 h-10 rounded-full bg-teal-50 border border-teal-200 text-[#087E80] flex items-center justify-center mx-auto">
+                            <Pill className="w-5 h-5" />
+                          </div>
+                          <p className="font-bold text-slate-800 text-xs">No invoice items added yet</p>
+                          <p className="text-[11px] text-slate-500">
+                            Click <strong>&quot;+ Add Pharmacy Medicine&quot;</strong> or <strong>&quot;+ Add Service&quot;</strong> above to add billable items.
+                          </p>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : items.map((item, idx) => (
+                      <tr key={item.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-3 text-center text-slate-400 font-mono">
                         {idx + 1}
                       </td>
@@ -2014,25 +2034,84 @@ function NewInvoiceForm() {
                 <div className="flex items-center justify-between text-slate-600">
                   <span>Gross Subtotal:</span>
                   <span className="font-semibold text-slate-800 font-mono">
-                    ₹{subtotal.toLocaleString('en-IN')}
+                    ₹{subtotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
 
-                {/* Total Discounts */}
-                {totalDiscount > 0 && (
-                  <div className="flex items-center justify-between text-emerald-700">
-                    <span className="flex items-center gap-1">
-                      <Tag className="w-3.5 h-3.5" />
-                      Total Item Discounts:
-                    </span>
-                    <span className="font-semibold font-mono">
-                      -₹{totalDiscount.toLocaleString('en-IN')}
+                {/* Dynamic Medicine Discount (Shown Above GST) */}
+                <div className="pt-2.5 pb-2.5 border-t border-slate-200/60 space-y-2 bg-emerald-50/40 p-2.5 rounded-lg border border-emerald-100">
+                  <div className="flex items-center justify-between text-slate-700">
+                    <div className="flex items-center gap-1.5">
+                      <Tag className="w-3.5 h-3.5 text-emerald-600" />
+                      <span className="font-bold text-xs text-slate-800">Medicine Discount:</span>
+                    </div>
+                    <span className="font-mono font-bold text-emerald-700 text-xs">
+                      {totalDiscount > 0 ? `-₹${totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '₹0.00'}
                     </span>
                   </div>
-                )}
 
-                {/* Tax / GST Selection */}
-                <div className="pt-2 pb-2 border-t border-b border-slate-200/60 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={dynamicDiscountVal}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDynamicDiscountVal(val);
+                          if (dynamicDiscountMode === 'percent') {
+                            handleApplyMedicineDiscount(val, 'ALL');
+                          } else {
+                            handleApplyFlatDiscount(val);
+                          }
+                        }}
+                        placeholder={dynamicDiscountMode === 'percent' ? "Type dynamic % discount (e.g. 10)..." : "Type dynamic ₹ discount (e.g. 50)..."}
+                        className="w-full text-xs px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80]"
+                      />
+                    </div>
+                    <div className="flex items-center border border-slate-300 rounded-md overflow-hidden bg-white shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDynamicDiscountMode('percent');
+                          if (dynamicDiscountVal) handleApplyMedicineDiscount(dynamicDiscountVal, 'ALL');
+                        }}
+                        className={`px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                          dynamicDiscountMode === 'percent'
+                            ? 'bg-[#087E80] text-white'
+                            : 'bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        %
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDynamicDiscountMode('flat');
+                          if (dynamicDiscountVal) handleApplyFlatDiscount(dynamicDiscountVal);
+                        }}
+                        className={`px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                          dynamicDiscountMode === 'flat'
+                            ? 'bg-[#087E80] text-white'
+                            : 'bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        ₹
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-600 pt-0.5">
+                    <span>Taxable Amount (After Discount):</span>
+                    <span className="font-mono font-bold text-slate-800">
+                      ₹{(Math.max(0, subtotal - totalDiscount)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Tax / GST Selection (Shown Right Below Discount) */}
+                <div className="pt-2 pb-2 border-b border-slate-200/60 space-y-2">
                   <div className="flex items-center justify-between text-slate-700">
                     <span className="font-medium">GST / Applicable Tax:</span>
                     <span className="font-semibold font-mono text-slate-800">

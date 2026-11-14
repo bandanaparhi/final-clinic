@@ -251,10 +251,12 @@ class StockAdjustmentRequest(BaseModel):
 
 class DispenseItem(BaseModel):
     medicine_id: str
-    quantity: int = Field(..., gt=0)
+    quantity: float = Field(..., gt=0)
     batch_id: Optional[str] = None
     batch_no: Optional[str] = None
     unit_price: Optional[float] = None
+    unit_type: Optional[str] = "unit"  # "strip" | "unit"
+    units_to_deduct: Optional[int] = None
 
 
 class DispenseRequest(BaseModel):

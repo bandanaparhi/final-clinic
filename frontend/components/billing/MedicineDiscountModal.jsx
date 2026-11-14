@@ -79,54 +79,62 @@ export default function MedicineDiscountModal({
 
         {/* Modal Body */}
         <div className="p-5 space-y-4">
-          {/* Preset Buttons */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-2">
-              Select Specific Discount %
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {presetPercentages.map((pct) => {
-                const isSelected = customPercent === '' && selectedPercent === pct;
-                return (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => {
-                      setSelectedPercent(pct);
-                      setCustomPercent('');
-                    }}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border flex items-center justify-center gap-1.5 ${
-                      isSelected
-                        ? 'bg-[#087E80] text-white border-[#087E80] shadow-sm ring-2 ring-teal-200'
-                        : 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200 hover:border-teal-300'
-                    }`}
-                  >
-                    <Tag className="w-3 h-3" />
-                    <span>{pct}% Off</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Custom % Input */}
-          <div className="pt-1">
-            <label className="block text-xs font-medium text-slate-600 mb-1">
-              Or Enter Custom Percentage:
+          {/* Dynamic User Discount Input (Not Predefined) */}
+          <div className="p-3.5 bg-teal-50/50 border border-teal-200/80 rounded-xl space-y-2.5">
+            <label className="block text-xs font-bold text-slate-800">
+              Dynamic Discount Percentage (%):
             </label>
             <div className="relative">
               <input
                 type="number"
                 min="0"
                 max="100"
-                placeholder="e.g. 10 or 15"
-                value={customPercent}
-                onChange={(e) => setCustomPercent(e.target.value)}
-                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] font-bold"
+                step="any"
+                placeholder="Type dynamic % discount (e.g. 10, 15, 20)..."
+                value={customPercent !== '' ? customPercent : (selectedPercent || '')}
+                onChange={(e) => {
+                  setCustomPercent(e.target.value);
+                  setSelectedPercent(Number(e.target.value) || 0);
+                }}
+                className="w-full text-sm px-3.5 py-2.5 border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#087E80] font-bold font-mono text-slate-900"
+                autoFocus
               />
-              <span className="absolute right-3 top-2 text-xs font-bold text-slate-400">
-                %
+              <span className="absolute right-3.5 top-2.5 text-sm font-bold text-[#087E80]">
+                % OFF
               </span>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Enter any dynamic percentage as per patient need or pharmacy concession.
+            </p>
+          </div>
+
+          {/* Quick Tap Concession Helper Chips */}
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+              Quick Selection Concessions (Optional):
+            </label>
+            <div className="grid grid-cols-4 gap-1.5">
+              {[5, 10, 15, 20].map((pct) => {
+                const isSelected = Number(activePercent) === pct;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => {
+                      setSelectedPercent(pct);
+                      setCustomPercent(String(pct));
+                    }}
+                    className={`py-1.5 px-2 rounded-lg text-xs font-bold transition-all border flex items-center justify-center gap-1 cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#087E80] text-white border-[#087E80] shadow-xs'
+                        : 'bg-slate-50 hover:bg-teal-50 text-slate-700 border-slate-200 hover:border-teal-300'
+                    }`}
+                  >
+                    <Tag className="w-3 h-3" />
+                    <span>{pct}%</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 

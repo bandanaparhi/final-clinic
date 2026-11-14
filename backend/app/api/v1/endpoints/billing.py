@@ -14,7 +14,7 @@ from app.models.patient import Patient
 from app.models.auth import User
 from app.api.deps import require_permission
 from app.api.v1.endpoints.patients import generate_daily_patient_id
-from app.api.v1.endpoints.pharmacy import _enrich_medicine
+from app.api.v1.endpoints.pharmacy import _enrich_medicine, _calculate_strips_multiplier
 from app.core.cache import fast_cache
 from app.schemas.billing import (
     InvoiceCreate,
@@ -1065,11 +1065,6 @@ def deduct_invoice_inventory(
             updated_items.append(item)
             continue
 
-        qty_to_deduct = int(item.get("quantity") or 1)
-        if qty_to_deduct <= 0:
-            updated_items.append(item)
-            continue
-
         # 1. Resolve Medicine
         med = None
         med_id = item.get("medicine_id") or item.get("medicineId")
@@ -1094,6 +1089,22 @@ def deduct_invoice_inventory(
                     med = db.query(Medicine).filter(Medicine.name.ilike(f"{first_word}%")).first()
 
         if not med:
+            updated_items.append(item)
+            continue
+
+        pack_sz = getattr(med, "pack_size", 1) or 1
+        unit_type = str(item.get("unit_type") or item.get("billedUnit") or "").lower()
+        desc_lower = (desc or "").lower()
+        units_to_deduct = item.get("units_to_deduct")
+
+        if units_to_deduct is not None and int(units_to_deduct) > 0:
+            qty_to_deduct = int(units_to_deduct)
+        elif unit_type == "strip" or "strip" in desc_lower:
+            qty_to_deduct = int(float(item.get("quantity") or 1) * pack_sz)
+        else:
+            qty_to_deduct = int(float(item.get("quantity") or 1))
+
+        if qty_to_deduct <= 0:
             updated_items.append(item)
             continue
 
@@ -1182,8 +1193,13 @@ def deduct_invoice_inventory(
 
             p_cost = float(batch.purchase_price or 0.0)
             p_mrp = float(batch.selling_price or batch.mrp or 0.0)
-            batch.total_cost = round(batch.batch_quantity * p_cost, 2)
-            batch.total_mrp = round(batch.batch_quantity * p_mrp, 2)
+            mult = _calculate_strips_multiplier(
+                batch.packaging_breakdown or med.packaging_breakdown,
+                batch.batch_quantity,
+                batch.pack_size or med.pack_size or 1,
+            )
+            batch.total_cost = round(mult * p_cost, 2)
+            batch.total_mrp = round(mult * p_mrp, 2)
             batch.margin_percent = round(((batch.total_mrp - batch.total_cost) / batch.total_mrp * 100), 2) if batch.total_mrp > 0 else 0.0
 
             if batch.total_quantity <= 0:
@@ -1337,8 +1353,13 @@ def restore_invoice_inventory(
             batch.batch_quantity = (batch.batch_quantity or 0) + qty
             p_cost = float(batch.purchase_price or 0.0)
             p_mrp = float(batch.selling_price or batch.mrp or 0.0)
-            batch.total_cost = round(batch.batch_quantity * p_cost, 2)
-            batch.total_mrp = round(batch.batch_quantity * p_mrp, 2)
+            mult = _calculate_strips_multiplier(
+                batch.packaging_breakdown or med.packaging_breakdown,
+                batch.batch_quantity,
+                batch.pack_size or med.pack_size or 1,
+            )
+            batch.total_cost = round(mult * p_cost, 2)
+            batch.total_mrp = round(mult * p_mrp, 2)
             batch.margin_percent = round(((batch.total_mrp - batch.total_cost) / batch.total_mrp * 100), 2) if batch.total_mrp > 0 else 0.0
 
             if batch.total_quantity <= 0:
@@ -1414,14 +1435,15 @@ def create_invoice(
     if items:
         processed_items = []
         for idx, item in enumerate(items, start=1):
-            qty = int(item.get("quantity") or 1)
+            raw_qty = float(item.get("quantity") or 1)
+            qty = int(raw_qty) if raw_qty.is_integer() else round(raw_qty, 2)
             u_price = float(item.get("unitPrice") or item.get("unit_price") or 0.0)
-            raw_line = qty * u_price
+            raw_line = round(qty * u_price, 2)
             disc_pct = float(item.get("discountPercent") or item.get("discount_percent") or 0.0)
             disc_amt = float(item.get("discount") or 0.0)
             if disc_pct > 0 and disc_amt == 0.0:
-                disc_amt = raw_line * (disc_pct / 100.0)
-            net_line = max(0.0, raw_line - disc_amt)
+                disc_amt = round(raw_line * (disc_pct / 100.0), 2)
+            net_line = max(0.0, round(raw_line - disc_amt, 2))
 
             subtotal += raw_line
             total_discount += disc_amt
@@ -1438,6 +1460,9 @@ def create_invoice(
                 "discount_percent": disc_pct,
                 "discountPercent": disc_pct,
                 "total": net_line,
+                "unit_type": item.get("unit_type") or item.get("billedUnit"),
+                "units_to_deduct": item.get("units_to_deduct"),
+                "pack_size": item.get("pack_size"),
                 "medicine_id": item.get("medicine_id") or item.get("medicineId"),
                 "medicineId": item.get("medicineId") or item.get("medicine_id"),
                 "batch_number": item.get("batch_number") or item.get("batchNumber") or item.get("batch_no"),

@@ -34,8 +34,16 @@ export default function SelectMedicineModal({
   const [selectedMed, setSelectedMed] = useState(null);
   const [selectedBatch, setSelectedBatch] = useState(null);
   const [quantity, setQuantity] = useState(1);
+  const [billMode, setBillMode] = useState('strip'); // 'strip' | 'unit'
   const [discountPercent, setDiscountPercent] = useState(0);
   const [customDosage, setCustomDosage] = useState('1 tab after meals');
+
+  const isStripMed = (med) => {
+    if (!med) return false;
+    const pkg = String(med.packagingBreakdown || med.packaging_breakdown || med.packDetail || med.pack_detail || '').toLowerCase();
+    const ps = Number(med.pack_size || med.packSize || 1);
+    return pkg.includes('strip') || ps > 1;
+  };
 
   // Load medicines dynamically from PostgreSQL database
   useEffect(() => {
@@ -80,6 +88,9 @@ export default function SelectMedicineModal({
 
   const handleSelectMedicineRow = (med) => {
     setSelectedMed(med);
+    setBillMode(isStripMed(med) ? 'strip' : 'unit');
+    setQuantity(1);
+    setDiscountPercent(0);
     const firstBatch = (med?.batches && med.batches.length > 0) ? med.batches[0] : null;
     setSelectedBatch(firstBatch);
   };
@@ -88,10 +99,37 @@ export default function SelectMedicineModal({
     const med = medToUse || selectedMed;
     if (!med) return;
 
-    const unitPrice = getMedicinePriceINR(med);
+    const stripPrice = getMedicinePriceINR(med);
+    const ps = Number(med.pack_size || med.packSize || 1);
+    const medIsStrip = isStripMed(med);
     const qty = Number(quantity) > 0 ? Number(quantity) : 1;
+
+    let effectivePrice = stripPrice;
+    let unitsToDeduct = qty;
+    let lineQty = qty;
+    let descSuffix = `${med.unit || 'units'}`;
+
+    if (medIsStrip) {
+      if (billMode === 'strip') {
+        effectivePrice = stripPrice;
+        unitsToDeduct = Math.round(qty * ps);
+        lineQty = qty;
+        descSuffix = `${qty} Strip(s) [${ps} Tab/Strip]`;
+      } else {
+        effectivePrice = ps > 1 ? Number((stripPrice / ps).toFixed(2)) : stripPrice;
+        unitsToDeduct = qty;
+        lineQty = qty;
+        descSuffix = `${qty} Tablet(s) [Loose · 1 Strip = ${ps}]`;
+      }
+    }
+
+    const rawLineTotal = medIsStrip && billMode === 'unit' && ps > 1
+      ? Math.round((qty / ps) * stripPrice * 100) / 100
+      : Math.round(qty * effectivePrice * 100) / 100;
+
     const pct = Math.max(0, Math.min(100, Number(discountPercent) || 0));
-    const discountAmt = Math.round((qty * unitPrice * pct) / 100);
+    const discountAmt = Math.round((rawLineTotal * pct) / 100);
+    const finalLineTotal = Math.max(0, Math.round((rawLineTotal - discountAmt) * 100) / 100);
 
     const activeBatch = selectedBatch || (med.batches && med.batches.length > 0 ? med.batches[0] : null);
     const batchNum = activeBatch?.batch_number || activeBatch?.batchNumber || med.batch_no || med.batchNumber || '';
@@ -99,13 +137,19 @@ export default function SelectMedicineModal({
 
     const lineItem = {
       id: Date.now(),
-      description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'}) · ${med.unit || 'Strip'}`,
+      description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'}) · ${descSuffix}`,
       category: 'Medicines',
-      quantity: qty,
-      unitPrice: unitPrice,
+      quantity: lineQty,
+      billedQty: qty,
+      billedUnit: medIsStrip ? (billMode === 'strip' ? 'Strip' : 'Unit') : (med.unit || 'Unit'),
+      unit_type: medIsStrip && billMode === 'strip' ? 'strip' : 'unit',
+      unitPrice: effectivePrice,
+      stripPrice: stripPrice,
+      pack_size: ps,
+      units_to_deduct: unitsToDeduct,
       discountPercent: pct,
       discount: discountAmt,
-      total: Math.max(0, qty * unitPrice - discountAmt),
+      total: finalLineTotal,
       medicineId: med.id,
       medicine_id: med.id,
       batch_number: batchNum,
@@ -121,6 +165,7 @@ export default function SelectMedicineModal({
     setSelectedBatch(null);
     setQuantity(1);
     setDiscountPercent(0);
+    setBillMode('strip');
     onClose();
   };
 
@@ -278,97 +323,170 @@ export default function SelectMedicineModal({
         </div>
 
         {/* Selected Medicine Details & Quantity Controls */}
-        {selectedMed && (
-          <div className="p-3.5 bg-slate-50 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-semibold text-slate-700">Selected:</span>
-              <strong className="text-slate-900">{selectedMed.brandName || selectedMed.name}</strong>
-              <span className="font-mono text-[#087E80] font-bold">
-                (₹{getMedicinePriceINR(selectedMed)} / {selectedMed.unit})
-              </span>
-            </div>
+        {selectedMed && (() => {
+          const medIsStrip = isStripMed(selectedMed);
+          const ps = Number(selectedMed.pack_size || selectedMed.packSize || 10);
+          const stripPrice = getMedicinePriceINR(selectedMed);
+          const effectiveUnitPrice = medIsStrip && billMode === 'unit' && ps > 1
+            ? Number((stripPrice / ps).toFixed(2))
+            : stripPrice;
+          const rawTotal = medIsStrip && billMode === 'unit' && ps > 1
+            ? Math.round((quantity / ps) * stripPrice * 100) / 100
+            : Math.round(quantity * effectiveUnitPrice * 100) / 100;
+          const discPct = Math.max(0, Math.min(100, Number(discountPercent) || 0));
+          const discAmt = Math.round((rawTotal * discPct) / 100);
+          const finalTotal = Math.max(0, Math.round((rawTotal - discAmt) * 100) / 100);
 
-            <div className="flex items-center gap-3 flex-wrap">
-              {/* Batch Selector if multiple batches exist */}
-              {selectedMed.batches && selectedMed.batches.length > 1 ? (
-                <div className="flex items-center gap-1 text-xs">
-                  <span className="text-slate-500 text-[11px] font-medium">Batch:</span>
-                  <select
-                    value={selectedBatch?.id || selectedBatch?.batch_number || ''}
-                    onChange={(e) => {
-                      const found = selectedMed.batches.find((b) => (b.id || b.batch_number) === e.target.value);
-                      if (found) setSelectedBatch(found);
-                    }}
-                    className="px-2 py-1 text-xs border border-slate-200 rounded-md bg-white font-mono font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                  >
-                    {selectedMed.batches.map((b) => (
-                      <option key={b.id || b.batch_number} value={b.id || b.batch_number}>
-                        {b.batch_number} ({b.batch_quantity ?? b.quantity ?? 0} in stock)
-                      </option>
-                    ))}
-                  </select>
+          return (
+            <div className="p-3.5 bg-slate-50 border-t border-slate-200/80 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-700">Selected:</span>
+                  <strong className="text-slate-900">{selectedMed.brandName || selectedMed.name}</strong>
+                  {medIsStrip ? (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-teal-50 text-[#087E80] font-bold border border-teal-200">
+                      Pack of {ps} (₹{stripPrice} / Strip)
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[#087E80] font-bold">
+                      (₹{stripPrice} / {selectedMed.unit || 'unit'})
+                    </span>
+                  )}
                 </div>
-              ) : (selectedMed.batch_no || selectedMed.batches?.[0]?.batch_number) ? (
-                <span className="text-[11px] text-slate-500 font-mono">
-                  Batch: <strong>{selectedMed.batches?.[0]?.batch_number || selectedMed.batch_no}</strong>
-                </span>
-              ) : null}
 
-              <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-500 text-[11px]">Qty:</span>
-                <input
-                  type="number"
-                  min="1"
-                  max="50"
-                  value={quantity}
-                  onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
-                  className="w-14 px-2 py-1 text-xs border border-slate-200 rounded-md bg-white text-center font-bold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                />
-              </div>
-
-              {/* % Discount on medicine */}
-              <div className="flex items-center gap-1 text-xs">
-                <span className="text-slate-500 text-[11px] font-semibold flex items-center gap-0.5">
-                  <Tag className="w-3 h-3 text-emerald-600" /> % Disc:
-                </span>
-                <div className="flex items-center gap-0.5">
-                  {[0, 5, 10, 15, 20].map((pct) => (
+                {/* Strip vs Unit Billing Mode Switcher for Strip Medicines */}
+                {medIsStrip && (
+                  <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 text-xs">
                     <button
-                      key={pct}
                       type="button"
-                      onClick={() => setDiscountPercent(pct)}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-                        discountPercent === pct
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                      onClick={() => setBillMode('strip')}
+                      className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all cursor-pointer ${
+                        billMode === 'strip'
+                          ? 'bg-[#087E80] text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-50'
                       }`}
                     >
-                      {pct === 0 ? '0%' : `${pct}%`}
+                      Bill in Strips (₹{stripPrice}/strip)
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="text-xs font-mono font-bold text-slate-900 flex items-center gap-1">
-                <span>Total: ₹{Math.max(0, Math.round(getMedicinePriceINR(selectedMed) * quantity * (1 - discountPercent / 100)))}</span>
-                {discountPercent > 0 && (
-                  <span className="text-[10px] text-emerald-600 font-semibold">
-                    ({discountPercent}% off)
-                  </span>
+                    <button
+                      type="button"
+                      onClick={() => setBillMode('unit')}
+                      className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all cursor-pointer ${
+                        billMode === 'unit'
+                          ? 'bg-[#087E80] text-white shadow-2xs'
+                          : 'text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      Bill in Loose Tablets (₹{(stripPrice / ps).toFixed(2)}/tab)
+                    </button>
+                  </div>
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleConfirmAdd(selectedMed)}
-                className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-semibold text-xs shadow-xs transition-colors flex items-center gap-1"
-              >
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Confirm &amp; Add</span>
-              </button>
+              <div className="flex items-center gap-3 flex-wrap justify-between pt-1 border-t border-slate-200/60">
+                <div className="flex items-center gap-3 flex-wrap">
+                  {/* Batch Selector if multiple batches exist */}
+                  {selectedMed.batches && selectedMed.batches.length > 1 ? (
+                    <div className="flex items-center gap-1 text-xs">
+                      <span className="text-slate-500 text-[11px] font-medium">Batch:</span>
+                      <select
+                        value={selectedBatch?.id || selectedBatch?.batch_number || ''}
+                        onChange={(e) => {
+                          const found = selectedMed.batches.find((b) => (b.id || b.batch_number) === e.target.value);
+                          if (found) setSelectedBatch(found);
+                        }}
+                        className="px-2 py-1 text-xs border border-slate-200 rounded-md bg-white font-mono font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                      >
+                        {selectedMed.batches.map((b) => (
+                          <option key={b.id || b.batch_number} value={b.id || b.batch_number}>
+                            {b.batch_number} ({b.batch_quantity ?? b.quantity ?? 0} in stock)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (selectedMed.batch_no || selectedMed.batches?.[0]?.batch_number) ? (
+                    <span className="text-[11px] text-slate-500 font-mono">
+                      Batch: <strong>{selectedMed.batches?.[0]?.batch_number || selectedMed.batch_no}</strong>
+                    </span>
+                  ) : null}
+
+                  {/* Quantity input */}
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-slate-600 text-[11px] font-semibold">
+                      {medIsStrip && billMode === 'strip' ? 'Strips:' : 'Quantity:'}
+                    </span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="500"
+                      value={quantity}
+                      onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
+                      className="w-16 px-2 py-1 text-xs border border-slate-200 rounded-md bg-white text-center font-bold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    />
+                    {medIsStrip && (
+                      <span className="text-[10px] text-slate-400 font-medium">
+                        {billMode === 'strip' ? `(= ${quantity * ps} tabs)` : `(= ${(quantity / ps).toFixed(2)} strips)`}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Dynamic Discount Input */}
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-slate-600 text-[11px] font-semibold flex items-center gap-1">
+                      <Tag className="w-3 h-3 text-emerald-600" /> % Disc:
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      value={discountPercent}
+                      onChange={(e) => setDiscountPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                      placeholder="0"
+                      className="w-14 px-1.5 py-1 text-xs border border-slate-200 rounded-md bg-white text-center font-bold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    />
+                    <div className="flex items-center gap-0.5">
+                      {[0, 5, 10, 15, 20].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setDiscountPercent(pct)}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors ${
+                            discountPercent === pct
+                              ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
+                          }`}
+                        >
+                          {pct === 0 ? '0%' : `${pct}%`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="text-xs font-mono font-bold text-slate-900 flex items-center gap-1.5">
+                    <span className="text-slate-500 font-normal">Line Total:</span>
+                    <span className="text-[#087E80] text-sm">₹{finalTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    {discAmt > 0 && (
+                      <span className="text-[10px] text-emerald-600 font-semibold">
+                        (-₹{discAmt})
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmAdd(selectedMed)}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-semibold text-xs shadow-xs transition-colors flex items-center gap-1 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Confirm &amp; Add</span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between bg-white text-xs text-slate-500">

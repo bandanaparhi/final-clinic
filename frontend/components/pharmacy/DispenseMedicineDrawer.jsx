@@ -43,15 +43,24 @@ export default function DispenseMedicineDrawer({
   const [stageBatchNo, setStageBatchNo] = useState('');
   const [stageQty, setStageQty] = useState('1');
   const [stageUnitPrice, setStageUnitPrice] = useState('0');
+  const [stageBillMode, setStageBillMode] = useState('strip'); // 'strip' | 'unit'
 
   // Overall sale settings
   const [discount, setDiscount] = useState('0');
+  const [discountMode, setDiscountMode] = useState('flat'); // 'flat' | 'percent'
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [dispensingDate, setDispensingDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [prescriptionId, setPrescriptionId] = useState('');
 
   const [errors, setErrors] = useState({});
+
+  const isStripMed = (med) => {
+    if (!med) return false;
+    const pkg = String(med.packagingBreakdown || med.packaging_breakdown || med.packDetail || med.pack_detail || '').toLowerCase();
+    const ps = Number(med.pack_size || med.packSize || 1);
+    return pkg.includes('strip') || ps > 1;
+  };
 
   // Load registered patients
   useEffect(() => {
@@ -188,6 +197,7 @@ export default function DispenseMedicineDrawer({
       const price = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? 5);
       setStageUnitPrice(price.toFixed(2));
       setStageQty('1');
+      setStageBillMode(isStripMed(med) ? 'strip' : 'unit');
     }
     if (errors.stage) {
       setErrors((prev) => ({ ...prev, stage: null, items: null }));
@@ -222,51 +232,90 @@ export default function DispenseMedicineDrawer({
       (b) => (b.batch_number || b.batchNumber) === chosenBatchNo
     );
 
+    const medIsStrip = isStripMed(stageMedicine);
+    const ps = Number(stageMedicine.pack_size || stageMedicine.packSize || 10);
+    const basePrice = Number(stageUnitPrice) || 5.0;
+
+    let unitsNeeded = qtyToAdd;
+    let effectiveUnitPrice = basePrice;
+    let itemTotal = 0;
+    let descDetail = `${qtyToAdd} ${stageMedicine.unit || 'units'}`;
+
+    if (medIsStrip) {
+      if (stageBillMode === 'strip') {
+        unitsNeeded = Math.round(qtyToAdd * ps);
+        effectiveUnitPrice = basePrice;
+        itemTotal = Math.round(qtyToAdd * basePrice * 100) / 100;
+        descDetail = `${qtyToAdd} Strip(s) [${ps} Tab/Strip]`;
+      } else {
+        unitsNeeded = qtyToAdd;
+        effectiveUnitPrice = ps > 1 ? Number((basePrice / ps).toFixed(2)) : basePrice;
+        itemTotal = Math.round((qtyToAdd / ps) * basePrice * 100) / 100;
+        descDetail = `${qtyToAdd} Tablet(s) [Loose · 1 Strip = ${ps}]`;
+      }
+    } else {
+      itemTotal = Math.round(qtyToAdd * basePrice * 100) / 100;
+    }
+
+    if (unitsNeeded > stageStock) {
+      setErrors((prev) => ({
+        ...prev,
+        stage: `Cannot dispense ${qtyToAdd} ${medIsStrip && stageBillMode === 'strip' ? 'strip(s)' : 'unit(s)'} (${unitsNeeded} units). Only ${stageStock} units available in stock.`,
+      }));
+      return;
+    }
+
     // Check if item already exists in dispense list
     const existingIndex = dispenseItems.findIndex(
-      (it) => it.medicineId === stageMedicine.id && it.batchNumber === chosenBatchNo
+      (it) => it.medicineId === stageMedicine.id && it.batchNumber === chosenBatchNo && it.unitType === (medIsStrip ? stageBillMode : 'unit')
     );
 
     if (existingIndex >= 0) {
       // Update existing item quantity
       const existing = dispenseItems[existingIndex];
       const newTotalQty = existing.quantity + qtyToAdd;
-      if (newTotalQty > stageStock) {
+      const newUnitsNeeded = medIsStrip && stageBillMode === 'strip' ? Math.round(newTotalQty * ps) : newTotalQty;
+      if (newUnitsNeeded > stageStock) {
         setErrors((prev) => ({
           ...prev,
-          stage: `Cannot add ${qtyToAdd}. Total requested (${newTotalQty}) exceeds available stock (${stageStock}).`,
+          stage: `Cannot add ${qtyToAdd}. Total requested (${newUnitsNeeded} units) exceeds available stock (${stageStock}).`,
         }));
         return;
       }
 
       const updated = [...dispenseItems];
+      const newTotal = medIsStrip && stageBillMode === 'unit' && ps > 1
+        ? Math.round((newTotalQty / ps) * basePrice * 100) / 100
+        : Math.round(newTotalQty * effectiveUnitPrice * 100) / 100;
+
       updated[existingIndex] = {
         ...existing,
         quantity: newTotalQty,
-        unitPrice: Number(stageUnitPrice) || existing.unitPrice,
+        unitsToDeduct: newUnitsNeeded,
+        itemTotal: newTotal,
+        unitPrice: effectiveUnitPrice,
+        descDetail: medIsStrip && stageBillMode === 'strip' ? `${newTotalQty} Strip(s) [${ps} Tab/Strip]` : `${newTotalQty} Tablet(s)`,
       };
       setDispenseItems(updated);
     } else {
-      if (qtyToAdd > stageStock) {
-        setErrors((prev) => ({
-          ...prev,
-          stage: `Cannot dispense ${qtyToAdd}. Only ${stageStock} available in stock.`,
-        }));
-        return;
-      }
-
       const newItem = {
         id: `item_${Date.now()}_${dispenseItems.length}`,
         medicineId: stageMedicine.id,
         medicineName: stageMedicine.name,
+        descDetail,
         strength: stageMedicine.strength || '',
         category: stageMedicine.category || 'General',
         batchNumber: chosenBatchNo,
         batchId: chosenBatchObj?.id || null,
         quantity: qtyToAdd,
+        unitType: medIsStrip ? stageBillMode : 'unit',
+        packSize: ps,
+        unitsToDeduct: unitsNeeded,
         availableStock: stageStock,
-        unit: stageMedicine.unit || 'units',
-        unitPrice: Number(stageUnitPrice) || 5.0,
+        unit: medIsStrip ? (stageBillMode === 'strip' ? 'Strip' : 'Tablet') : (stageMedicine.unit || 'units'),
+        unitPrice: effectiveUnitPrice,
+        stripPrice: basePrice,
+        itemTotal: itemTotal,
         isExpired: false,
       };
       setDispenseItems((prev) => [...prev, newItem]);
@@ -285,10 +334,29 @@ export default function DispenseMedicineDrawer({
       if (newQ <= 0) {
         return updated.filter((_, idx) => idx !== index);
       }
-      if (newQ > it.availableStock) {
+      const ps = it.packSize || 10;
+      const unitsNeeded = it.unitType === 'strip' ? Math.round(newQ * ps) : newQ;
+      if (unitsNeeded > it.availableStock) {
         return updated;
       }
-      updated[index] = { ...it, quantity: newQ };
+      const basePrice = it.stripPrice || it.unitPrice;
+      const itemTotal = it.unitType === 'strip'
+        ? Math.round(newQ * basePrice * 100) / 100
+        : (it.packSize && it.packSize > 1
+          ? Math.round((newQ / it.packSize) * basePrice * 100) / 100
+          : Math.round(newQ * it.unitPrice * 100) / 100);
+
+      const descDetail = it.unitType === 'strip'
+        ? `${newQ} Strip(s) [${ps} Tab/Strip]`
+        : `${newQ} Tablet(s)`;
+
+      updated[index] = {
+        ...it,
+        quantity: newQ,
+        unitsToDeduct: unitsNeeded,
+        itemTotal,
+        descDetail: it.packSize > 1 ? descDetail : it.descDetail,
+      };
       return updated;
     });
   };
@@ -300,9 +368,14 @@ export default function DispenseMedicineDrawer({
 
   // Financial calculations across all added medicines
   const subtotal = Math.round(
-    dispenseItems.reduce((sum, it) => sum + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0) * 100
+    dispenseItems.reduce((sum, it) => sum + (it.itemTotal !== undefined ? Number(it.itemTotal) : (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)), 0) * 100
   ) / 100;
-  const discountVal = Math.max(0, Number(discount) || 0);
+
+  const numDiscInput = Math.max(0, Number(discount) || 0);
+  const discountVal = discountMode === 'percent'
+    ? Math.round((subtotal * Math.min(100, numDiscInput)) / 100 * 100) / 100
+    : Math.min(subtotal, numDiscInput);
+
   const finalTotal = Math.max(0, Math.round((subtotal - discountVal) * 100) / 100);
   const totalItemCount = dispenseItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
 
@@ -320,8 +393,9 @@ export default function DispenseMedicineDrawer({
         newErrors.items = `Quantity for ${it.medicineName} must be greater than 0.`;
         break;
       }
-      if (it.quantity > it.availableStock) {
-        newErrors.items = `Quantity for ${it.medicineName} (${it.quantity}) exceeds available stock (${it.availableStock}).`;
+      const needed = it.unitsToDeduct || it.quantity;
+      if (needed > it.availableStock) {
+        newErrors.items = `Quantity for ${it.medicineName} (${needed} units) exceeds available stock (${it.availableStock}).`;
         break;
       }
       if (it.isExpired) {
@@ -361,11 +435,17 @@ export default function DispenseMedicineDrawer({
       doctorName: customerType === 'registered' ? 'Consulting Doctor' : 'OTC / Staff Pharmacist',
       items: dispenseItems.map((it) => ({
         medicineId: it.medicineId,
+        medicine_id: it.medicineId,
         medicineName: it.medicineName,
         batchNumber: it.batchNumber,
+        batch_no: it.batchNumber,
         batchId: it.batchId,
+        batch_id: it.batchId,
         quantity: it.quantity,
         unitPrice: it.unitPrice,
+        unit_price: it.unitPrice,
+        unit_type: it.unitType || 'unit',
+        units_to_deduct: it.unitsToDeduct || it.quantity,
       })),
       // Backwards compatibility for single item consumers
       medicineId: dispenseItems[0]?.medicineId,
@@ -374,7 +454,9 @@ export default function DispenseMedicineDrawer({
       quantity: dispenseItems[0]?.quantity,
       unitPrice: dispenseItems[0]?.unitPrice,
       discount: discountVal,
+      discount_amount: discountVal,
       total: finalTotal,
+      total_amount: finalTotal,
       paymentMode: paymentMode,
       date: dispensingDate,
       notes: notes || 'Counter sale dispensed at pharmacy',
@@ -574,11 +656,67 @@ export default function DispenseMedicineDrawer({
                       <span>Selected medicine is completely out of stock.</span>
                     </div>
                   ) : (
-                    <div className="p-2 bg-emerald-50/70 border border-emerald-200/70 rounded-lg text-[11px] text-emerald-800 flex items-center justify-between">
-                      <span>Available in stock: <strong>{stageStock} {stageMedicine.unit || 'units'}</strong></span>
-                      <span className="font-mono text-[10px]">Exp: {stageMedicine.expiryDate || stageMedicine.expiry_date || 'N/A'}</span>
+                    <div className="p-2.5 bg-emerald-50/70 border border-emerald-200/70 rounded-lg text-[11px] text-emerald-800 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span>
+                          Available in stock: <strong>{stageStock} units</strong>
+                          {isStripMed(stageMedicine) && Number(stageMedicine.pack_size || stageMedicine.packSize || 10) > 1 ? (
+                            <span className="text-emerald-700 ml-1">
+                              ({(stageStock / Number(stageMedicine.pack_size || stageMedicine.packSize || 10)).toFixed(1)} strips)
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="font-mono text-[10px]">Exp: {stageMedicine.expiryDate || stageMedicine.expiry_date || 'N/A'}</span>
+                      </div>
+                      {isStripMed(stageMedicine) && (
+                        <div className="pt-1 border-t border-emerald-200/50 flex items-center justify-between text-[10px] text-emerald-900">
+                          <span>📦 Pack Size: <strong>{stageMedicine.pack_size || stageMedicine.packSize || 10} units / strip</strong></span>
+                          <span>{stageMedicine.packaging_breakdown || stageMedicine.packagingBreakdown || 'Strip Packaging'}</span>
+                        </div>
+                      )}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Strip vs Unit Billing Mode Segmented Switch */}
+              {stageMedicine && isStripMed(stageMedicine) && (
+                <div className="p-2 bg-slate-100/90 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold text-slate-700">
+                    Billing Mode:
+                  </div>
+                  <div className="inline-flex rounded-lg p-0.5 bg-slate-200 text-xs font-medium">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStageBillMode('strip');
+                        setStageUnitPrice(Number(stageMedicine.sellingPrice ?? stageMedicine.selling_price ?? 5).toFixed(2));
+                      }}
+                      className={`px-3 py-1 rounded-md transition-all text-xs font-bold cursor-pointer ${
+                        stageBillMode === 'strip'
+                          ? 'bg-[#087E80] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      💊 Bill by Strips
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStageBillMode('unit');
+                        const ps = Number(stageMedicine.pack_size || stageMedicine.packSize || 10);
+                        const base = Number(stageMedicine.sellingPrice ?? stageMedicine.selling_price ?? 5);
+                        setStageUnitPrice(ps > 1 ? (base / ps).toFixed(2) : base.toFixed(2));
+                      }}
+                      className={`px-3 py-1 rounded-md transition-all text-xs font-bold cursor-pointer ${
+                        stageBillMode === 'unit'
+                          ? 'bg-[#087E80] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ⚪ Bill by Loose Tablets
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -611,23 +749,37 @@ export default function DispenseMedicineDrawer({
                 {/* Quantity */}
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Qty to Sell <span className="text-rose-500">*</span>
+                    {isStripMed(stageMedicine) && stageBillMode === 'strip'
+                      ? 'Qty (Strips)'
+                      : 'Qty (Units)'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="number"
                     min="1"
-                    max={stageStock || 1}
+                    step={isStripMed(stageMedicine) && stageBillMode === 'strip' ? "0.5" : "1"}
+                    max={
+                      isStripMed(stageMedicine) && stageBillMode === 'strip'
+                        ? Math.floor((stageStock || 0) / Number(stageMedicine.pack_size || stageMedicine.packSize || 10)) || 1
+                        : stageStock || 1
+                    }
                     value={stageQty}
                     onChange={(e) => setStageQty(e.target.value)}
                     disabled={isStageExpired || stageStock === 0}
                     className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
+                  {isStripMed(stageMedicine) && stageBillMode === 'strip' && (
+                    <span className="text-[10px] text-slate-400 block mt-0.5">
+                      = {Math.round((Number(stageQty) || 0) * Number(stageMedicine.pack_size || stageMedicine.packSize || 10))} units
+                    </span>
+                  )}
                 </div>
 
                 {/* Selling Price / Unit */}
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    Price / Unit (₹)
+                    {isStripMed(stageMedicine) && stageBillMode === 'strip'
+                      ? 'Price / Strip (₹)'
+                      : 'Price / Unit (₹)'}
                   </label>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1.5 text-xs text-slate-400">₹</span>
@@ -692,7 +844,7 @@ export default function DispenseMedicineDrawer({
               ) : (
                 <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 bg-white shadow-2xs">
                   {dispenseItems.map((item, idx) => {
-                    const itemTotal = Math.round(item.quantity * item.unitPrice * 100) / 100;
+                    const itemTotal = item.itemTotal !== undefined ? item.itemTotal : Math.round(item.quantity * item.unitPrice * 100) / 100;
                     return (
                       <div key={item.id || idx} className="p-3 flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0 flex-1">
@@ -708,11 +860,26 @@ export default function DispenseMedicineDrawer({
                             <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono">
                               Batch: {item.batchNumber}
                             </span>
+                            {item.unitType === 'strip' && (
+                              <span className="text-[10px] bg-teal-50 text-[#087E80] border border-teal-200 px-1.5 py-0.2 rounded font-bold">
+                                💊 Strip
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
-                            <span>Avail: {item.availableStock}</span>
+                          <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span>Avail: {item.availableStock} units</span>
                             <span>•</span>
-                            <span className="font-mono text-slate-700">₹{item.unitPrice.toFixed(2)} / unit</span>
+                            <span className="font-mono text-slate-700">
+                              ₹{item.unitPrice.toFixed(2)} / {item.unitType === 'strip' ? 'strip' : 'unit'}
+                            </span>
+                            {item.descDetail && (
+                              <>
+                                <span>•</span>
+                                <span className="text-[10px] text-teal-700 font-medium">
+                                  {item.descDetail}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -725,13 +892,13 @@ export default function DispenseMedicineDrawer({
                           >
                             -
                           </button>
-                          <span className="w-8 text-center font-mono font-bold text-xs text-slate-900">
+                          <span className="w-10 text-center font-mono font-bold text-xs text-slate-900">
                             {item.quantity}
                           </span>
                           <button
                             type="button"
                             onClick={() => handleUpdateItemQty(idx, 1)}
-                            disabled={item.quantity >= item.availableStock}
+                            disabled={(item.unitsToDeduct || item.quantity) >= item.availableStock}
                             className="w-6 h-6 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center font-bold text-slate-700 disabled:opacity-40 cursor-pointer"
                           >
                             +
@@ -739,10 +906,15 @@ export default function DispenseMedicineDrawer({
                         </div>
 
                         {/* Item Total */}
-                        <div className="text-right shrink-0 w-20">
+                        <div className="text-right shrink-0 w-24">
                           <span className="font-mono font-bold text-slate-900 text-xs block">
                             ₹{itemTotal.toFixed(2)}
                           </span>
+                          {item.unitType === 'strip' && (
+                            <span className="text-[10px] text-teal-700 block font-medium">
+                              Strip Rate
+                            </span>
+                          )}
                         </div>
 
                         {/* Delete Button */}
@@ -786,20 +958,49 @@ export default function DispenseMedicineDrawer({
                 </select>
               </div>
 
-              {/* Discount */}
+              {/* Dynamic Discount (% or ₹) */}
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                  Discount (₹)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-medium text-slate-600">
+                    Discount
+                  </label>
+                  <div className="inline-flex rounded-sm p-0.5 bg-slate-200/80 text-[10px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setDiscountMode('percent')}
+                      className={`px-1.5 py-0.5 rounded-sm transition-colors cursor-pointer ${
+                        discountMode === 'percent'
+                          ? 'bg-[#087E80] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      %
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountMode('flat')}
+                      className={`px-1.5 py-0.5 rounded-sm transition-colors cursor-pointer ${
+                        discountMode === 'flat'
+                          ? 'bg-[#087E80] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      ₹
+                    </button>
+                  </div>
+                </div>
                 <div className="relative">
-                  <span className="absolute left-2.5 top-1.5 text-xs text-slate-400">₹</span>
+                  <span className="absolute left-2.5 top-1.5 text-xs text-slate-400 font-mono">
+                    {discountMode === 'percent' ? '%' : '₹'}
+                  </span>
                   <input
                     type="number"
                     min="0"
-                    step="0.01"
+                    max={discountMode === 'percent' ? 100 : subtotal}
+                    step={discountMode === 'percent' ? "0.5" : "0.01"}
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
-                    placeholder="0.00"
+                    placeholder={discountMode === 'percent' ? "0" : "0.00"}
                     className="w-full text-xs pl-6 pr-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
                 </div>
@@ -849,14 +1050,14 @@ export default function DispenseMedicineDrawer({
               </div>
 
               <div className="flex justify-between text-xs text-slate-600">
-                <span>Subtotal ({totalItemCount} unit{totalItemCount !== 1 ? 's' : ''})</span>
+                <span>Gross Subtotal ({totalItemCount} item{totalItemCount !== 1 ? 's' : ''})</span>
                 <span className="font-semibold text-slate-800 font-mono">₹{subtotal.toFixed(2)}</span>
               </div>
 
               {discountVal > 0 && (
-                <div className="flex justify-between text-xs text-emerald-600">
-                  <span>Discount Applied</span>
-                  <span className="font-mono">- ₹{discountVal.toFixed(2)}</span>
+                <div className="flex justify-between text-xs text-emerald-600 font-medium">
+                  <span>Medicine Discount {discountMode === 'percent' ? `(${discount}%)` : '(Flat)'}</span>
+                  <span className="font-mono font-bold">- ₹{discountVal.toFixed(2)}</span>
                 </div>
               )}
 

@@ -1348,10 +1348,20 @@ def dispense_medicines(
         if not med:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{item.medicine_id}' not found")
         _enrich_medicine(med)
-        if (med.stock_qty or 0) < item.quantity:
+
+        pack_sz = getattr(med, "pack_size", 1) or 1
+        unit_t = getattr(item, "unit_type", None) or "unit"
+        if item.units_to_deduct is not None and item.units_to_deduct > 0:
+            units_req = int(item.units_to_deduct)
+        elif unit_t == "strip":
+            units_req = int(float(item.quantity) * pack_sz)
+        else:
+            units_req = int(float(item.quantity))
+
+        if (med.stock_qty or 0) < units_req:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Insufficient stock for '{med.name}'. Required: {item.quantity}, Available: {med.stock_qty}",
+                detail=f"Insufficient stock for '{med.name}'. Required: {units_req} units, Available: {med.stock_qty}",
             )
 
     # 2. Perform deductions and build dispensing item list
@@ -1360,7 +1370,18 @@ def dispense_medicines(
     for item in payload.items:
         med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == item.medicine_id).first()
         prev_qty = med.stock_qty or 0
-        rem_to_deduct = item.quantity
+        pack_sz = getattr(med, "pack_size", 1) or 1
+        unit_t = getattr(item, "unit_type", None) or "unit"
+        pkg_desc = str(med.packaging_breakdown or "").lower()
+        is_strip = "strip" in pkg_desc or pack_sz > 1
+
+        if item.units_to_deduct is not None and item.units_to_deduct > 0:
+            rem_to_deduct = int(item.units_to_deduct)
+        elif unit_t == "strip":
+            rem_to_deduct = int(float(item.quantity) * pack_sz)
+        else:
+            rem_to_deduct = int(float(item.quantity))
+
         allocated_batches = []
 
         if item.batch_id:
@@ -1409,8 +1430,13 @@ def dispense_medicines(
             b.batch_quantity = max(0, (b.batch_quantity or 0) - take)
             p_cost = float(b.purchase_price or 0.0)
             p_mrp = float(b.selling_price or b.mrp or 0.0)
-            b.total_cost = round(b.batch_quantity * p_cost, 2)
-            b.total_mrp = round(b.batch_quantity * p_mrp, 2)
+            mult = _calculate_strips_multiplier(
+                b.packaging_breakdown or med.packaging_breakdown,
+                b.batch_quantity,
+                b.pack_size or med.pack_size or 1,
+            )
+            b.total_cost = round(mult * p_cost, 2)
+            b.total_mrp = round(mult * p_mrp, 2)
             b.margin_percent = round(((b.total_mrp - b.total_cost) / b.total_mrp * 100), 2) if b.total_mrp > 0 else 0.0
             if b.total_quantity <= 0:
                 b.stock_status = "Out of Stock"
@@ -1432,7 +1458,14 @@ def dispense_medicines(
         _enrich_medicine(med)
 
         u_price = item.unit_price if item.unit_price is not None else (med.unit_price or 0.0)
-        item_total = u_price * item.quantity
+        # Strip rule: for strip items, if billed by strip multiply quantity with unit_price; if billed by units multiply (qty/pack_size) with unit_price
+        if unit_t == "strip":
+            item_total = round(float(item.quantity) * u_price, 2)
+        elif is_strip and pack_sz > 1:
+            item_total = round((float(item.quantity) / pack_sz) * u_price, 2)
+        else:
+            item_total = round(float(item.quantity) * u_price, 2)
+
         total_bill += item_total
 
         batch_str = ", ".join(dispensed_batch_nos) if dispensed_batch_nos else (med.batch_no or "BAT-001")
