@@ -22,6 +22,8 @@ import {
   deletePatient,
   getDoctors,
   getLocalTodayDate,
+  calculateDaysLeft,
+  resolveLatestFollowUp,
   loginUser,
   logoutUser,
   getAuthProfile,
@@ -133,6 +135,79 @@ export function AppProvider({ children }) {
   const [activeDocPreview, setActiveDocPreview] = useState(null); // 'registration' | 'agreement' | null
 
   const [notifications, setNotifications] = useState([]);
+
+  // Latest Scheduled Follow-Up (Synchronized across Header, Sidebar, Consultation, Follow-ups)
+  const [latestFollowUp, setLatestFollowUp] = useState(null);
+
+  useEffect(() => {
+    // Initial sync
+    const initial = resolveLatestFollowUp();
+    if (initial) {
+      setLatestFollowUp(initial);
+    }
+
+    const handleFollowUpEvent = (e) => {
+      if (e?.detail) {
+        const daysInfo = calculateDaysLeft(e.detail.followUpDate);
+        setLatestFollowUp({
+          ...e.detail,
+          daysLeft: daysInfo.days,
+          daysLeftText: daysInfo.text,
+          badgeColor: daysInfo.badgeColor,
+          statusType: daysInfo.status,
+        });
+      } else {
+        const updated = resolveLatestFollowUp();
+        if (updated) setLatestFollowUp(updated);
+      }
+    };
+
+    window.addEventListener('followUpsUpdated', handleFollowUpEvent);
+    window.addEventListener('storage', handleFollowUpEvent);
+
+    return () => {
+      window.removeEventListener('followUpsUpdated', handleFollowUpEvent);
+      window.removeEventListener('storage', handleFollowUpEvent);
+    };
+  }, []);
+
+  const scheduleFollowUp = useCallback((data) => {
+    if (!data || !data.followUpDate) return;
+    const daysInfo = calculateDaysLeft(data.followUpDate);
+    const record = {
+      id: data.id || `FOL-${Date.now()}`,
+      patientName: data.patientName || 'Patient',
+      patientId: data.patientId || '',
+      patientPhone: data.patientPhone || '',
+      doctorName: data.doctorName || 'Dr. Abhishek Anand',
+      specialization: data.specialization || 'Pediatric Surgery',
+      followUpType: data.followUpType || 'Follow-up Review',
+      followUpDate: data.followUpDate,
+      followUpTime: data.followUpTime || '10:30 AM',
+      status: data.status || 'Scheduled',
+      reason: data.reason || 'Post-consultation follow-up review',
+      daysLeftText: daysInfo.text,
+      daysLeft: daysInfo.days,
+      badgeColor: daysInfo.badgeColor,
+      statusType: daysInfo.status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setLatestFollowUp(record);
+
+    try {
+      localStorage.setItem('clinic_active_follow_up', JSON.stringify(record));
+      const existing = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
+      const filtered = existing.filter((f) => f.id !== record.id && f.patientName !== record.patientName);
+      localStorage.setItem('clinic_follow_ups', JSON.stringify([record, ...filtered]));
+    } catch (e) {
+      console.warn('Failed to save follow-up to localStorage:', e);
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('followUpsUpdated', { detail: record }));
+    }
+  }, []);
 
   const refreshStockAlerts = () => {
     getMedicines()
@@ -836,6 +911,11 @@ export function AppProvider({ children }) {
         dashboardMetrics,
         setDashboardMetrics,
         refreshDashboardData,
+        // Follow-ups Synchronization
+        latestFollowUp,
+        setLatestFollowUp,
+        scheduleFollowUp,
+        calculateDaysLeft,
       }}
     >
       {children}

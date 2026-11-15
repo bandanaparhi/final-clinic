@@ -27,6 +27,119 @@ export const getLocalTodayDate = () => {
   return `${year}-${month}-${day}`;
 };
 
+export const calculateDaysLeft = (targetDateStr) => {
+  if (!targetDateStr) {
+    return {
+      days: 0,
+      text: 'No date',
+      badgeColor: 'bg-slate-100 text-slate-800 border-slate-300',
+      status: 'normal',
+    };
+  }
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+
+  const parts = String(targetDateStr).slice(0, 10).split('-');
+  if (parts.length < 3) {
+    return {
+      days: 0,
+      text: targetDateStr,
+      badgeColor: 'bg-slate-100 text-slate-800 border-slate-300',
+      status: 'normal',
+    };
+  }
+
+  const target = new Date(
+    parseInt(parts[0], 10),
+    parseInt(parts[1], 10) - 1,
+    parseInt(parts[2], 10)
+  );
+  target.setHours(0, 0, 0, 0);
+
+  const diffTime = target.getTime() - now.getTime();
+  const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
+
+  if (diffDays === 0) {
+    return {
+      days: 0,
+      text: 'Today',
+      badgeColor: 'bg-emerald-600 text-white border-emerald-700',
+      status: 'today',
+    };
+  }
+  if (diffDays === 1) {
+    return {
+      days: 1,
+      text: '1 day left',
+      badgeColor: 'bg-teal-600 text-white border-teal-700',
+      status: 'upcoming',
+    };
+  }
+  if (diffDays > 1) {
+    return {
+      days: diffDays,
+      text: `${diffDays} days left`,
+      badgeColor: 'bg-[#087E80] text-white border-[#06696B]',
+      status: 'upcoming',
+    };
+  }
+  // Negative days -> Overdue
+  const absDays = Math.abs(diffDays);
+  return {
+    days: diffDays,
+    text: `${absDays} ${absDays === 1 ? 'day' : 'days'} overdue`,
+    badgeColor: 'bg-rose-600 text-white border-rose-700',
+    status: 'overdue',
+  };
+};
+
+export const resolveLatestFollowUp = () => {
+  if (typeof window === 'undefined') return null;
+  try {
+    const activeRaw = localStorage.getItem('clinic_active_follow_up');
+    if (activeRaw) {
+      const active = JSON.parse(activeRaw);
+      if (active && active.followUpDate) {
+        const daysInfo = calculateDaysLeft(active.followUpDate);
+        return {
+          ...active,
+          daysLeft: daysInfo.days,
+          daysLeftText: daysInfo.text,
+          badgeColor: daysInfo.badgeColor,
+          statusType: daysInfo.status,
+        };
+      }
+    }
+
+    const listRaw = localStorage.getItem('clinic_follow_ups');
+    if (listRaw) {
+      const list = JSON.parse(listRaw);
+      if (Array.isArray(list) && list.length > 0) {
+        const sorted = [...list].sort((a, b) => (a.followUpDate || '').localeCompare(b.followUpDate || ''));
+        const upcoming =
+          sorted.find((f) => {
+            const info = calculateDaysLeft(f.followUpDate);
+            return info.days >= 0 && f.status !== 'Cancelled' && f.status !== 'Completed';
+          }) || sorted[0];
+
+        if (upcoming && upcoming.followUpDate) {
+          const daysInfo = calculateDaysLeft(upcoming.followUpDate);
+          return {
+            ...upcoming,
+            daysLeft: daysInfo.days,
+            daysLeftText: daysInfo.text,
+            badgeColor: daysInfo.badgeColor,
+            statusType: daysInfo.status,
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Error resolving latest follow up:', err);
+  }
+  return null;
+};
+
 export function normalizeAppointment(apt) {
   if (!apt) return null;
   const serial = apt.serial_no ?? apt.serialNo ?? 1;

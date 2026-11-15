@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, CalendarClock } from 'lucide-react';
+import { useApp } from '@/context/AppContext';
 import DashboardLayout from '@/components/DashboardLayout';
 import FollowUpStats from '@/components/follow-ups/FollowUpStats';
 import FollowUpTabs from '@/components/follow-ups/FollowUpTabs';
@@ -16,54 +17,77 @@ import { initialFollowUps } from '@/data/mockFollowUps';
 import { getLocalTodayDate, getAppointments } from '@/services/api';
 
 export default function FollowUpsPage() {
+  const { latestFollowUp } = useApp() || {};
   const todayIso = useMemo(() => getLocalTodayDate(), []);
   const [followUps, setFollowUps] = useState(initialFollowUps);
 
   // Sync with live database appointments and localStorage billing follow-ups
   useEffect(() => {
     let isMounted = true;
-    getAppointments()
-      .then((apts) => {
-        if (!isMounted) return;
-        const aptFollowUps = (apts || [])
-          .filter(
-            (a) =>
-              (a.appointmentType || a.appointment_type || '').includes('Follow-up') ||
-              (a.appointmentType || a.appointment_type || '').includes('Review')
-          )
-          .map((a) => ({
-            id: a.id,
-            patientName: a.patientName || a.patient_name || 'Patient',
-            patientId: a.patientId || a.patient_id || '',
-            patientPhone: a.patientPhone || a.patient_phone || '',
-            doctorName: a.doctorName || a.doctor_name || '',
-            specialization: a.specialization || 'General OPD',
-            followUpType: a.appointmentType || a.appointment_type || 'Follow-up Review',
-            followUpDate: (a.date || '').slice(0, 10),
-            followUpTime: a.startTime || a.preferredTimeSlot || '10:30 AM',
-            status: a.status || 'Scheduled',
-            reason: a.notes || 'Follow-up consultation',
-            duration: '20 mins',
-          }));
 
-        let localBillingFollowUps = [];
-        try {
-          localBillingFollowUps = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
-        } catch (_) {}
+    const loadData = () => {
+      getAppointments()
+        .then((apts) => {
+          if (!isMounted) return;
+          const aptFollowUps = (apts || [])
+            .filter(
+              (a) =>
+                (a.appointmentType || a.appointment_type || '').includes('Follow-up') ||
+                (a.appointmentType || a.appointment_type || '').includes('Review')
+            )
+            .map((a) => ({
+              id: a.id,
+              patientName: a.patientName || a.patient_name || 'Patient',
+              patientId: a.patientId || a.patient_id || '',
+              patientPhone: a.patientPhone || a.patient_phone || '',
+              doctorName: a.doctorName || a.doctor_name || '',
+              specialization: a.specialization || 'General OPD',
+              followUpType: a.appointmentType || a.appointment_type || 'Follow-up Review',
+              followUpDate: (a.date || '').slice(0, 10),
+              followUpTime: a.startTime || a.preferredTimeSlot || '10:30 AM',
+              status: a.status || 'Scheduled',
+              reason: a.notes || 'Follow-up consultation',
+              duration: '20 mins',
+            }));
 
-        // Combine unique records by ID
-        const combinedMap = new Map();
-        [...localBillingFollowUps, ...aptFollowUps, ...initialFollowUps].forEach((item) => {
-          if (item && item.id && !combinedMap.has(item.id)) {
-            combinedMap.set(item.id, item);
-          }
-        });
-        setFollowUps(Array.from(combinedMap.values()));
-      })
-      .catch((err) => console.warn('Could not load appointment follow-ups:', err));
+          let localBillingFollowUps = [];
+          let activeFollowUp = null;
+          try {
+            localBillingFollowUps = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
+            const rawActive = localStorage.getItem('clinic_active_follow_up');
+            if (rawActive) activeFollowUp = JSON.parse(rawActive);
+          } catch (_) {}
+
+          // Combine unique records by ID
+          const combinedMap = new Map();
+          [
+            ...(activeFollowUp ? [activeFollowUp] : []),
+            ...localBillingFollowUps,
+            ...aptFollowUps,
+            ...initialFollowUps,
+          ].forEach((item) => {
+            if (item && item.id && !combinedMap.has(item.id)) {
+              combinedMap.set(item.id, item);
+            }
+          });
+          setFollowUps(Array.from(combinedMap.values()));
+        })
+        .catch((err) => console.warn('Could not load appointment follow-ups:', err));
+    };
+
+    loadData();
+
+    const handleUpdate = () => {
+      loadData();
+    };
+
+    window.addEventListener('followUpsUpdated', handleUpdate);
+    window.addEventListener('storage', handleUpdate);
 
     return () => {
       isMounted = false;
+      window.removeEventListener('followUpsUpdated', handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
     };
   }, []);
 
@@ -242,6 +266,55 @@ export default function FollowUpsPage() {
       actionButton={scheduleButton}
     >
       <div className="w-full min-w-0 space-y-4">
+        {/* Latest Active Follow-up Banner */}
+        {latestFollowUp && (
+          <div className="p-3.5 bg-teal-50 border border-teal-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#087E80] text-white flex items-center justify-center shrink-0 shadow-2xs">
+                <CalendarClock className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div>
+                <div className="text-xs font-black text-black flex items-center gap-2 flex-wrap">
+                  <span>
+                    Scheduled Follow-up:{' '}
+                    <strong className="text-teal-950 font-black">
+                      {latestFollowUp.patientName}
+                    </strong>
+                  </span>
+                  <span
+                    className={`text-[10px] font-black px-2 py-0.5 rounded-full border shadow-2xs ${
+                      latestFollowUp.badgeColor || 'bg-[#087E80] text-white'
+                    }`}
+                  >
+                    {latestFollowUp.daysLeftText}
+                  </span>
+                </div>
+                <div className="text-[11px] font-bold text-teal-800 flex items-center gap-2 mt-0.5 flex-wrap">
+                  <span>
+                    Exact Follow-up Date:{' '}
+                    <strong className="font-mono text-black">
+                      {latestFollowUp.followUpDate}
+                    </strong>
+                  </span>
+                  <span>·</span>
+                  <span>Doctor: {latestFollowUp.doctorName || 'Dr. Abhishek Anand'}</span>
+                  {latestFollowUp.reason && (
+                    <>
+                      <span>·</span>
+                      <span className="truncate max-w-[240px] text-slate-700">
+                        {latestFollowUp.reason}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="text-xs font-bold text-teal-900 bg-white/80 border border-teal-200 px-3 py-1 rounded-lg shrink-0 self-start sm:self-auto">
+              Live in Navbar
+            </div>
+          </div>
+        )}
+
         {/* 1. Four Summary Cards */}
         <FollowUpStats followUps={followUps} />
 

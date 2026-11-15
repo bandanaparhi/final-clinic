@@ -54,6 +54,8 @@ import {
   getPatientConsultationHistory,
   changeConsultationPatient,
   updateAppointment,
+  createAppointment,
+  calculateDaysLeft,
 } from '@/services/api';
 
 import PrescriptionPrintModal from '@/components/consultation/PrescriptionPrintModal';
@@ -134,7 +136,12 @@ function ConsultationContent() {
   const patientIdParam = searchParams?.get('patient_id') || searchParams?.get('patient');
   const consultationIdParam = searchParams?.get('id');
 
-  const { user: currentUser, refreshDashboardData } = useApp() || {};
+  const {
+    user: currentUser,
+    refreshDashboardData,
+    scheduleFollowUp,
+    latestFollowUp,
+  } = useApp() || {};
 
   // Primary State
   const [appointment, setAppointment] = useState(null);
@@ -290,12 +297,53 @@ function ConsultationContent() {
     });
   };
 
+  // Trigger synchronized follow-up scheduling across navbar and application
+  const triggerFollowUpSchedule = useCallback(
+    (enabled, days, date, notes) => {
+      const isEn = enabled !== undefined ? enabled : followUpEnabled;
+      const targetDate = date !== undefined ? date : followUpDate;
+      const targetDays = days !== undefined ? days : followUpDays;
+      const targetNotes = notes !== undefined ? notes : followUpNotes;
+      const patientName = patient?.name || appointment?.patient_name || 'Patient';
+
+      if (isEn && targetDate && scheduleFollowUp) {
+        scheduleFollowUp({
+          patientName,
+          patientId: patient?.id || appointment?.patient_id || '',
+          patientPhone: patient?.mobile || appointment?.patient_phone || '',
+          doctorName: consultingDoctor?.name || currentUser?.full_name || 'Dr. Abhishek Anand',
+          specialization: consultingDoctor?.specialization || 'Pediatric Surgery',
+          followUpType: 'Follow-up Review',
+          followUpDate: targetDate,
+          followUpTime: '10:30 AM',
+          status: 'Scheduled',
+          reason: targetNotes || 'Post-consultation follow-up review',
+        });
+      }
+    },
+    [
+      followUpEnabled,
+      followUpDate,
+      followUpDays,
+      followUpNotes,
+      patient,
+      appointment,
+      consultingDoctor,
+      currentUser,
+      scheduleFollowUp,
+    ]
+  );
+
   // Recalculate follow-up date when days change
   const handleFollowUpDaysChange = (days) => {
     setFollowUpDays(days);
     const d = new Date();
     d.setDate(d.getDate() + Number(days));
-    setFollowUpDate(d.toISOString().slice(0, 10));
+    const nextDate = d.toISOString().slice(0, 10);
+    setFollowUpDate(nextDate);
+    if (followUpEnabled) {
+      triggerFollowUpSchedule(true, days, nextDate, followUpNotes);
+    }
   };
 
   const getTodayDateStr = useCallback(() => {
@@ -1133,6 +1181,29 @@ function ConsultationContent() {
       const saved = await createConsultation(payload);
       setConsultationId(saved.id);
       setConsultationStatus(saved.status);
+
+      // Synchronize follow-up visit to navbar, storage and appointments DB
+      if (followUpEnabled && followUpDate) {
+        triggerFollowUpSchedule(true, followUpDays, followUpDate, followUpNotes);
+        try {
+          await createAppointment({
+            patient_id: patient.id,
+            patient_name: patient.name,
+            patient_phone: patient.mobile || '',
+            patient_age: patient.age || null,
+            patient_gender: patient.gender || null,
+            doctor_id: consultingDoctor?.id || currentUser?.doctor_id || 'DOC-108',
+            doctor_name: consultingDoctor?.name || currentUser?.full_name || 'Dr. Abhishek Anand',
+            date: followUpDate,
+            start_time: '10:30 AM',
+            status: 'Scheduled',
+            appointment_type: 'Follow-up Review',
+            notes: followUpNotes || `Follow-up consultation after #${saved.id}`,
+          });
+        } catch (aptErr) {
+          console.warn('Auto follow-up appointment sync note:', aptErr);
+        }
+      }
 
       if (statusToSet === 'completed') {
         if (appointment?.id) {
@@ -3224,7 +3295,13 @@ function ConsultationContent() {
                 <input
                   type="checkbox"
                   checked={followUpEnabled}
-                  onChange={(e) => setFollowUpEnabled(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFollowUpEnabled(checked);
+                    if (checked) {
+                      triggerFollowUpSchedule(true, followUpDays, followUpDate, followUpNotes);
+                    }
+                  }}
                   className="w-4 h-4 text-[#087E80] rounded border-slate-300 focus:ring-[#087E80]"
                 />
                 <span className="text-xs font-black text-black">
@@ -3266,7 +3343,13 @@ function ConsultationContent() {
                   <input
                     type="date"
                     value={followUpDate}
-                    onChange={(e) => setFollowUpDate(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFollowUpDate(val);
+                      if (followUpEnabled) {
+                        triggerFollowUpSchedule(true, followUpDays, val, followUpNotes);
+                      }
+                    }}
                     className="w-full px-3 py-1.5 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
                 </div>
@@ -3279,10 +3362,66 @@ function ConsultationContent() {
                   <input
                     type="text"
                     value={followUpNotes}
-                    onChange={(e) => setFollowUpNotes(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFollowUpNotes(val);
+                      if (followUpEnabled) {
+                        triggerFollowUpSchedule(true, followUpDays, followUpDate, val);
+                      }
+                    }}
                     placeholder="e.g. Suture removal or response to antibiotics"
                     className="w-full px-3 py-1.5 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
+                </div>
+
+                {/* Live Scheduled Status Card */}
+                <div className="sm:col-span-3 mt-1 p-3 bg-teal-50 border border-teal-300 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-[#087E80] text-white flex items-center justify-center shrink-0 shadow-2xs">
+                      <CalendarClock className="w-4 h-4 stroke-[2.5]" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-black flex items-center gap-2 flex-wrap">
+                        <span>
+                          Follow-up Scheduled for:{' '}
+                          <strong className="text-teal-950 font-black">
+                            {patient?.name || appointment?.patient_name || 'Patient'}
+                          </strong>
+                        </span>
+                        <span
+                          className={`text-[10px] font-black px-2 py-0.5 rounded-full border shadow-2xs ${
+                            calculateDaysLeft(followUpDate).badgeColor
+                          }`}
+                        >
+                          {calculateDaysLeft(followUpDate).text}
+                        </span>
+                      </div>
+                      <div className="text-[11px] font-bold text-teal-800 flex items-center gap-2 mt-0.5">
+                        <span>
+                          Exact Follow-up Date:{' '}
+                          <strong className="font-mono text-black">{followUpDate}</strong>
+                        </span>
+                        <span>·</span>
+                        <span>Doctor: {consultingDoctor?.name || 'Dr. Abhishek Anand'}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerFollowUpSchedule(true, followUpDays, followUpDate, followUpNotes);
+                      showToast(
+                        `Follow-up confirmed for ${
+                          patient?.name || 'Patient'
+                        } on ${followUpDate}!`,
+                        'success'
+                      );
+                    }}
+                    className="px-3.5 py-2 bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black rounded-xl cursor-pointer flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Confirm Follow-Up</span>
+                  </button>
                 </div>
               </div>
             )}

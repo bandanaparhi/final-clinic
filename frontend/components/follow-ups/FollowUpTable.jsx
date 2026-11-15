@@ -14,6 +14,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import FollowUpStatusBadge from './FollowUpStatusBadge';
+import { calculateDaysLeft } from '@/services/api';
 
 export default function FollowUpTable({
   followUps = [],
@@ -33,11 +34,13 @@ export default function FollowUpTable({
 
   const isOverdue = (dateStr, status) => {
     if (status === 'Completed' || status === 'Cancelled') return false;
-    return dateStr < '2026-10-26';
+    const info = calculateDaysLeft(dateStr);
+    return info.status === 'overdue';
   };
 
   const isToday = (dateStr) => {
-    return dateStr === '2026-10-26';
+    const info = calculateDaysLeft(dateStr);
+    return info.status === 'today';
   };
 
   const getTypeBadgeClass = (type) => {
@@ -98,6 +101,7 @@ export default function FollowUpTable({
             {currentItems.map((item) => {
               const overdue = isOverdue(item.followUpDate, item.status);
               const todayVisit = isToday(item.followUpDate);
+              const daysInfo = calculateDaysLeft(item.followUpDate);
 
               return (
                 <tr
@@ -158,30 +162,25 @@ export default function FollowUpTable({
                     {item.lastVisitDate}
                   </td>
 
-                  {/* 5. Follow-up Date with overdue alert */}
+                  {/* 5. Follow-up Date with exact date and days left */}
                   <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`font-semibold ${
-                          overdue
-                            ? 'text-rose-600'
-                            : todayVisit
-                            ? 'text-[#087E80] font-bold'
-                            : 'text-slate-800'
-                        }`}
-                      >
-                        {item.formattedFollowUpDate}
-                      </span>
-                      {overdue && (
-                        <span className="text-[10px] bg-rose-50 border border-rose-200 text-rose-600 px-1.5 py-0.2 rounded font-bold">
-                          Overdue
+                    <div className="flex flex-col gap-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-bold text-slate-900 font-mono text-xs">
+                          {item.followUpDate || item.formattedFollowUpDate}
                         </span>
-                      )}
-                      {todayVisit && (
-                        <span className="text-[10px] bg-teal-50 border border-teal-200 text-[#087E80] px-1.5 py-0.2 rounded font-bold">
-                          Today
+                        <span
+                          className={`text-[10px] font-black px-1.5 py-0.2 rounded-full border shadow-2xs ${daysInfo.badgeColor}`}
+                        >
+                          {daysInfo.text}
                         </span>
-                      )}
+                      </div>
+                      {item.formattedFollowUpDate &&
+                        item.formattedFollowUpDate !== item.followUpDate && (
+                          <span className="text-[10px] text-slate-500 font-medium">
+                            {item.formattedFollowUpDate}
+                          </span>
+                        )}
                     </div>
                   </td>
 
