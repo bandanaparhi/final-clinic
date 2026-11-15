@@ -1672,9 +1672,18 @@ def create_invoice(
     p_phone = (payload.patientPhone or payload.patient_phone or "").strip()
     p_id = payload.patientId or payload.patient_id
     doc_id = payload.doctorId or payload.doctor_id
-    inv_type = (payload.invoiceType or payload.type or "").strip()
-    is_pharma = inv_type.lower() == "pharmacy" or any(
-        (it.category or "").lower() in ["medicines", "pharmacy"] for it in items
+    inv_type = (
+        getattr(payload, "invoiceType", None)
+        or getattr(payload, "invoice_type", None)
+        or getattr(payload, "type", None)
+        or ""
+    ).strip()
+    is_pharma = (
+        inv_type.lower() == "pharmacy"
+        or any(
+            ((it.get("category") if isinstance(it, dict) else getattr(it, "category", "")) or "").lower() in ["medicines", "pharmacy"]
+            for it in items
+        )
     )
     default_doc = "Staff Pharmacist / OTC" if is_pharma else "Dr. Abhishek Anand"
     doc_name = (payload.doctorName or payload.doctor_name or default_doc).strip()
@@ -1747,8 +1756,14 @@ def create_invoice(
     staff_role = "pharmacist" if is_pharm_user else (getattr(payload, "created_by_role", None) or (current_user.role if current_user else "receptionist"))
     received_by_str = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or f"{staff_name} ({staff_role.replace('_', ' ').capitalize()})"
 
-    resolved_inv_type = payload.invoiceType or payload.invoice_type
+    resolved_inv_type = (
+        getattr(payload, "invoiceType", None)
+        or getattr(payload, "invoice_type", None)
+        or getattr(payload, "type", None)
+    )
     if is_pharm_user and (not resolved_inv_type or resolved_inv_type == "Consultation"):
+        resolved_inv_type = "Pharmacy"
+    elif is_pharma and (not resolved_inv_type or resolved_inv_type == "Consultation"):
         resolved_inv_type = "Pharmacy"
     elif not resolved_inv_type:
         resolved_inv_type = "Consultation"
@@ -1981,14 +1996,16 @@ def record_payment(
             new_uhid = generate_daily_patient_id(db, payload.date or inv.date)
             name_parts = inv.patient_name.strip().split()
             initials = "".join([p[0].upper() for p in name_parts[:2]]) if name_parts else "PT"
+            inv_t = (getattr(inv, "invoice_type", None) or getattr(inv, "type", None) or "").lower()
+            is_inv_pharma = "pharmacy" in inv_t
             new_pat = Patient(
                 id=new_uhid,
                 name=inv.patient_name.strip(),
                 avatar=initials,
                 avatar_bg="bg-teal-600",
                 mobile=inv.patient_phone or "+91 98000 00000",
-                doctor=inv.doctor_name if (inv.doctor_name and not (("pharmacy" in (inv.type or "").lower()) and any(x in inv.doctor_name.lower() for x in ["abhishek", "abhisek"]))) else ("Staff Pharmacist / OTC" if ("pharmacy" in (inv.type or "").lower()) else "Dr. Abhishek Anand"),
-                type=inv.doctor_specialty or ("Pharmacy & Dispensary" if ("pharmacy" in (inv.type or "").lower()) else "General OPD"),
+                doctor=inv.doctor_name if (inv.doctor_name and not (is_inv_pharma and any(x in inv.doctor_name.lower() for x in ["abhishek", "abhisek"]))) else ("Staff Pharmacist / OTC" if is_inv_pharma else "Dr. Abhishek Anand"),
+                type=inv.doctor_specialty or ("Pharmacy & Dispensary" if is_inv_pharma else "General OPD"),
                 created_at=datetime.utcnow(),
             )
             db.add(new_pat)

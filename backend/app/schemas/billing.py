@@ -41,6 +41,7 @@ class InvoiceBase(BaseModel):
     dueDate: Optional[str] = None
     invoice_type: Optional[str] = "Consultation"
     invoiceType: Optional[str] = None
+    type: Optional[str] = None
 
     patient_id: Optional[str] = None
     patientId: Optional[str] = None
@@ -104,6 +105,8 @@ class InvoiceUpdate(BaseModel):
     time: Optional[str] = None
     due_date: Optional[str] = None
     invoice_type: Optional[str] = None
+    invoiceType: Optional[str] = None
+    type: Optional[str] = None
     patient_id: Optional[str] = None
     patient_name: Optional[str] = None
     patient_phone: Optional[str] = None
