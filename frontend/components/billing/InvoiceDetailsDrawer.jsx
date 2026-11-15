@@ -51,6 +51,21 @@ export default function InvoiceDetailsDrawer({
     };
   }, []);
 
+  React.useEffect(() => {
+    const handleAfterPrint = () => {
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('invoice-print-open');
+      }
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('invoice-print-open');
+      }
+    };
+  }, []);
+
   if (!isOpen || !invoice) return null;
 
   const isPharmacy =
@@ -67,21 +82,6 @@ export default function InvoiceDetailsDrawer({
     }
     window.print();
   };
-
-  React.useEffect(() => {
-    const handleAfterPrint = () => {
-      if (typeof document !== 'undefined') {
-        document.body.classList.remove('invoice-print-open');
-      }
-    };
-    window.addEventListener('afterprint', handleAfterPrint);
-    return () => {
-      window.removeEventListener('afterprint', handleAfterPrint);
-      if (typeof document !== 'undefined') {
-        document.body.classList.remove('invoice-print-open');
-      }
-    };
-  }, []);
 
   const handleAddMedicineToBill = (medicineItem) => {
     if (!onUpdateInvoice) return;
