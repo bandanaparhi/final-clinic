@@ -413,74 +413,78 @@ function NewAppointmentForm() {
     setErrors({});
     setIsSubmitting(true);
 
-    const activeSlot = availableSlots.find((s) => s.id === selectedSlotId) || availableSlots[0] || {
-      id: 'SLOT_1',
-      name: 'OPD Slot',
-      startTime: startTime || '09:00 AM',
-      endTime: '01:00 PM',
-    };
-
-    // Appointment booking time defaults to the selected OPD session's startTime
-    const actualBookingTime = activeSlot?.startTime || startTime || getActualCurrentTime();
-
-    const activeDocFee = consultationFee || currentDoctor?.consultationFee || currentDoctor?.consultation_fee || 500;
-    const cleanFeeNum = parseInt(String(activeDocFee).replace(/[^\d]/g, ''), 10) || 500;
-
-    const payload = {
-      patientId: isNewPatient ? undefined : (patientId || undefined),
-      patient_id: isNewPatient ? undefined : (patientId || undefined),
-      isNewPatient: Boolean(isNewPatient || !patientId),
-      is_new_patient: Boolean(isNewPatient || !patientId),
-      forceNewUhid: Boolean(isNewPatient || !patientId),
-      patientName: patientName.trim(),
-      patient_name: patientName.trim(),
-      patientPhone: patientPhone.trim() || undefined,
-      patient_phone: patientPhone.trim() || undefined,
-      patientDob: dob || undefined,
-      patient_dob: dob || undefined,
-      patientBloodGroup: bloodGroup || undefined,
-      patient_blood_group: bloodGroup || undefined,
-      patientGender: gender || undefined,
-      patient_gender: gender || undefined,
-      patientAge: age ? parseInt(age, 10) : undefined,
-      patient_age: age ? parseInt(age, 10) : undefined,
-      patientEmail: email.trim() || undefined,
-      patient_email: email.trim() || undefined,
-      patientAddress: address.trim() || undefined,
-      patient_address: address.trim() || undefined,
-      doctorId: currentDoctor.id,
-      doctor_id: currentDoctor.id,
-      doctorName: currentDoctor.name,
-      doctor_name: currentDoctor.name,
-      specialization: currentDoctor.specialization || 'General OPD',
-      date: date,
-      startTime: actualBookingTime,
-      start_time: actualBookingTime,
-      preferredTimeSlot: actualBookingTime,
-      preferred_time_slot: actualBookingTime,
-      endTime: activeSlot.endTime,
-      end_time: activeSlot.endTime,
-      appointmentType: appointmentType,
-      appointment_type: appointmentType,
-      status: 'Scheduled',
-      notes: notes.trim() || undefined,
-      chief_complaint: chiefComplaint.trim() || notes.trim() || undefined,
-      chiefComplaint: chiefComplaint.trim() || notes.trim() || undefined,
-      vitals: vitals,
-      examination: examination,
-      recorded_by: `${currentUser?.full_name || 'Staff Member'} (${currentUser?.role ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Receptionist'})`,
-      recordedBy: `${currentUser?.full_name || 'Staff Member'} (${currentUser?.role ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Receptionist'})`,
-      consultationFee: cleanFeeNum,
-      bookedAt: new Date().toLocaleString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      }),
-    };
-
     try {
+      const activeSlot = availableSlots.find((s) => s.id === selectedSlotId) || availableSlots[0] || {
+        id: 'SLOT_1',
+        name: 'OPD Slot',
+        startTime: startTime || '09:00 AM',
+        endTime: '01:00 PM',
+      };
+
+      // Appointment booking time defaults to the selected OPD session's startTime
+      const actualBookingTime = activeSlot?.startTime || startTime || getActualCurrentTime();
+
+      const activeDocFee =
+        currentDoctor?.consultationFee ||
+        currentDoctor?.consultation_fee ||
+        currentDoctor?.fee ||
+        500;
+      const cleanFeeNum = parseInt(String(activeDocFee).replace(/[^\d]/g, ''), 10) || 500;
+
+      const payload = {
+        patientId: isNewPatient ? undefined : (patientId || undefined),
+        patient_id: isNewPatient ? undefined : (patientId || undefined),
+        isNewPatient: Boolean(isNewPatient || !patientId),
+        is_new_patient: Boolean(isNewPatient || !patientId),
+        forceNewUhid: Boolean(isNewPatient || !patientId),
+        patientName: patientName.trim(),
+        patient_name: patientName.trim(),
+        patientPhone: patientPhone.trim() || undefined,
+        patient_phone: patientPhone.trim() || undefined,
+        patientDob: dob || undefined,
+        patient_dob: dob || undefined,
+        patientBloodGroup: bloodGroup || undefined,
+        patient_blood_group: bloodGroup || undefined,
+        patientGender: gender || undefined,
+        patient_gender: gender || undefined,
+        patientAge: age ? parseInt(age, 10) : undefined,
+        patient_age: age ? parseInt(age, 10) : undefined,
+        patientEmail: email.trim() || undefined,
+        patient_email: email.trim() || undefined,
+        patientAddress: address.trim() || undefined,
+        patient_address: address.trim() || undefined,
+        doctorId: currentDoctor.id,
+        doctor_id: currentDoctor.id,
+        doctorName: currentDoctor.name,
+        doctor_name: currentDoctor.name,
+        specialization: currentDoctor.specialization || 'General OPD',
+        date: date,
+        startTime: actualBookingTime,
+        start_time: actualBookingTime,
+        preferredTimeSlot: actualBookingTime,
+        preferred_time_slot: actualBookingTime,
+        endTime: activeSlot.endTime,
+        end_time: activeSlot.endTime,
+        appointmentType: appointmentType,
+        appointment_type: appointmentType,
+        status: 'Scheduled',
+        notes: notes.trim() || undefined,
+        chief_complaint: chiefComplaint.trim() || notes.trim() || undefined,
+        chiefComplaint: chiefComplaint.trim() || notes.trim() || undefined,
+        vitals: vitals,
+        examination: examination,
+        recorded_by: `${currentUser?.full_name || 'Staff Member'} (${currentUser?.role ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Receptionist'})`,
+        recordedBy: `${currentUser?.full_name || 'Staff Member'} (${currentUser?.role ? currentUser.role.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Receptionist'})`,
+        consultationFee: cleanFeeNum,
+        bookedAt: new Date().toLocaleString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      };
+
       // Do NOT insert in DB yet! The appointment is saved to DB only after payment is completed.
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('pending_appointment_booking', JSON.stringify(payload));

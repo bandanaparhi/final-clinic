@@ -201,7 +201,7 @@ def get_medicines(
     status_filter: Optional[str] = Query(None, alias="status", description="Filter by stock status"),
     low_stock: bool = Query(False, description="Filter medicines needing reorder"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     List all pharmacy stock items from PostgreSQL with search, category, and status filters.
@@ -289,7 +289,7 @@ def get_medicines(
 @router.get("/analytics", response_model=PharmacyAnalyticsResponse)
 def get_pharmacy_analytics(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     Real-time inventory KPIs computed directly from PostgreSQL batch & catalog tables.
@@ -367,7 +367,7 @@ def get_stock_movements(
     limit: int = Query(100, le=500),
     medicine_id: Optional[str] = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     Fetch complete audit trail of all inventory movements.
@@ -382,7 +382,7 @@ def get_stock_movements(
 def get_dispensing_history(
     limit: int = Query(100, le=500),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     Fetch POS dispensing sales and prescription dispensing history.
@@ -394,7 +394,7 @@ def get_dispensing_history(
 def get_medicine_by_id(
     medicine_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == medicine_id).first()
     if not med:
@@ -924,7 +924,7 @@ def delete_medicine_batch(
 def get_medicine_audit_trail(
     medicine_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     Retrieve comprehensive change history and audit trail for a medicine.
@@ -1009,7 +1009,7 @@ def get_medicine_audit_trail(
 def get_medicine_batches(
     medicine_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("pharmacy:view")),
+    current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     List all batches for a specific medicine.

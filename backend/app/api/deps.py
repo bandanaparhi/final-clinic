@@ -122,8 +122,10 @@ def get_user_permissions(user: User, db: Session) -> List[str]:
     return result
 
 
-def require_permission(permission_code: str):
-    """Enforce specific granular permission on an endpoint."""
+def require_permission(permission_codes: Union[str, List[str]]):
+    """Enforce specific granular permission(s) on an endpoint. If a list is passed, having ANY code grants access."""
+    codes = [permission_codes] if isinstance(permission_codes, str) else permission_codes
+
     def dependency(
         current_user: User = Depends(get_current_user),
         db: Session = Depends(get_db)
@@ -132,21 +134,21 @@ def require_permission(permission_code: str):
             return current_user
 
         perms = get_user_permissions(current_user, db)
-        module = permission_code.split(":")[0] if ":" in permission_code else ""
-        
-        has_perm = (
-            permission_code in perms
-            or "*:*" in perms
-            or (module and f"{module}:manage" in perms)
-            or (module and f"{module}:*" in perms)
+
+        for code in codes:
+            module = code.split(":")[0] if ":" in code else ""
+            if (
+                code in perms
+                or "*:*" in perms
+                or (module and f"{module}:manage" in perms)
+                or (module and f"{module}:*" in perms)
+            ):
+                return current_user
+
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access denied. Missing required permission: '{' or '.join(codes)}'"
         )
-        
-        if not has_perm:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Access denied. Missing permission: '{permission_code}'"
-            )
-        return current_user
 
     return dependency
 
