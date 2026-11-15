@@ -58,3 +58,4 @@ class InvoiceLayoutSetting(Base):
     # Audit info
     updated_by = Column(String, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+

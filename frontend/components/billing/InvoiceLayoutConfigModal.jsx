@@ -51,3 +51,4 @@ export default function InvoiceLayoutConfigModal({ isOpen, onClose, onSaveSucces
     </div>
   );
 }
+

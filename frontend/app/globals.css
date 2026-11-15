@@ -87,9 +87,11 @@ html {
   }
 }
 
-/* Isolated Prescription Printing Engine */
+/* Isolated Printing Engine for Prescription, Invoice, and Receipt */
 @media print {
-  body.prescription-print-open > *:not(#rx-modal-portal) {
+  body.prescription-print-open > *:not(#rx-modal-portal),
+  body.invoice-print-open > *:not(#invoice-drawer-portal),
+  body.receipt-print-open > *:not(#receipt-modal-portal) {
     display: none !important;
     visibility: hidden !important;
     height: 0 !important;

@@ -5,17 +5,10 @@ import {
   X,
   Printer,
   Receipt,
-  CheckCircle2,
-  Calendar,
-  Clock,
   User,
   Phone,
   Stethoscope,
-  Building,
-  ShieldCheck,
-  CreditCard,
   Pill,
-  Sparkles,
 } from 'lucide-react';
 import { getInvoiceLayoutSettings, DEFAULT_INVOICE_LAYOUT } from '@/services/api';
 
@@ -38,11 +31,29 @@ export default function ReceiptModal({
     };
   }, []);
 
-  if (!isOpen || !invoice) return null;
-
   const handlePrint = () => {
+    if (typeof document !== 'undefined') {
+      document.body.classList.add('receipt-print-open');
+    }
     window.print();
   };
+
+  React.useEffect(() => {
+    const handleAfterPrint = () => {
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('receipt-print-open');
+      }
+    };
+    window.addEventListener('afterprint', handleAfterPrint);
+    return () => {
+      window.removeEventListener('afterprint', handleAfterPrint);
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('receipt-print-open');
+      }
+    };
+  }, []);
+
+  if (!isOpen || !invoice) return null;
 
   const receiptNo =
     invoice.receiptNumber ||
@@ -72,13 +83,101 @@ export default function ReceiptModal({
     (Array.isArray(items) && items.length > 0 && items.some((it) => (it.category || '').toLowerCase() === 'medicines' || (it.category || '').toLowerCase() === 'pharmacy'));
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div
+      id="receipt-modal-portal"
+      className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 print:static print:z-auto print:p-0 print:m-0 print:bg-white print:overflow-visible"
+    >
+      {/* Isolated Receipt Print Stylesheet */}
+      <style
+        dangerouslySetInnerHTML={{
+          __html: `
+            @media print {
+              @page {
+                size: A4 portrait;
+                margin: 8mm 10mm !important;
+              }
+              *, *::before, *::after {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                box-sizing: border-box !important;
+              }
+              html, body {
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                width: 210mm !important;
+                height: auto !important;
+                min-height: 100% !important;
+                overflow: visible !important;
+              }
+              #receipt-modal-portal {
+                display: block !important;
+                visibility: visible !important;
+                position: absolute !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 100% !important;
+                max-width: 190mm !important;
+                margin: 0 auto !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+                z-index: 9999999 !important;
+                overflow: visible !important;
+              }
+              #receipt-modal-shell {
+                width: 100% !important;
+                max-width: 190mm !important;
+                margin: 0 auto !important;
+                padding: 0 !important;
+                border: none !important;
+                box-shadow: none !important;
+                background: #ffffff !important;
+                max-height: none !important;
+                overflow: visible !important;
+              }
+              #receipt-top-header,
+              #receipt-modal-footer,
+              .print-hide {
+                display: none !important;
+                visibility: hidden !important;
+                height: 0 !important;
+                max-height: 0 !important;
+                overflow: hidden !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                border: none !important;
+              }
+              #printable-receipt {
+                display: block !important;
+                visibility: visible !important;
+                position: static !important;
+                width: 100% !important;
+                max-width: 190mm !important;
+                margin: 0 auto !important;
+                padding: 5mm 6mm !important;
+                border: 1.5px solid #0f172a !important;
+                border-radius: 8px !important;
+                box-shadow: none !important;
+                background: #ffffff !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+              }
+              tr {
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+              }
+            }
+          `,
+        }}
+      />
+
       <div
-        className="relative bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-2xl max-h-[92vh] overflow-y-auto flex flex-col text-slate-900 my-auto sm:my-8"
+        id="receipt-modal-shell"
+        className="relative bg-white rounded-2xl shadow-2xl border border-slate-300 w-full max-w-2xl max-h-[92vh] overflow-y-auto flex flex-col text-slate-900 my-auto sm:my-8 print:w-full print:max-w-none print:shadow-none print:border-none print:overflow-visible print:my-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Action Header (Print / Close) */}
-        <div className="px-3 sm:px-6 py-3 bg-slate-100 border-b border-slate-300 flex items-center justify-between gap-2 shrink-0 print:hidden">
+        <div id="receipt-top-header" className="px-3 sm:px-6 py-3 bg-slate-100 border-b border-slate-300 flex items-center justify-between gap-2 shrink-0 print:hidden">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <span className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-md bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-black truncate">
               <Receipt className="w-3.5 h-3.5 text-emerald-700 stroke-[2.5] shrink-0" />
@@ -92,11 +191,10 @@ export default function ReceiptModal({
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#087E80] hover:bg-[#066567] text-white rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#087E80] hover:bg-[#066567] text-white rounded-lg text-xs font-black shadow-xs transition-colors cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Print Receipt</span>
-              <span className="xs:hidden">Print</span>
+              <span>Print Receipt</span>
             </button>
             <button
               type="button"
@@ -110,91 +208,100 @@ export default function ReceiptModal({
         </div>
 
         {/* Printable Receipt Paper Container */}
-        <div className="p-6 sm:p-8 space-y-6 bg-white print:p-0 print:m-0 text-xs" id="printable-receipt">
+        <div
+          id="printable-receipt"
+          className="p-4 sm:p-6 space-y-3.5 bg-white print:p-0 print:m-0 text-xs"
+        >
           {/* Clinic Brand & Header */}
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b-2 border-slate-200">
-            <div>
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-3 border-b-2 border-slate-900">
+            <div className="min-w-0">
               <div className="flex items-center gap-2.5">
                 <img
                   src={layoutSettings.logo_url || "/logo.png"}
                   alt={isPharmacy ? (layoutSettings.pharmacy_name || "New Life Pharmacy") : (layoutSettings.clinic_name || "Clinic Logo")}
-                  className="w-12 h-12 rounded-full object-cover shrink-0 border-2 border-amber-400 shadow-sm"
+                  className="w-12 h-12 rounded-full object-cover shrink-0 border-2 border-amber-400 shadow-2xs"
                 />
                 <div>
-                  <h1 className="text-xl font-black text-slate-950 tracking-tight">
+                  <h1 className="text-lg font-black text-slate-950 tracking-tight leading-tight">
                     {isPharmacy ? (layoutSettings.pharmacy_name || 'New Life Pharmacy') : (layoutSettings.clinic_name || 'Dr. Abhisek Anand')}
                   </h1>
-                  <p className="text-[10px] uppercase font-extrabold text-[#087E80] tracking-wider">
+                  <span className="text-[10px] uppercase font-extrabold text-[#087E80] tracking-wider block mt-0.5">
                     {isPharmacy
-                      ? (layoutSettings.pharmacy_heading || 'New Life Clinic · Licensed Pharmacy & Dispensary')
+                      ? (layoutSettings.pharmacy_heading || 'New Life Clinic · Pharmacy & Dispensary')
                       : (layoutSettings.clinic_subheading || 'New Life Clinic · Pediatric Surgery')}
-                  </p>
+                  </span>
                 </div>
               </div>
-              <p className="mt-2 text-[11px] text-slate-600 leading-relaxed font-medium">
-                {layoutSettings.address || '14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001'}<br />
-                Phone: {layoutSettings.phone || '+91 (800) 246-CLINIC'} • Email: {layoutSettings.email || 'accounts@clinic.newlife.com'}<br />
-                GSTIN: {layoutSettings.gstin || '07AAAAA0000A1Z5'} • Pharmacy Drug License: {layoutSettings.dl_number || 'DL-DL2026-9988'}
+              <p className="text-xs text-slate-600 font-medium mt-1 leading-snug">
+                {isPharmacy
+                  ? (layoutSettings.pharmacy_subtitle || 'Speciality Pharmacy & Outpatient Prescription Dispensary')
+                  : (layoutSettings.clinic_subtitle || 'Speciality Dermatology, Trichology & Family Care')}
+              </p>
+              <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
+                {layoutSettings.address || '14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001'}
+              </p>
+              <p className="text-[10.5px] text-slate-700 font-semibold mt-0.5">
+                Phone: {layoutSettings.phone || '+91 (800) 246-CLINIC'} • DL: {layoutSettings.dl_number || 'DL-DL2026-9988'} • GSTIN: {layoutSettings.gstin || '07AAAAA0000A1Z5'}
               </p>
             </div>
 
             <div className="text-left sm:text-right shrink-0">
-              <span className="inline-block px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
-                {isPharmacy ? 'Pharmacy Retail Bill / Receipt' : 'Payment Receipt'}
+              <span className="inline-block px-2.5 py-1 rounded-md text-[10px] font-black uppercase tracking-wider bg-slate-900 text-white">
+                {isPharmacy ? 'Pharmacy Retail Bill / Receipt' : 'Official Payment Receipt'}
               </span>
-              <div className="mt-2 text-xs font-black font-mono text-[#087E80]">
+              <div className="mt-1.5 text-xs font-black font-mono text-[#087E80]">
                 {receiptNo}
               </div>
-              <div className="text-[11px] text-slate-500 font-medium mt-0.5">
+              <div className="text-[10.5px] text-slate-500 font-medium mt-0.5">
                 Date: <strong className="text-slate-800">{receiptDate}</strong> {receiptTime && `• ${receiptTime}`}
               </div>
-              <div className="text-[11px] text-slate-500 font-medium">
+              <div className="text-[10.5px] text-slate-500 font-medium">
                 Bill Ref: <span className="font-mono text-slate-800">{invoice.invoiceNumber || invoice.id}</span>
               </div>
             </div>
           </div>
 
           {/* Patient & Doctor Two-Column Meta Card */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
             {/* Patient Meta */}
-            <div className="space-y-1">
-              <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block">
+            <div className="space-y-0.5">
+              <span className="text-[9.5px] font-black uppercase text-slate-500 tracking-wider block">
                 Billed To (Patient Details)
               </span>
-              <div className="text-sm font-black text-slate-950 flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-[#087E80]" />
-                <span>{invoice.patientName || invoice.patient_name || 'Patient'}</span>
+              <div className="text-xs font-black text-slate-950 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#087E80] shrink-0" />
+                <span className="truncate">{invoice.patientName || invoice.patient_name || 'Patient'}</span>
               </div>
-              <div className="text-[11px] text-slate-600 font-medium">
+              <div className="text-[10.5px] text-slate-600 font-medium">
                 UHID: <strong className="font-mono text-slate-900">{invoice.patientId || invoice.patient_id || 'UHID-2026-XXXX'}</strong>
               </div>
               {(invoice.patientPhone || invoice.patient_phone) && (
-                <div className="text-[11px] text-slate-600 flex items-center gap-1">
-                  <Phone className="w-3 h-3 text-slate-400" />
+                <div className="text-[10.5px] text-slate-600 flex items-center gap-1">
+                  <Phone className="w-3 h-3 text-slate-400 shrink-0" />
                   <span>{invoice.patientPhone || invoice.patient_phone}</span>
                 </div>
               )}
             </div>
 
             {/* Doctor / Attending Meta */}
-            <div className="space-y-1 sm:text-right">
-              <span className="text-[10px] font-black uppercase text-slate-500 tracking-wider block">
+            <div className="space-y-0.5 sm:text-right">
+              <span className="text-[9.5px] font-black uppercase text-slate-500 tracking-wider block">
                 {isPharmacy ? 'Dispensing Desk / Practitioner' : 'Consulting Clinician / Dept'}
               </span>
-              <div className="text-sm font-black text-slate-950 flex items-center gap-1.5 sm:justify-end">
-                <Stethoscope className="w-3.5 h-3.5 text-[#087E80]" />
-                <span>
+              <div className="text-xs font-black text-slate-950 flex items-center gap-1.5 sm:justify-end">
+                <Stethoscope className="w-3.5 h-3.5 text-[#087E80] shrink-0" />
+                <span className="truncate">
                   {isPharmacy && (!invoice.doctorName || invoice.doctorName.toLowerCase().includes('abhishek') || invoice.doctorName.toLowerCase().includes('abhisek'))
                     ? 'Staff Pharmacist / OTC'
                     : (invoice.doctorName || invoice.doctor_name || (isPharmacy ? 'Staff Pharmacist' : 'Dr. Consultant'))}
                 </span>
               </div>
-              <div className="text-[11px] text-[#087E80] font-bold">
+              <div className="text-[10.5px] text-[#087E80] font-bold">
                 {isPharmacy
                   ? 'Pharmacy Department · Outpatient Counter'
                   : (invoice.doctorSpecialty || invoice.doctor_specialty || invoice.summaryService || 'Outpatient Department')}
               </div>
-              <div className="text-[11px] text-slate-600 font-medium">
+              <div className="text-[10.5px] text-slate-600 font-medium">
                 Payment Status:{' '}
                 <strong className={isFullyPaid ? 'text-emerald-700' : 'text-amber-700'}>
                   {isFullyPaid ? 'Paid in Full' : 'Pending'}
@@ -204,20 +311,20 @@ export default function ReceiptModal({
           </div>
 
           {/* Itemized Table */}
-          <div className="border border-slate-200 rounded-xl overflow-x-auto">
-            <table className="w-full min-w-[520px] sm:min-w-full text-left border-collapse">
+          <div className="border border-slate-200 rounded-lg overflow-x-auto">
+            <table className="w-full min-w-[500px] sm:min-w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-100 text-black font-black uppercase text-[10px] tracking-wider border-b border-slate-200">
-                  <th className="py-2.5 px-3 w-8 text-center">#</th>
-                  <th className="py-2.5 px-3">Item Description</th>
-                  <th className="py-2.5 px-3 text-center">Category</th>
-                  <th className="py-2.5 px-3 text-center">Qty</th>
-                  <th className="py-2.5 px-3 text-right">Unit Rate</th>
-                  <th className="py-2.5 px-3 text-right">Disc</th>
-                  <th className="py-2.5 px-3 text-right">Net Amount</th>
+                <tr className="bg-slate-100 text-black font-black uppercase text-[9.5px] tracking-wider border-b border-slate-200">
+                  <th className="py-2 px-2.5 w-8 text-center">#</th>
+                  <th className="py-2 px-2.5">Item Description</th>
+                  <th className="py-2 px-2.5 text-center">Category</th>
+                  <th className="py-2 px-2.5 text-center">Qty</th>
+                  <th className="py-2 px-2.5 text-right">Unit Rate</th>
+                  <th className="py-2 px-2.5 text-right">Disc</th>
+                  <th className="py-2 px-2.5 text-right">Net Amount</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="divide-y divide-slate-100 text-[11px]">
                 {items.length > 0 ? (
                   items.map((it, idx) => {
                     const qty = Number(it.quantity) || 1;
@@ -228,37 +335,37 @@ export default function ReceiptModal({
 
                     return (
                       <tr key={it.id || idx} className="hover:bg-slate-50/50">
-                        <td className="py-2.5 px-3 text-center text-slate-400 font-mono text-[11px]">
+                        <td className="py-1.5 px-2.5 text-center text-slate-400 font-mono text-[10px]">
                           {idx + 1}
                         </td>
-                        <td className="py-2.5 px-3">
+                        <td className="py-1.5 px-2.5">
                           <div className="font-bold text-slate-950 flex items-center gap-1.5">
                             {isMed && <Pill className="w-3 h-3 text-emerald-600 shrink-0" />}
                             <span>{it.description || it.name || 'Clinical Item'}</span>
                           </div>
                           {it.dosageInstructions && (
-                            <div className="text-[10px] text-slate-500 font-medium italic">
+                            <div className="text-[9.5px] text-slate-500 font-medium italic">
                               {it.dosageInstructions}
                             </div>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        <td className="py-1.5 px-2.5 text-center">
+                          <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
                             isMed ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-teal-50 text-teal-800 border border-teal-200'
                           }`}>
                             {it.category || 'Service'}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900">
+                        <td className="py-1.5 px-2.5 text-center font-mono font-bold text-slate-900">
                           {qty}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-slate-700">
+                        <td className="py-1.5 px-2.5 text-right font-mono text-slate-700">
                           ₹{price.toFixed(2)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-emerald-700 font-bold">
+                        <td className="py-1.5 px-2.5 text-right font-mono text-emerald-700 font-bold">
                           {itDisc > 0 ? `-₹${itDisc.toFixed(2)}` : '—'}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono font-black text-slate-950">
+                        <td className="py-1.5 px-2.5 text-right font-mono font-black text-slate-950">
                           ₹{itTotal.toFixed(2)}
                         </td>
                       </tr>
@@ -266,17 +373,17 @@ export default function ReceiptModal({
                   })
                 ) : (
                   <tr>
-                    <td className="py-3 px-3 text-center text-slate-400 font-mono">1</td>
-                    <td className="py-3 px-3 font-bold text-slate-900">
+                    <td className="py-2 px-2.5 text-center text-slate-400 font-mono">1</td>
+                    <td className="py-2 px-2.5 font-bold text-slate-900">
                       {invoice.summaryService || 'Outpatient Clinical Consultation & Medicines'}
                     </td>
-                    <td className="py-3 px-3 text-center text-slate-500">OPD Service</td>
-                    <td className="py-3 px-3 text-center font-mono font-bold">1</td>
-                    <td className="py-3 px-3 text-right font-mono">₹{total.toFixed(2)}</td>
-                    <td className="py-3 px-3 text-right font-mono text-emerald-700 font-bold">
+                    <td className="py-2 px-2.5 text-center text-slate-500">OPD Service</td>
+                    <td className="py-2 px-2.5 text-center font-mono font-bold">1</td>
+                    <td className="py-2 px-2.5 text-right font-mono">₹{total.toFixed(2)}</td>
+                    <td className="py-2 px-2.5 text-right font-mono text-emerald-700 font-bold">
                       {discount > 0 ? `-₹${discount.toFixed(2)}` : '—'}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono font-black text-slate-900">
+                    <td className="py-2 px-2.5 text-right font-mono font-black text-slate-950">
                       ₹{total.toFixed(2)}
                     </td>
                   </tr>
@@ -286,17 +393,17 @@ export default function ReceiptModal({
           </div>
 
           {/* Financial Breakdown & Receipt Stamp */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
             {/* Stamp & Payment Method */}
-            <div className="space-y-3 flex flex-col justify-between">
+            <div className="space-y-2 flex flex-col justify-between">
               {/* Official Paid Stamp */}
               {isFullyPaid ? (
-                <div className="inline-flex items-center gap-2.5 p-3 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 shadow-xs max-w-xs">
-                  <div className="w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black">
+                <div className="inline-flex items-center gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-400 text-emerald-950 shadow-2xs max-w-xs">
+                  <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center font-black text-xs shrink-0">
                     ✓
                   </div>
                   <div>
-                    <span className="font-black text-xs uppercase tracking-wider block text-emerald-900">
+                    <span className="font-black text-[11px] uppercase tracking-wider block text-emerald-900">
                       Received with Thanks
                     </span>
                     <span className="text-[10px] font-bold text-emerald-700 block">
@@ -305,56 +412,56 @@ export default function ReceiptModal({
                   </div>
                 </div>
               ) : (
-                <div className="inline-flex items-center gap-2 p-3 rounded-xl bg-amber-50 border-2 border-amber-300 text-amber-900 text-xs font-black max-w-xs">
+                <div className="inline-flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-black max-w-xs">
                   <span>Partially Paid / Balance Due: ₹{balanceDue.toFixed(2)}</span>
                 </div>
               )}
 
               {/* Terms */}
-              <div className="text-[10px] text-slate-500 leading-tight">
+              <div className="text-[9.5px] text-slate-500 leading-tight">
                 * Medicines once sold cannot be returned without original batch receipt.<br />
                 * Computer generated receipt for Goclinicbox EMR. Valid without physical stamp.
               </div>
             </div>
 
             {/* Totals Box */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-              <div className="flex justify-between text-slate-600 font-medium">
+            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1 text-xs">
+              <div className="flex justify-between text-slate-600 font-medium text-[11px]">
                 <span>Gross Subtotal:</span>
                 <span className="font-mono font-bold text-slate-900">₹{subtotal.toFixed(2)}</span>
               </div>
 
               {discount > 0 && (
-                <div className="flex justify-between text-emerald-700 font-bold">
+                <div className="flex justify-between text-emerald-700 font-bold text-[11px]">
                   <span>Discount Applied:</span>
                   <span className="font-mono">- ₹{discount.toFixed(2)}</span>
                 </div>
               )}
 
               {tax > 0 && (
-                <div className="flex justify-between text-slate-600 font-medium">
+                <div className="flex justify-between text-slate-600 font-medium text-[11px]">
                   <span>GST / Tax:</span>
                   <span className="font-mono font-bold text-slate-900">+ ₹{tax.toFixed(2)}</span>
                 </div>
               )}
 
-              <div className="flex justify-between text-sm font-black text-slate-950 pt-2 border-t border-slate-300">
+              <div className="flex justify-between text-xs font-black text-slate-950 pt-1.5 border-t border-slate-300">
                 <span>Net Payable:</span>
-                <span className="text-[#087E80] font-mono text-base">₹{total.toFixed(2)}</span>
+                <span className="text-[#087E80] font-mono text-sm">₹{total.toFixed(2)}</span>
               </div>
 
-              <div className="flex justify-between text-xs text-slate-700 pt-1 border-t border-slate-200">
+              <div className="flex justify-between text-[11px] text-slate-700 pt-1 border-t border-slate-200">
                 <span className="font-bold">Total Amount Paid:</span>
                 <span className="font-mono font-black text-emerald-700">₹{amountPaid.toFixed(2)}</span>
               </div>
 
               {balanceDue > 0 ? (
-                <div className="flex justify-between text-xs text-rose-700 font-bold">
+                <div className="flex justify-between text-[11px] text-rose-700 font-bold">
                   <span>Balance Outstanding:</span>
                   <span className="font-mono">₹{balanceDue.toFixed(2)}</span>
                 </div>
               ) : (
-                <div className="flex justify-between text-[11px] text-slate-500 font-medium">
+                <div className="flex justify-between text-[10.5px] text-slate-500 font-medium">
                   <span>Balance Due:</span>
                   <span className="font-mono font-bold text-slate-800">₹0.00</span>
                 </div>
@@ -363,9 +470,9 @@ export default function ReceiptModal({
           </div>
 
           {/* Authorized Signature Block */}
-          <div className="pt-6 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
+          <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-[10.5px] text-slate-600">
             <div>
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">
+              <span className="text-slate-400 block text-[9.5px] uppercase font-bold">
                 {isPharmacy ? 'Dispensing Pharmacist' : 'Cashier / Pharmacist'}
               </span>
               <span className="font-serif italic text-xs text-slate-900">
@@ -376,7 +483,7 @@ export default function ReceiptModal({
             </div>
 
             <div className="text-right">
-              <span className="text-slate-400 block text-[10px] uppercase font-bold">Authorized Signatory</span>
+              <span className="text-slate-400 block text-[9.5px] uppercase font-bold">Authorized Signatory</span>
               <span className="font-serif italic text-xs text-[#087E80]">
                 {isPharmacy ? (layoutSettings.pharmacy_name || 'New Life Pharmacy') : (layoutSettings.clinic_name || 'New Life Clinic Hospital')}
               </span>
@@ -384,14 +491,14 @@ export default function ReceiptModal({
           </div>
 
           {layoutSettings.terms_note && (
-            <p className="text-[10px] text-slate-400 text-center italic mt-4 pt-2 border-t border-slate-100">
+            <p className="text-[9.5px] text-slate-400 text-center italic mt-2 pt-1.5 border-t border-slate-100">
               {layoutSettings.terms_note}
             </p>
           )}
         </div>
 
         {/* Modal Footer (Screen only) */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0 print:hidden">
+        <div id="receipt-modal-footer" className="px-4 sm:px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0 print:hidden">
           <button
             type="button"
             onClick={onClose}
@@ -413,4 +520,3 @@ export default function ReceiptModal({
     </div>
   );
 }
-
