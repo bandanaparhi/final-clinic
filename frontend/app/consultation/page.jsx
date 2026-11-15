@@ -242,18 +242,7 @@ function ConsultationContent() {
   const [diagnosisNotes, setDiagnosisNotes] = useState('');
 
   // F. Treatment & E-Prescription
-  const [prescriptions, setPrescriptions] = useState([
-    {
-      medicine_id: '',
-      medicine_name: 'Paracetamol 650mg Tab',
-      dosage: '1 tablet',
-      frequency: 'Twice daily (1-0-1)',
-      duration: '3 days',
-      quantity: 6,
-      instructions: 'After food (PC)',
-      special_instructions: 'Take when fever or body ache exceeds threshold',
-    },
-  ]);
+  const [prescriptions, setPrescriptions] = useState([]);
 
   // Medicine Autocomplete / Search
   const [medSearchQuery, setMedSearchQuery] = useState('');
@@ -406,7 +395,14 @@ function ConsultationContent() {
 
     setConsultationId(null);
     setConsultationStatus(targetApt.status === 'Completed' ? 'completed' : 'draft');
-    setComplaints(targetApt.chief_complaint || targetApt.notes || '');
+    const rawComplaint = targetApt.chief_complaint || targetApt.notes || '';
+    const isInvoiceMetadata = (
+      rawComplaint.toLowerCase().includes('booked via invoice') ||
+      rawComplaint.toLowerCase().startsWith('booked via') ||
+      rawComplaint.toLowerCase().includes('invoice inv-')
+    );
+    setComplaints(isInvoiceMetadata ? '' : rawComplaint);
+    setPrescriptions([]);
     setDiagnosisPrimary(targetPt.diagnosis || '');
     setDiagnosisSecondary('');
     setDiagnosisNotes('');
@@ -425,7 +421,15 @@ function ConsultationContent() {
           const existing = existingList[0];
           setConsultationId(existing.id);
           setConsultationStatus(existing.status);
-          if (existing.chief_complaints) setComplaints(existing.chief_complaints);
+          if (existing.chief_complaints) {
+            const rawEx = existing.chief_complaints;
+            const isExInvoice = (
+              rawEx.toLowerCase().includes('booked via invoice') ||
+              rawEx.toLowerCase().startsWith('booked via') ||
+              rawEx.toLowerCase().includes('invoice inv-')
+            );
+            setComplaints(isExInvoice ? '' : rawEx);
+          }
           if (existing.vitals && Object.keys(existing.vitals).length > 0) setVitals(existing.vitals);
           if (existing.examination) setExamination(existing.examination);
           if (existing.investigations) {
@@ -480,8 +484,10 @@ function ConsultationContent() {
             }
             setDiagnosisNotes(existing.diagnosis.notes || '');
           }
-          if (existing.prescriptions && existing.prescriptions.length > 0) {
+          if (existing.prescriptions && Array.isArray(existing.prescriptions) && existing.prescriptions.length > 0) {
             setPrescriptions(existing.prescriptions);
+          } else {
+            setPrescriptions([]);
           }
           if (existing.advice) setAdvice(existing.advice);
           if (existing.follow_up && existing.follow_up.enabled) {
