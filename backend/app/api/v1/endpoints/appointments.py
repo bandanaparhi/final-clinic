@@ -248,10 +248,8 @@ def create_appointment(
             Appointment.status.notin_(["Cancelled"]),
         ).first()
         if dup_patient:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Patient '{payload.patient_name}' already has an active appointment with {doc_name} on {payload.date} (Token {dup_patient.token}).",
-            )
+            # Idempotently return existing appointment rather than failing billing flow
+            return dup_patient
 
     # 2. Database Patient ID / UHID Resolution
     patient_id = payload.patient_id

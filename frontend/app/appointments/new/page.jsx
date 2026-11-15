@@ -27,6 +27,7 @@ import {
   Check,
   X,
   UserCheck,
+  ArrowRight,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
@@ -1388,12 +1389,12 @@ function NewAppointmentForm() {
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Preparing Billing &amp; Payment...</span>
+                  <span>Preparing Invoice &amp; Payment...</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Save Changes &amp; Proceed to Payment</span>
+                  <span>Next: Generate Invoice &amp; Payment</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </>
               )}
             </button>

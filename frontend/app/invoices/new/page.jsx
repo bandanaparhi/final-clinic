@@ -848,13 +848,10 @@ function NewInvoiceForm() {
     return Math.max(0, subtotal - totalDiscount + taxAmount);
   }, [subtotal, totalDiscount, taxAmount]);
 
-  // Validation
+  // Validation: Only patient name is mandatory for new patients
   const validate = () => {
     const newErrors = {};
     if (!patientName.trim()) newErrors.patientName = 'Patient full name is required';
-    if ((isNewPatient || !patientId) && !patientPhone.trim()) {
-      newErrors.patientPhone = 'Mobile number is required for new patient';
-    }
     if (!invoiceNumber.trim()) newErrors.invoiceNumber = 'Invoice number is required';
     if (items.length === 0) newErrors.items = 'At least one line item is required';
 
@@ -1139,28 +1136,78 @@ function NewInvoiceForm() {
           </div>
         )}
 
-        {/* Pending Appointment Booking Alert */}
+        {/* Appointment Checkout & Direct Payment Step */}
         {(isPendingAppointment || pendingAppointmentData) && (
-          <div className="p-4 bg-teal-50 border border-teal-200 rounded-xl flex items-center justify-between gap-3 text-xs text-teal-900 shadow-2xs">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-lg bg-teal-600 text-white flex items-center justify-center font-bold shrink-0 shadow-xs">
-                <Calendar className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-teal-950 text-sm">
-                    Consultation Booking · Payment Pending
-                  </span>
-                  <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                    Saves to DB on Payment
-                  </span>
+          <div className="p-4 sm:p-5 bg-gradient-to-r from-teal-50 via-emerald-50/40 to-teal-50 border-2 border-[#087E80]/40 rounded-2xl shadow-sm space-y-3.5 animate-in fade-in">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#087E80] text-white flex items-center justify-center font-bold shrink-0 shadow-sm">
+                  <Calendar className="w-5 h-5" />
                 </div>
-                <p className="text-xs text-teal-800 mt-0.5 truncate sm:whitespace-normal">
-                  Appointment for <strong>{patientName || pendingAppointmentData?.patientName}</strong> with{' '}
-                  <strong>{doctorName || pendingAppointmentData?.doctorName}</strong> on{' '}
-                  <strong>{pendingAppointmentData?.date || date}</strong> (
-                  {pendingAppointmentData?.startTime || time || 'OPD'}). The appointment and daily token will be officially created in the database upon collecting payment.
-                </p>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                    <span>Appointment for {patientName || pendingAppointmentData?.patientName}</span>
+                    <span className="text-[10px] font-semibold bg-teal-100 text-[#087E80] px-2 py-0.5 rounded-full">
+                      New Appointment
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Doctor: <strong className="text-slate-800">{doctorName || pendingAppointmentData?.doctorName}</strong> · Date: <strong className="text-slate-800">{pendingAppointmentData?.date || date}</strong> ({pendingAppointmentData?.startTime || time || 'OPD'}) · Total: <strong className="text-[#087E80] font-mono">₹{grandTotal}</strong>
+                  </p>
+                </div>
+              </div>
+
+              {/* Step 2 & 3: Select Payment Method & The Complete Button Appears */}
+              <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                <span className="text-xs font-bold text-slate-700">Receive via:</span>
+                <div className="inline-flex p-1 bg-white rounded-xl border border-slate-300 shadow-2xs">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('Cash')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      paymentMethod === 'Cash'
+                        ? 'bg-[#087E80] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    <Banknote className="w-3.5 h-3.5" />
+                    <span>Cash</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('UPI')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      paymentMethod === 'UPI'
+                        ? 'bg-[#087E80] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-900'
+                    }`}
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>UPI</span>
+                  </button>
+                </div>
+
+                {/* Complete Button */}
+                {paymentMethod && (
+                  <button
+                    type="button"
+                    onClick={handleSubmit}
+                    disabled={isSubmitting}
+                    className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-2 cursor-pointer shrink-0 animate-in fade-in"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Scheduling Appointment...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Complete Appointment ({paymentMethod} ₹{grandTotal})</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -2376,9 +2423,9 @@ function NewInvoiceForm() {
                         key={opt.value}
                         type="button"
                         onClick={() => setPaymentMethod(opt.value)}
-                        className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                        className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                           isSelected
-                            ? 'border-[#087E80] bg-teal-50 text-[#087E80] ring-1 ring-[#087E80] shadow-2xs'
+                            ? 'border-[#087E80] bg-teal-50 text-[#087E80] ring-1 ring-[#087E80] shadow-2xs font-bold'
                             : 'border-slate-200 hover:bg-slate-50 text-slate-700 bg-white'
                         }`}
                       >
@@ -2388,6 +2435,30 @@ function NewInvoiceForm() {
                     );
                   })}
                 </div>
+
+                {/* Complete Button when payment method is selected */}
+                {paymentMethod && (
+                  <div className="pt-1 animate-in fade-in">
+                    <button
+                      type="button"
+                      onClick={handleSubmit}
+                      disabled={isSubmitting}
+                      className="w-full py-3.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-xs sm:text-sm shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <span>Scheduling Appointment &amp; Generating Invoice...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>Complete Appointment ({paymentMethod} ₹{grandTotal})</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
 
                 {/* Transaction Reference / UTR */}
                 <div className="pt-1">
@@ -2718,17 +2789,21 @@ function NewInvoiceForm() {
             <button
               type="submit"
               disabled={isSubmitting || isLoadingData}
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors"
+              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
             >
               {isSubmitting ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Recording in Database...</span>
+                  <span>Scheduling Appointment...</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Save &amp; Generate Invoice</span>
+                  <span>
+                    {(pendingAppointmentData || isPendingAppointment)
+                      ? `Complete Appointment (${paymentMethod} ₹${grandTotal})`
+                      : 'Save & Generate Invoice'}
+                  </span>
                 </>
               )}
             </button>
