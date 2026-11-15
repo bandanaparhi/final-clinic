@@ -238,40 +238,45 @@ def _compute_dashboard_metrics(db: Session):
     month_revenue = sum((inv.net_payable or 0.0) for inv in month_invoices)
 
     # 4.1 Receptionist Cash Metrics for Admin
+    def is_receptionist_invoice(inv):
+        is_pharma = (
+            (inv.invoice_type or "").lower() in ("pharmacy", "medicines", "dispensary")
+            or (inv.id and str(inv.id).startswith("DSP-"))
+            or (inv.created_by_role or "").lower() == "pharmacist"
+            or "pharmacist" in (inv.received_by or "").lower()
+            or "suresh" in (inv.created_by_name or "").lower()
+        )
+        return (
+            not is_pharma
+            and (
+                (inv.created_by_role or "").lower() in ("receptionist", "reception")
+                or "reception" in (inv.received_by or "").lower()
+                or "kavita" in (inv.created_by_name or "").lower()
+                or (inv.invoice_type or "").lower() in ("consultation", "general opd", "opd", "procedure", "appointment")
+                or getattr(inv, "appointment_id", None)
+                or bool(inv.doctor_name)
+            )
+        )
+
     receptionist_cash_today = sum(
         (inv.amount_paid or inv.net_payable or 0.0)
         for inv in today_invoices
         if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
         and inv.payment_status in ("Paid", "Partially Paid")
-        and (
-            (inv.created_by_role or "").lower() == "receptionist"
-            or "reception" in (inv.received_by or "").lower()
-            or "kavita" in (inv.created_by_name or "").lower()
-            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
-        )
+        and is_receptionist_invoice(inv)
     )
     receptionist_cash_today_bills = len([
         inv for inv in today_invoices
         if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
         and inv.payment_status in ("Paid", "Partially Paid")
-        and (
-            (inv.created_by_role or "").lower() == "receptionist"
-            or "reception" in (inv.received_by or "").lower()
-            or "kavita" in (inv.created_by_name or "").lower()
-            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
-        )
+        and is_receptionist_invoice(inv)
     ])
     receptionist_cash_total = sum(
         (inv.amount_paid or inv.net_payable or 0.0)
         for inv in all_invoices
         if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
         and inv.payment_status in ("Paid", "Partially Paid")
-        and (
-            (inv.created_by_role or "").lower() == "receptionist"
-            or "reception" in (inv.received_by or "").lower()
-            or "kavita" in (inv.created_by_name or "").lower()
-            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
-        )
+        and is_receptionist_invoice(inv)
     )
 
     # 5. Low Stock Medicines

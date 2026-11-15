@@ -112,6 +112,34 @@ function NewInvoiceForm() {
         if (raw) {
           const parsed = JSON.parse(raw);
           setPendingAppointmentData(parsed);
+
+          if (parsed.date) {
+            setDate(parsed.date);
+          }
+          if (parsed.startTime || parsed.start_time) {
+            setTime(parsed.startTime || parsed.start_time);
+          }
+          if (parsed.patientName) {
+            setPatientName(parsed.patientName);
+            setPatientSearch(parsed.patientName);
+          }
+          if (parsed.patientPhone) {
+            setPatientPhone(parsed.patientPhone);
+          }
+          if (parsed.patientId) {
+            setPatientId(parsed.patientId);
+          }
+          if (parsed.doctorId) {
+            setDoctorId(parsed.doctorId);
+            setIsDoctorFixed(true);
+          }
+          if (parsed.doctorName) {
+            setDoctorName(parsed.doctorName);
+          }
+          if (parsed.specialization) {
+            setDoctorSpecialty(parsed.specialization);
+          }
+
           const fee = queryFee || parsed.consultationFee;
           if (fee) {
             const numFee = parseInt(String(fee).replace(/[^\d]/g, ''), 10) || 500;
@@ -883,7 +911,7 @@ function NewInvoiceForm() {
       due_date: date,
       invoiceType: isPharmacist ? 'Pharmacy' : (invoiceType || 'Consultation'),
       invoice_type: isPharmacist ? 'Pharmacy' : (invoiceType || 'Consultation'),
-      created_by_role: isPharmacist ? 'pharmacist' : (currentUser?.role || 'receptionist'),
+      created_by_role: isPharmacist ? 'pharmacist' : 'receptionist',
       created_by_name: currentUser?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen'),
       received_by: `${currentUser?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen')} (${isPharmacist ? 'Pharmacist' : 'Receptionist'})`,
       items: items,

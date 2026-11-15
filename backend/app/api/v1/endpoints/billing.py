@@ -615,11 +615,23 @@ def get_billing_analytics(
                 if is_month:
                     upi_received_month += amt
 
+            is_pharma_inv = (
+                (inv.invoice_type or "").lower() in ("pharmacy", "medicines", "dispensary")
+                or (inv.id and str(inv.id).startswith("DSP-"))
+                or (inv.created_by_role or "").lower() == "pharmacist"
+                or "pharmacist" in (inv.received_by or "").lower()
+                or "suresh" in (inv.created_by_name or "").lower()
+            )
             is_recep = (
-                (inv.created_by_role or "").lower() == "receptionist"
-                or "reception" in (inv.received_by or "").lower()
-                or "kavita" in (inv.created_by_name or "").lower()
-                or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+                not is_pharma_inv
+                and (
+                    (inv.created_by_role or "").lower() in ("receptionist", "reception")
+                    or "reception" in (inv.received_by or "").lower()
+                    or "kavita" in (inv.created_by_name or "").lower()
+                    or (inv.invoice_type or "").lower() in ("consultation", "general opd", "opd", "procedure", "appointment")
+                    or getattr(inv, "appointment_id", None)
+                    or bool(inv.doctor_name)
+                )
             )
             if is_recep:
                 if is_cash:
@@ -755,11 +767,23 @@ def get_receptionist_cash_ledger(
         if inv.payment_status not in ("Paid", "Partially Paid"):
             continue
 
+        is_pharma_inv = (
+            (inv.invoice_type or "").lower() in ("pharmacy", "medicines", "dispensary")
+            or (inv.id and str(inv.id).startswith("DSP-"))
+            or (inv.created_by_role or "").lower() == "pharmacist"
+            or "pharmacist" in (inv.received_by or "").lower()
+            or "suresh" in (inv.created_by_name or "").lower()
+        )
         is_recep = (
-            (inv.created_by_role or "").lower() == "receptionist"
-            or "reception" in (inv.received_by or "").lower()
-            or "kavita" in (inv.created_by_name or "").lower()
-            or (not inv.created_by_role and inv.invoice_type in ("Consultation", "General OPD", "OPD"))
+            not is_pharma_inv
+            and (
+                (inv.created_by_role or "").lower() in ("receptionist", "reception")
+                or "reception" in (inv.received_by or "").lower()
+                or "kavita" in (inv.created_by_name or "").lower()
+                or (inv.invoice_type or "").lower() in ("consultation", "general opd", "opd", "procedure", "appointment")
+                or getattr(inv, "appointment_id", None)
+                or bool(inv.doctor_name)
+            )
         )
         if not is_recep:
             continue
@@ -1752,10 +1776,6 @@ def create_invoice(
 
     is_pharm_user = (current_user.role or "").lower() == "pharmacist" if current_user else False
 
-    staff_name = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or getattr(payload, "created_by_name", None) or (current_user.full_name if current_user else ("Suresh Verma" if is_pharm_user else "Kavita Sen"))
-    staff_role = "pharmacist" if is_pharm_user else (getattr(payload, "created_by_role", None) or (current_user.role if current_user else "receptionist"))
-    received_by_str = getattr(payload, "received_by", None) or getattr(payload, "receivedBy", None) or f"{staff_name} ({staff_role.replace('_', ' ').capitalize()})"
-
     resolved_inv_type = (
         getattr(payload, "invoiceType", None)
         or getattr(payload, "invoice_type", None)
@@ -1767,6 +1787,21 @@ def create_invoice(
         resolved_inv_type = "Pharmacy"
     elif not resolved_inv_type:
         resolved_inv_type = "Consultation"
+
+    is_pharm_invoice = resolved_inv_type in ("Pharmacy", "Medicines", "Dispensary")
+    staff_role = "pharmacist" if is_pharm_invoice else (getattr(payload, "created_by_role", None) or "receptionist")
+    if not is_pharm_invoice and staff_role != "pharmacist":
+        staff_role = "receptionist"
+
+    staff_name = (
+        getattr(payload, "created_by_name", None)
+        or (current_user.full_name if current_user else ("Suresh Verma" if is_pharm_invoice else "Kavita Sen"))
+    )
+    received_by_str = (
+        getattr(payload, "received_by", None)
+        or getattr(payload, "receivedBy", None)
+        or f"{staff_name} ({'Pharmacist' if is_pharm_invoice else 'Receptionist'})"
+    )
 
     invoice = Invoice(
         id=inv_id,
