@@ -25,6 +25,7 @@ import {
   Activity,
   FileText,
   CalendarPlus,
+  CalendarClock,
   AlertCircle,
   HelpCircle,
   ShieldCheck,
