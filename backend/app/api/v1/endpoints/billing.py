@@ -8,11 +8,12 @@ from sqlalchemy import or_, func, desc
 
 from app.db.session import get_db
 from app.models.billing import Invoice, Payment
+from app.models.clinic_setting import InvoiceLayoutSetting
 from app.models.service import ClinicalService
 from app.models.pharmacy import Medicine, MedicineBatch, StockMovement
 from app.models.patient import Patient
 from app.models.auth import User
-from app.api.deps import require_permission
+from app.api.deps import require_permission, get_current_user
 from app.api.v1.endpoints.patients import generate_daily_patient_id
 from app.api.v1.endpoints.pharmacy import _enrich_medicine, _calculate_strips_multiplier
 from app.core.cache import fast_cache
@@ -25,6 +26,9 @@ from app.schemas.billing import (
     CancelInvoiceRequest,
     RefundInvoiceRequest,
     BillingAnalyticsResponse,
+    InvoiceLayoutSettingBase,
+    InvoiceLayoutSettingUpdate,
+    InvoiceLayoutSettingResponse,
 )
 
 router = APIRouter()
@@ -951,6 +955,105 @@ def get_clinical_services(
         }
         for s in services
     ]
+
+
+@router.get("/layout-settings", response_model=InvoiceLayoutSettingResponse)
+def get_invoice_layout_settings(
+    db: Session = Depends(get_db),
+):
+    """
+    Get the clinic & pharmacy invoice layout configuration (header branding, address, phone, DL, GSTIN, logo, terms).
+    Returns defaults if not customized yet.
+    """
+    setting = db.query(InvoiceLayoutSetting).filter(InvoiceLayoutSetting.id == "default").first()
+    if not setting:
+        setting = InvoiceLayoutSetting(id="default")
+        db.add(setting)
+        try:
+            db.commit()
+            db.refresh(setting)
+        except Exception:
+            db.rollback()
+            return InvoiceLayoutSettingResponse()
+    return setting
+
+
+@router.put("/layout-settings", response_model=InvoiceLayoutSettingResponse)
+def update_invoice_layout_settings(
+    payload: InvoiceLayoutSettingUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Update clinic & pharmacy invoice layout configuration.
+    Restricted strictly to Super Administrator.
+    """
+    is_super = getattr(current_user, "is_super_admin", False) or (current_user.role or "").lower() in ("super_admin", "admin")
+    if not is_super:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super Administrator access required to modify invoice and bill layout settings."
+        )
+
+    setting = db.query(InvoiceLayoutSetting).filter(InvoiceLayoutSetting.id == "default").first()
+    if not setting:
+        setting = InvoiceLayoutSetting(id="default")
+        db.add(setting)
+
+    for field, val in payload.dict(exclude_unset=True).items():
+        if hasattr(setting, field):
+            setattr(setting, field, val)
+
+    setting.updated_by = current_user.full_name or current_user.username or "Super Admin"
+    setting.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(setting)
+
+    fast_cache.clear()
+    return setting
+
+
+@router.post("/layout-settings/reset", response_model=InvoiceLayoutSettingResponse)
+def reset_invoice_layout_settings(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Reset invoice and bill layout settings back to clinic standard defaults.
+    Restricted strictly to Super Administrator.
+    """
+    is_super = getattr(current_user, "is_super_admin", False) or (current_user.role or "").lower() in ("super_admin", "admin")
+    if not is_super:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super Administrator access required to reset layout settings."
+        )
+
+    setting = db.query(InvoiceLayoutSetting).filter(InvoiceLayoutSetting.id == "default").first()
+    if not setting:
+        setting = InvoiceLayoutSetting(id="default")
+        db.add(setting)
+
+    setting.pharmacy_name = "New Life Pharmacy"
+    setting.pharmacy_subtitle = "Speciality Pharmacy & Outpatient Prescription Dispensary"
+    setting.pharmacy_heading = "New Life Clinic · Pharmacy & Dispensary"
+    setting.clinic_name = "Dr. Abhisek Anand"
+    setting.clinic_subheading = "New Life Clinic · Pediatric Surgery"
+    setting.clinic_subtitle = "Speciality Dermatology, Trichology & Family Care"
+    setting.address = "14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001"
+    setting.phone = "+91 (800) 246-CLINIC"
+    setting.email = "accounts@clinic.newlife.com"
+    setting.dl_number = "DL-DL2026-9988"
+    setting.gstin = "07AAAAA0000A1Z5"
+    setting.logo_url = "/logo.png"
+    setting.terms_note = "Computer-generated invoice. Goods once sold are not returnable without valid batch receipt."
+    setting.updated_by = current_user.full_name or current_user.username or "Super Admin"
+    setting.updated_at = datetime.utcnow()
+
+    db.commit()
+    db.refresh(setting)
+    fast_cache.clear()
+    return setting
 
 
 @router.get("/{invoice_id}", response_model=InvoiceResponse)

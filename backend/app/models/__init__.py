@@ -6,6 +6,7 @@ from app.models.service import ClinicalService, ClinicalServiceCategory, Service
 from app.models.lab_test import LabTest, LabTestCategory, LabTestAuditLog
 from app.models.pharmacy import Medicine, MedicineBatch, StockMovement, DispensingRecord
 from app.models.billing import Invoice
+from app.models.clinic_setting import InvoiceLayoutSetting
 from app.models.consultation import Consultation
 from app.models.auth import Role, Permission, RolePermission, User, UserRole, AuditLog
 
@@ -24,6 +25,7 @@ __all__ = [
     "StockMovement",
     "DispensingRecord",
     "Invoice",
+    "InvoiceLayoutSetting",
     "Consultation",
     "Role",
     "Permission",

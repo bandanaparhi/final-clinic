@@ -270,3 +270,33 @@ class BillingAnalyticsResponse(BaseModel):
     upi_received_count: Optional[int] = 0
     receptionist_name: Optional[str] = "Kavita Sen"
     receptionist_breakdown: Optional[List[Dict[str, Any]]] = []
+
+
+class InvoiceLayoutSettingBase(BaseModel):
+    pharmacy_name: Optional[str] = "New Life Pharmacy"
+    pharmacy_subtitle: Optional[str] = "Speciality Pharmacy & Outpatient Prescription Dispensary"
+    pharmacy_heading: Optional[str] = "New Life Clinic · Pharmacy & Dispensary"
+    clinic_name: Optional[str] = "Dr. Abhisek Anand"
+    clinic_subheading: Optional[str] = "New Life Clinic · Pediatric Surgery"
+    clinic_subtitle: Optional[str] = "Speciality Dermatology, Trichology & Family Care"
+    address: Optional[str] = "14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001"
+    phone: Optional[str] = "+91 (800) 246-CLINIC"
+    email: Optional[str] = "accounts@clinic.newlife.com"
+    dl_number: Optional[str] = "DL-DL2026-9988"
+    gstin: Optional[str] = "07AAAAA0000A1Z5"
+    logo_url: Optional[str] = "/logo.png"
+    terms_note: Optional[str] = "Computer-generated invoice. Goods once sold are not returnable without valid batch receipt."
+
+
+class InvoiceLayoutSettingUpdate(InvoiceLayoutSettingBase):
+    pass
+
+
+class InvoiceLayoutSettingResponse(InvoiceLayoutSettingBase):
+    id: str = "default"
+    updated_by: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+

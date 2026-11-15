@@ -24,6 +24,7 @@ import {
 import SelectMedicineModal from './SelectMedicineModal';
 import SelectServiceModal from './SelectServiceModal';
 import MedicineDiscountModal from './MedicineDiscountModal';
+import { getInvoiceLayoutSettings, DEFAULT_INVOICE_LAYOUT } from '@/services/api';
 
 export default function InvoiceDetailsDrawer({
   isOpen,
@@ -36,6 +37,19 @@ export default function InvoiceDetailsDrawer({
   const [isAddMedicineOpen, setIsAddMedicineOpen] = React.useState(false);
   const [isAddServiceOpen, setIsAddServiceOpen] = React.useState(false);
   const [isDiscountModalOpen, setIsDiscountModalOpen] = React.useState(false);
+  const [layoutSettings, setLayoutSettings] = React.useState(DEFAULT_INVOICE_LAYOUT);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    getInvoiceLayoutSettings().then((data) => {
+      if (isMounted && data) {
+        setLayoutSettings(data);
+      }
+    }).catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   if (!isOpen || !invoice) return null;
 
@@ -215,29 +229,31 @@ export default function InvoiceDetailsDrawer({
                 <div>
                   <div className="flex items-center gap-2.5">
                     <img
-                      src="/logo.png"
-                      alt={isPharmacy ? "New Life Pharmacy Logo" : "Logo"}
+                      src={layoutSettings.logo_url || "/logo.png"}
+                      alt={isPharmacy ? (layoutSettings.pharmacy_name || "New Life Pharmacy") : (layoutSettings.clinic_name || "Clinic Logo")}
                       className="w-9 h-9 rounded-full object-cover shrink-0 border border-amber-400 shadow-2xs"
                     />
                     <div>
                       <span className="text-base font-black text-slate-900 tracking-tight block leading-tight">
-                        {isPharmacy ? 'New Life Pharmacy' : 'Dr. Abhisek Anand'}
+                        {isPharmacy ? (layoutSettings.pharmacy_name || 'New Life Pharmacy') : (layoutSettings.clinic_name || 'Dr. Abhisek Anand')}
                       </span>
                       <span className="text-[11px] font-bold text-[#087E80] block">
-                        {isPharmacy ? 'New Life Clinic · Pharmacy & Dispensary' : 'New Life Clinic · Pediatric Surgery'}
+                        {isPharmacy
+                          ? (layoutSettings.pharmacy_heading || 'New Life Clinic · Pharmacy & Dispensary')
+                          : (layoutSettings.clinic_subheading || 'New Life Clinic · Pediatric Surgery')}
                       </span>
                     </div>
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
                     {isPharmacy
-                      ? 'Speciality Pharmacy & Outpatient Prescription Dispensary'
-                      : 'Speciality Dermatology, Trichology & Family Care'}
+                      ? (layoutSettings.pharmacy_subtitle || 'Speciality Pharmacy & Outpatient Prescription Dispensary')
+                      : (layoutSettings.clinic_subtitle || 'Speciality Dermatology, Trichology & Family Care')}
                   </p>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001
+                    {layoutSettings.address || '14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001'}
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    Phone: +91 (800) 246-CLINIC • DL: DL-DL2026-9988 • GSTIN: 07AAAAA0000A1Z5
+                    Phone: {layoutSettings.phone || '+91 (800) 246-CLINIC'} • DL: {layoutSettings.dl_number || 'DL-DL2026-9988'} • GSTIN: {layoutSettings.gstin || '07AAAAA0000A1Z5'}
                   </p>
                 </div>
 
@@ -467,10 +483,18 @@ export default function InvoiceDetailsDrawer({
                     Authorized Signatory
                   </span>
                   <span className="text-slate-700 font-serif italic text-xs">
-                    {isPharmacy ? 'New Life Pharmacy Desk' : 'New Life Clinic Desk'}
+                    {isPharmacy
+                      ? `${layoutSettings.pharmacy_name || 'New Life Pharmacy'} Desk`
+                      : `${layoutSettings.clinic_name || 'New Life Clinic'} Desk`}
                   </span>
                 </div>
               </div>
+
+              {layoutSettings.terms_note && (
+                <div className="pt-2 text-center text-[10px] text-slate-400 italic">
+                  {layoutSettings.terms_note}
+                </div>
+              )}
             </div>
           </div>
 

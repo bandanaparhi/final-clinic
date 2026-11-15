@@ -17,12 +17,27 @@ import {
   Pill,
   Sparkles,
 } from 'lucide-react';
+import { getInvoiceLayoutSettings, DEFAULT_INVOICE_LAYOUT } from '@/services/api';
 
 export default function ReceiptModal({
   isOpen,
   onClose,
   invoice,
 }) {
+  const [layoutSettings, setLayoutSettings] = React.useState(DEFAULT_INVOICE_LAYOUT);
+
+  React.useEffect(() => {
+    let isMounted = true;
+    getInvoiceLayoutSettings().then((data) => {
+      if (isMounted && data) {
+        setLayoutSettings(data);
+      }
+    }).catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   if (!isOpen || !invoice) return null;
 
   const handlePrint = () => {
@@ -101,23 +116,25 @@ export default function ReceiptModal({
             <div>
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/logo.png"
-                  alt={isPharmacy ? "New Life Pharmacy Logo" : "Dr. Abhisek Anand Logo"}
+                  src={layoutSettings.logo_url || "/logo.png"}
+                  alt={isPharmacy ? (layoutSettings.pharmacy_name || "New Life Pharmacy") : (layoutSettings.clinic_name || "Clinic Logo")}
                   className="w-12 h-12 rounded-full object-cover shrink-0 border-2 border-amber-400 shadow-sm"
                 />
                 <div>
                   <h1 className="text-xl font-black text-slate-950 tracking-tight">
-                    {isPharmacy ? 'New Life Pharmacy' : 'Dr. Abhisek Anand'}
+                    {isPharmacy ? (layoutSettings.pharmacy_name || 'New Life Pharmacy') : (layoutSettings.clinic_name || 'Dr. Abhisek Anand')}
                   </h1>
                   <p className="text-[10px] uppercase font-extrabold text-[#087E80] tracking-wider">
-                    {isPharmacy ? 'New Life Clinic · Licensed Pharmacy & Dispensary' : 'New Life Clinic · Pediatric Surgery'}
+                    {isPharmacy
+                      ? (layoutSettings.pharmacy_heading || 'New Life Clinic · Licensed Pharmacy & Dispensary')
+                      : (layoutSettings.clinic_subheading || 'New Life Clinic · Pediatric Surgery')}
                   </p>
                 </div>
               </div>
               <p className="mt-2 text-[11px] text-slate-600 leading-relaxed font-medium">
-                14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001<br />
-                Phone: +91 (800) 246-CLINIC • Email: accounts@clinic.newlife.com<br />
-                GSTIN: 07AAAAA0000A1Z5 • Pharmacy Drug License: DL-DL2026-9988
+                {layoutSettings.address || '14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001'}<br />
+                Phone: {layoutSettings.phone || '+91 (800) 246-CLINIC'} • Email: {layoutSettings.email || 'accounts@clinic.newlife.com'}<br />
+                GSTIN: {layoutSettings.gstin || '07AAAAA0000A1Z5'} • Pharmacy Drug License: {layoutSettings.dl_number || 'DL-DL2026-9988'}
               </p>
             </div>
 
@@ -352,17 +369,25 @@ export default function ReceiptModal({
                 {isPharmacy ? 'Dispensing Pharmacist' : 'Cashier / Pharmacist'}
               </span>
               <span className="font-serif italic text-xs text-slate-900">
-                {isPharmacy ? 'Staff Pharmacist (Pharmacy Desk)' : 'Suresh Verma (Pharmacy Desk)'}
+                {isPharmacy
+                  ? `${layoutSettings.pharmacy_name || 'New Life Pharmacy'} Staff`
+                  : 'Suresh Verma (Desk)'}
               </span>
             </div>
 
             <div className="text-right">
               <span className="text-slate-400 block text-[10px] uppercase font-bold">Authorized Signatory</span>
               <span className="font-serif italic text-xs text-[#087E80]">
-                {isPharmacy ? 'New Life Pharmacy' : 'New Life Clinic Hospital'}
+                {isPharmacy ? (layoutSettings.pharmacy_name || 'New Life Pharmacy') : (layoutSettings.clinic_name || 'New Life Clinic Hospital')}
               </span>
             </div>
           </div>
+
+          {layoutSettings.terms_note && (
+            <p className="text-[10px] text-slate-400 text-center italic mt-4 pt-2 border-t border-slate-100">
+              {layoutSettings.terms_note}
+            </p>
+          )}
         </div>
 
         {/* Modal Footer (Screen only) */}

@@ -1973,6 +1973,80 @@ export async function getBillingPayments() {
   }
 }
 
+export const DEFAULT_INVOICE_LAYOUT = {
+  pharmacy_name: 'New Life Pharmacy',
+  pharmacy_subtitle: 'Speciality Pharmacy & Outpatient Prescription Dispensary',
+  pharmacy_heading: 'New Life Clinic · Pharmacy & Dispensary',
+  clinic_name: 'Dr. Abhisek Anand',
+  clinic_subheading: 'New Life Clinic · Pediatric Surgery',
+  clinic_subtitle: 'Speciality Dermatology, Trichology & Family Care',
+  address: '14/B, Healthcare Boulevard, Sector 4, New Delhi - 110001',
+  phone: '+91 (800) 246-CLINIC',
+  email: 'accounts@clinic.newlife.com',
+  dl_number: 'DL-DL2026-9988',
+  gstin: '07AAAAA0000A1Z5',
+  logo_url: '/logo.png',
+  terms_note: 'Computer-generated invoice. Goods once sold are not returnable without valid batch receipt.',
+};
+
+export async function getInvoiceLayoutSettings() {
+  const cacheKey = 'invoice_layout_settings';
+  const cached = getCachedData(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await requestApi('/billing/layout-settings');
+    if (res.ok) {
+      const data = await res.json();
+      const merged = { ...DEFAULT_INVOICE_LAYOUT, ...(data || {}) };
+      setCachedData(cacheKey, merged, 60000);
+      return merged;
+    }
+  } catch (err) {
+    console.warn('Error fetching invoice layout settings from backend, using defaults:', err);
+  }
+  return DEFAULT_INVOICE_LAYOUT;
+}
+
+export async function updateInvoiceLayoutSettings(payload) {
+  try {
+    const res = await requestApi('/billing/layout-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    invalidateClientCache('invoice_layout_settings');
+    return { ...DEFAULT_INVOICE_LAYOUT, ...(data || {}) };
+  } catch (err) {
+    console.error('Error updating invoice layout settings:', err);
+    throw err;
+  }
+}
+
+export async function resetInvoiceLayoutSettings() {
+  try {
+    const res = await requestApi('/billing/layout-settings/reset', {
+      method: 'POST',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    invalidateClientCache('invoice_layout_settings');
+    return { ...DEFAULT_INVOICE_LAYOUT, ...(data || {}) };
+  } catch (err) {
+    console.error('Error resetting invoice layout settings:', err);
+    throw err;
+  }
+}
+
+
 export async function getClinicalServices(params = {}) {
   try {
     const queryParams = new URLSearchParams();

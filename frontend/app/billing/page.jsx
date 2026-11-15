@@ -3,7 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Plus, Banknote, QrCode, Receipt, CalendarDays, History, Download, Stethoscope, Pill, Layers } from 'lucide-react';
+import { Plus, Banknote, QrCode, Receipt, CalendarDays, History, Download, Stethoscope, Pill, Layers, Sliders } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
@@ -17,6 +17,7 @@ import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
 import ExportInvoicesModal from '@/components/billing/ExportInvoicesModal';
 import ReceiptModal from '@/components/billing/ReceiptModal';
+import InvoiceLayoutConfigModal from '@/components/billing/InvoiceLayoutConfigModal';
 import { useApp } from '@/context/AppContext';
 
 import {
@@ -140,6 +141,7 @@ export default function BillingPage() {
   const [refundTargetInvoice, setRefundTargetInvoice] = useState(null);
   const [isPaymentMethodsModalOpen, setIsPaymentMethodsModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isLayoutConfigOpen, setIsLayoutConfigOpen] = useState(false);
 
   // Fetch billing data directly from PostgreSQL database
   useEffect(() => {
@@ -578,6 +580,23 @@ export default function BillingPage() {
     </Link>
   );
 
+  const headerActionButtons = (
+    <div className="flex items-center gap-2">
+      {isSuperAdmin && (
+        <button
+          type="button"
+          onClick={() => setIsLayoutConfigOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold rounded-lg shadow-2xs transition-colors shrink-0 cursor-pointer"
+          title="Customize Bill Layout (Super Admin)"
+        >
+          <Sliders className="w-4 h-4 text-[#087E80]" />
+          <span>Bill Layout</span>
+        </button>
+      )}
+      {!isDoctor && createInvoiceButton}
+    </div>
+  );
+
   return (
     <DashboardLayout
       title={
@@ -609,7 +628,7 @@ export default function BillingPage() {
           ? 'Search consultation invoices by patient, bill number, or UHID...'
           : 'Search patients by name, mobile, doctor or UHID...'
       }
-      actionButton={!isDoctor ? createInvoiceButton : null}
+      actionButton={headerActionButtons}
     >
       <div className="w-full min-w-0 space-y-4">
         {/* 1. Summary Cards (4/5 Revenue categories) */}
@@ -1168,6 +1187,12 @@ export default function BillingPage() {
           isOpen={isExportModalOpen}
           onClose={() => setIsExportModalOpen(false)}
           invoices={invoices}
+        />
+
+        <InvoiceLayoutConfigModal
+          isOpen={isLayoutConfigOpen}
+          onClose={() => setIsLayoutConfigOpen(false)}
+          onSaveSuccess={() => loadBillingData()}
         />
       </div>
     </DashboardLayout>
