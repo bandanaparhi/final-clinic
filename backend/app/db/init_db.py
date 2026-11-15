@@ -169,6 +169,7 @@ def seed_rbac(db: Session) -> None:
     # Pharmacist (Pharmacy + Complete Patient Billing)
     assign_perms_to_role("pharmacist", [
         "dashboard:view",
+        "appointments:view",
         "pharmacy:view", "pharmacy:create", "pharmacy:edit", "pharmacy:manage", "pharmacy:delete",
         "inventory:view", "inventory:create", "inventory:edit", "inventory:manage",
         "billing:view", "billing:create", "billing:edit", "billing:approve", "billing:manage", "billing:delete",

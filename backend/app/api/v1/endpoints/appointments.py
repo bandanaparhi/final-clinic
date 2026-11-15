@@ -87,7 +87,7 @@ def get_appointments(
     status_filter: Optional[str] = Query(None, alias="status", description="Filter by status"),
     search: Optional[str] = Query(None, description="Search by patient name, phone, or appointment ID"),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("appointments:view")),
+    current_user: User = Depends(require_permission(["appointments:view", "pharmacy:view", "billing:view"])),
 ):
     """
     List appointments with optional date, doctor, status, and search filters.
@@ -149,7 +149,7 @@ def get_appointments(
 def get_appointment_by_id(
     appointment_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_permission("appointments:view")),
+    current_user: User = Depends(require_permission(["appointments:view", "pharmacy:view", "billing:view"])),
 ):
     """
     Retrieve single appointment details by ID.
