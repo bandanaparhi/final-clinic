@@ -349,7 +349,7 @@ def create_appointment(
     apt_id = payload.id
     if not apt_id:
         existing_apt_ids = db.query(Appointment.id).all()
-        max_apt = 500
+        max_apt = 100
         for (a_id,) in existing_apt_ids:
             if a_id and "APT-" in a_id:
                 try:
