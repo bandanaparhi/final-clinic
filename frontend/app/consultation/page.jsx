@@ -40,6 +40,8 @@ import {
   Settings,
   FlaskConical,
   X,
+  UserPlus,
+  UserX,
 } from 'lucide-react';
 
 import { useApp } from '@/context/AppContext';
@@ -197,6 +199,7 @@ function ConsultationContent() {
   const [tablePrintPatient, setTablePrintPatient] = useState(null);
   const [isHistoryDrawerOpen, setIsHistoryDrawerOpen] = useState(false);
   const [isChangePatientModalOpen, setIsChangePatientModalOpen] = useState(false);
+  const [modalInitialTab, setModalInitialTab] = useState('search');
   const [isChangingPatient, setIsChangingPatient] = useState(false);
 
   // Consultation Form Fields
@@ -1327,14 +1330,43 @@ function ConsultationContent() {
     }
   };
 
-  // Change Patient Handler
-  const handleConfirmChangePatient = async (newPatient, reasonNote) => {
+  // Change / Add Patient Handler
+  const handleConfirmChangePatient = async (newPatient, reasonNote, isNewWalkIn = false) => {
     setIsChangingPatient(true);
     try {
       if (consultationId) {
         await changeConsultationPatient(consultationId, newPatient.id, reasonNote);
       }
-      if (appointment?.id) {
+
+      // If new walk-in or no appointment exists currently, create a walk-in appointment for today
+      if (isNewWalkIn || !appointment?.id) {
+        try {
+          const todayStr = getTodayDateStr();
+          const docId = consultingDoctor?.id || 'dr.abhishek';
+          const docName = consultingDoctor?.name || 'Dr. Abhisek Anand';
+          const createdApt = await createAppointment({
+            patient_name: newPatient.name,
+            patient_phone: newPatient.mobile || newPatient.formatted_mobile || '+91 98000 00000',
+            patient_id: newPatient.id,
+            patient_gender: newPatient.gender || 'Male',
+            patient_age: newPatient.age || 30,
+            doctor_id: docId,
+            doctor_name: docName,
+            date: todayStr,
+            start_time: '10:00 AM',
+            end_time: '10:30 AM',
+            service: 'Walk-in Consultation',
+            status: 'In Consultation',
+            payment_status: 'Paid',
+            payment_method: 'Cash',
+          });
+          if (createdApt) {
+            setAppointment(createdApt);
+          }
+        } catch (aptErr) {
+          console.warn('Could not auto-create walk-in appointment, proceeding with direct consultation:', aptErr);
+        }
+      } else if (appointment?.id) {
         try {
           await updateAppointment(appointment.id, {
             patient_id: newPatient.id,
@@ -1359,27 +1391,78 @@ function ConsultationContent() {
           console.warn('Failed to re-link appointment patient:', aptErr);
         }
       }
+
       setPatient(newPatient);
 
-      // Sync vitals from new patient
-      if (newPatient.vitals && typeof newPatient.vitals === 'object') {
+      // Reset clinical forms for new patient session
+      setComplaints('');
+      setDiagnosisPrimary(newPatient.diagnosis || '');
+      setDiagnosisSecondary('');
+      setDiagnosisNotes('');
+      setPrescriptions([]);
+      setAdvice('');
+      setInvestigations('');
+      setSelectedLabTests([]);
+      setInvestigationNotes('');
+      setConsultationId(null);
+      setConsultationStatus('draft');
+
+      // Sync vitals from new patient if available, else standard baseline
+      if (newPatient.vitals && typeof newPatient.vitals === 'object' && Object.keys(newPatient.vitals).length > 0) {
         setVitals((prev) => ({ ...prev, ...newPatient.vitals }));
+      } else {
+        setVitals({
+          bp: '120/80',
+          pulse: '76',
+          temp: '98.6',
+          resp_rate: '16',
+          spo2: '99',
+          weight: newPatient.weight ? String(newPatient.weight).replace(/[^\d.]/g, '') : '68',
+          height: '172',
+          bmi: '23.0',
+        });
       }
+
       // Reload history for new patient
-      const hist = await getPatientConsultationHistory(newPatient.id);
-      setHistoryList(hist || []);
+      try {
+        const hist = await getPatientConsultationHistory(newPatient.id);
+        setHistoryList(hist || []);
+      } catch (histErr) {
+        setHistoryList([]);
+      }
 
       setIsChangePatientModalOpen(false);
-      showToast(`Switched consultation to patient ${newPatient.name} (${newPatient.id}).`, 'success');
+      showToast(`Active patient set to ${newPatient.name} (${newPatient.id}). Consultation ready.`, 'success');
 
       if (consultingDoctor?.id) {
-        loadTodayQueueForDoctor(consultingDoctor.id);
+        loadTodayQueueForDoctor(consultingDoctor.id, true);
       }
     } catch (err) {
+      console.error('Failed to change patient:', err);
       showToast(err.message || 'Failed to switch patient.', 'error');
     } finally {
       setIsChangingPatient(false);
     }
+  };
+
+  // Clear / Unselect Patient Handler
+  const handleClearPatient = () => {
+    setPatient(null);
+    setAppointment(null);
+    setConsultationId(null);
+    setConsultationStatus('draft');
+    setComplaints('');
+    setDiagnosisPrimary('');
+    setDiagnosisSecondary('');
+    setDiagnosisNotes('');
+    setPrescriptions([]);
+    setAdvice('');
+    setInvestigations('');
+    setSelectedLabTests([]);
+    setInvestigationNotes('');
+    setHistoryList([]);
+    setIsChangePatientModalOpen(false);
+    showToast('Patient selection cleared. You can now select or register a new patient to consult.', 'info');
   };
 
   const consultationObjectForPrint = useMemo(() => {
@@ -2161,15 +2244,27 @@ function ConsultationContent() {
                   <RefreshCw className={`w-4 h-4 stroke-[2.5] ${queueLoading ? 'animate-spin text-[#087E80]' : ''}`} />
                 </button>
 
-                {/* Change Patient Action */}
+                {/* Change or Add Patient Action */}
                 <button
                   type="button"
-                  onClick={() => setIsChangePatientModalOpen(true)}
+                  onClick={() => {
+                    setModalInitialTab(patient ? 'search' : 'add');
+                    setIsChangePatientModalOpen(true);
+                  }}
                   className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                  title="Search & select a different patient from database"
+                  title="Search or add a patient for consultation"
                 >
-                  <UserCheck className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span>Change Patient</span>
+                  {patient ? (
+                    <>
+                      <UserCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Change Patient</span>
+                    </>
+                  ) : (
+                    <>
+                      <UserPlus className="w-3.5 h-3.5 stroke-[2.5] text-[#087E80]" />
+                      <span>+ Add / Select Patient</span>
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -2186,16 +2281,32 @@ function ConsultationContent() {
                   No appointments registered for today for {consultingDoctor?.name || 'this doctor'}.
                 </p>
                 <p className="text-[11px] text-slate-600">
-                  You can consult walk-in patients or search the full patient directory using the button below.
+                  You can consult walk-in patients or search the full patient directory using the buttons below.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setIsChangePatientModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs font-black transition cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                  <span>Select Walk-In Patient</span>
-                </button>
+                <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalInitialTab('add');
+                      setIsChangePatientModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087E80] hover:bg-teal-700 text-white text-xs font-black transition cursor-pointer shadow-xs"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>+ Add &amp; Consult New Patient</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalInitialTab('search');
+                      setIsChangePatientModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-black transition cursor-pointer shadow-2xs"
+                  >
+                    <Search className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Search Patient Directory</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
@@ -2336,116 +2447,180 @@ function ConsultationContent() {
           {/* SECTION A – STICKY PATIENT INFORMATION HEADER                             */}
           {/* ========================================================================= */}
           <div className="sticky top-16 z-20 bg-white rounded-xl border border-slate-300 p-4 shadow-sm">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              {/* Patient Basic Identity */}
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-300 text-[#087E80] font-black text-base flex items-center justify-center shrink-0 shadow-2xs">
-                  {(patient?.name || 'PT').slice(0, 2).toUpperCase()}
-                </div>
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-base sm:text-lg font-black text-black leading-tight truncate">
-                      {patient?.name || 'Patient Name'}
-                    </h2>
-                    <span className="font-mono text-xs font-black bg-slate-200 text-black px-2 py-0.5 rounded border border-slate-300">
-                      {patient?.id || 'UHID-2026-XXXX'}
-                    </span>
-                    <span
-                      className={`text-[10px] font-black px-2 py-0.5 rounded border ${
-                        consultationStatus === 'completed'
-                          ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
-                          : 'bg-amber-100 text-amber-950 border-amber-300'
-                      }`}
-                    >
-                      {consultationStatus === 'completed' ? 'Finalized Consultation' : 'In Progress Draft'}
-                    </span>
+            {!patient ? (
+              <div className="bg-amber-50/90 border-2 border-dashed border-amber-300 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 font-bold shrink-0">
+                    <UserPlus className="w-5 h-5 stroke-[2.5]" />
                   </div>
-
-                  <div className="flex items-center gap-3 text-xs font-bold text-slate-800 mt-1 flex-wrap">
-                    <span>
-                      {patient?.age ? `${patient.age} Yrs` : '—'} · {patient?.gender || '—'}
-                    </span>
-                    <span>·</span>
-                    <span className="flex items-center gap-1">
-                      <Phone className="w-3.5 h-3.5 text-slate-600 inline" />
-                      <span>{patient?.mobile || patient?.formatted_mobile || '—'}</span>
-                    </span>
-                    <span>·</span>
-                    <span className="text-[#087E80] font-extrabold">
-                      Token {appointment?.token || (appointment?.serial_no ? '#' + appointment.serial_no : '#1')}
-                    </span>
-                    <span>·</span>
-                    <span>Dr. {consultingDoctor?.name?.replace('Dr. ', '') || 'Clinician'}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm sm:text-base font-black text-black">
+                        No Patient Selected for Consultation
+                      </h3>
+                      <span className="text-[10px] font-black bg-amber-200 text-amber-900 px-2 py-0.5 rounded border border-amber-300">
+                        Awaiting Patient
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 font-medium mt-0.5">
+                      Select an existing patient from the directory, or enter a new walk-in patient&apos;s name to begin clinical consultation.
+                    </p>
                   </div>
                 </div>
-              </div>
 
-              {/* Patient Medical Alerts & Quick Actions */}
-              <div className="flex items-center gap-2.5 self-start lg:self-auto shrink-0 flex-wrap">
-                {/* Known Allergies Pill */}
-                <div
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 ${
-                    patient?.allergies && patient.allergies.toLowerCase() !== 'none'
-                      ? 'bg-rose-100 text-rose-950 border-rose-300 animate-pulse'
-                      : 'bg-emerald-50 text-emerald-950 border-emerald-300'
-                  }`}
-                  title={patient?.allergies || 'No known drug allergies reported'}
-                >
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
-                  <span>
-                    Allergies: {patient?.allergies && patient.allergies.toLowerCase() !== 'none' ? patient.allergies : 'No Known Allergies'}
-                  </span>
-                </div>
-
-                {/* Call In / Start Consultation Button for Scheduled Patient */}
-                {appointment?.status === 'Scheduled' && (
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
                   <button
                     type="button"
-                    onClick={() => handleStartConsultation(appointment)}
-                    className="px-3 py-1.5 rounded-xl border border-emerald-400 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                    title="Call in patient and set status to In Consultation"
+                    onClick={() => {
+                      setModalInitialTab('add');
+                      setIsChangePatientModalOpen(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                    title="Register a new walk-in patient and consult immediately"
                   >
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    <span>Call Patient In</span>
+                    <UserPlus className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>+ Add &amp; Consult New Patient</span>
                   </button>
-                )}
-
-                {/* Change Patient Button */}
-                <button
-                  type="button"
-                  onClick={() => setIsChangePatientModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                  title="Switch patient association for this consultation"
-                >
-                  <UserCheck className="w-3.5 h-3.5 text-black stroke-[2.5]" />
-                  <span>Change Patient</span>
-                </button>
-
-                {/* Previous History Button */}
-                <button
-                  type="button"
-                  onClick={() => setIsHistoryDrawerOpen(true)}
-                  className="px-3 py-1.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                  title="View past consultation notes and previous prescriptions"
-                >
-                  <History className="w-3.5 h-3.5 text-indigo-700 stroke-[2.5]" />
-                  <span>History ({historyList.length})</span>
-                </button>
-
-                {/* Print Prescription Button */}
-                <button
-                  type="button"
-                  onClick={() => setIsPrintModalOpen(true)}
-                  className="px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                  title="Preview or print official prescription"
-                >
-                  <Printer className="w-3.5 h-3.5 stroke-[2.5]" />
-                  <span className="hidden sm:inline">Print Prescription</span>
-                  <span className="sm:hidden">Print</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalInitialTab('search');
+                      setIsChangePatientModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-black flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                    title="Search existing patient directory"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Search Patient</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                {/* Patient Basic Identity */}
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-300 text-[#087E80] font-black text-base flex items-center justify-center shrink-0 shadow-2xs">
+                    {(patient?.name || 'PT').slice(0, 2).toUpperCase()}
+                  </div>
+
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base sm:text-lg font-black text-black leading-tight truncate">
+                        {patient?.name || 'Patient Name'}
+                      </h2>
+                      <span className="font-mono text-xs font-black bg-slate-200 text-black px-2 py-0.5 rounded border border-slate-300">
+                        {patient?.id || 'UHID-2026-XXXX'}
+                      </span>
+                      <span
+                        className={`text-[10px] font-black px-2 py-0.5 rounded border ${
+                          consultationStatus === 'completed'
+                            ? 'bg-emerald-100 text-emerald-950 border-emerald-300'
+                            : 'bg-amber-100 text-amber-950 border-amber-300'
+                        }`}
+                      >
+                        {consultationStatus === 'completed' ? 'Finalized Consultation' : 'In Progress Draft'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-xs font-bold text-slate-800 mt-1 flex-wrap">
+                      <span>
+                        {patient?.age ? `${patient.age} Yrs` : '—'} · {patient?.gender || '—'}
+                      </span>
+                      <span>·</span>
+                      <span className="flex items-center gap-1">
+                        <Phone className="w-3.5 h-3.5 text-slate-600 inline" />
+                        <span>{patient?.mobile || patient?.formatted_mobile || '—'}</span>
+                      </span>
+                      <span>·</span>
+                      <span className="text-[#087E80] font-extrabold">
+                        Token {appointment?.token || (appointment?.serial_no ? '#' + appointment.serial_no : '#1')}
+                      </span>
+                      <span>·</span>
+                      <span>Dr. {consultingDoctor?.name?.replace('Dr. ', '') || 'Clinician'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Patient Medical Alerts & Quick Actions */}
+                <div className="flex items-center gap-2.5 self-start lg:self-auto shrink-0 flex-wrap">
+                  {/* Known Allergies Pill */}
+                  <div
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-black flex items-center gap-1.5 ${
+                      patient?.allergies && patient.allergies.toLowerCase() !== 'none'
+                        ? 'bg-rose-100 text-rose-950 border-rose-300 animate-pulse'
+                        : 'bg-emerald-50 text-emerald-950 border-emerald-300'
+                    }`}
+                    title={patient?.allergies || 'No known drug allergies reported'}
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+                    <span>
+                      Allergies: {patient?.allergies && patient.allergies.toLowerCase() !== 'none' ? patient.allergies : 'No Known Allergies'}
+                    </span>
+                  </div>
+
+                  {/* Call In / Start Consultation Button for Scheduled Patient */}
+                  {appointment?.status === 'Scheduled' && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartConsultation(appointment)}
+                      className="px-3 py-1.5 rounded-xl border border-emerald-400 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                      title="Call in patient and set status to In Consultation"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>Call Patient In</span>
+                    </button>
+                  )}
+
+                  {/* Change Patient Button */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalInitialTab('search');
+                      setIsChangePatientModalOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    title="Switch patient association for this consultation"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 text-black stroke-[2.5]" />
+                    <span>Change Patient</span>
+                  </button>
+
+                  {/* Unselect / Clear Patient Button */}
+                  <button
+                    type="button"
+                    onClick={handleClearPatient}
+                    className="px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                    title="Unselect current patient"
+                  >
+                    <UserX className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Unselect</span>
+                  </button>
+
+                  {/* Previous History Button */}
+                  <button
+                    type="button"
+                    onClick={() => setIsHistoryDrawerOpen(true)}
+                    className="px-3 py-1.5 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    title="View past consultation notes and previous prescriptions"
+                  >
+                    <History className="w-3.5 h-3.5 text-indigo-700 stroke-[2.5]" />
+                    <span>History ({historyList.length})</span>
+                  </button>
+
+                  {/* Print Prescription Button */}
+                  <button
+                    type="button"
+                    onClick={() => setIsPrintModalOpen(true)}
+                    className="px-3 py-1.5 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+                    title="Preview or print official prescription"
+                  >
+                    <Printer className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span className="hidden sm:inline">Print Prescription</span>
+                    <span className="sm:hidden">Print</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ========================================================================= */}
@@ -3533,7 +3708,10 @@ function ConsultationContent() {
         onClose={() => setIsChangePatientModalOpen(false)}
         currentPatient={patient}
         onConfirmChange={handleConfirmChangePatient}
+        onClearPatient={handleClearPatient}
         isChanging={isChangingPatient}
+        consultingDoctor={consultingDoctor}
+        initialTab={modalInitialTab}
       />
     </DashboardLayout>
   );

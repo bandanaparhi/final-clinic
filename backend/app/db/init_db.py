@@ -141,7 +141,7 @@ def seed_rbac(db: Session) -> None:
     # Doctor
     assign_perms_to_role("doctor", [
         "dashboard:view",
-        "appointments:view", "appointments:edit",
+        "appointments:view", "appointments:create", "appointments:edit",
         "consultations:view", "consultations:create", "consultations:edit", "consultations:manage",
         "patients:view", "patients:create", "patients:edit", "patients:delete", "patients:manage",
         "staff:view",
