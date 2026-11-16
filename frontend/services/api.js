@@ -324,7 +324,16 @@ async function requestApi(endpoint, options = {}) {
   }
   const urlsToTry = Array.from(new Set(candidates));
 
+  const isStringBody = typeof options.body === 'string';
+  const hasContentType = Object.keys(options.headers || {}).some(
+    (k) => k.toLowerCase() === 'content-type'
+  );
+  const defaultHeaders = isStringBody && !hasContentType
+    ? { 'Content-Type': 'application/json', 'Accept': 'application/json' }
+    : {};
+
   const mergedHeaders = {
+    ...defaultHeaders,
     ...authHeader,
     ...(options.headers || {}),
   };
@@ -1120,11 +1129,15 @@ export async function uploadDoctorPhoto(doctorId, photo) {
   try {
     const res = await requestApi(`/doctors/${doctorId}/upload-photo`, {
       method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
       body: JSON.stringify({ photo }),
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || 'Failed to upload photo');
+      throw new Error(formatApiErrorMessage(errData, 'Failed to upload photo'));
     }
     const updated = await res.json();
     invalidateClientCache('doctors');
@@ -1146,11 +1159,15 @@ export async function uploadDoctorLetterhead(doctorId, letterhead) {
   try {
     const res = await requestApi(`/doctors/${doctorId}/upload-letterhead`, {
       method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
       body: JSON.stringify({ letterhead }),
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || 'Failed to upload letterhead image');
+      throw new Error(formatApiErrorMessage(errData, 'Failed to upload letterhead image'));
     }
     const updated = await res.json();
     invalidateClientCache('doctors');
@@ -1172,10 +1189,14 @@ export async function removeDoctorLetterhead(doctorId) {
   try {
     const res = await requestApi(`/doctors/${doctorId}/letterhead`, {
       method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || 'Failed to remove custom letterhead');
+      throw new Error(formatApiErrorMessage(errData, 'Failed to remove custom letterhead'));
     }
     const updated = await res.json();
     invalidateClientCache('doctors');

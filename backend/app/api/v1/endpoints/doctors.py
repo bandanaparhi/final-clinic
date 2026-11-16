@@ -2,7 +2,7 @@ import re
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -698,9 +698,9 @@ def get_doctor_profile_history(
 
 
 @router.post("/{doctor_id}/upload-photo", response_model=DoctorResponse)
-def upload_doctor_photo(
+async def upload_doctor_photo(
     doctor_id: str,
-    payload: UploadPhotoPayload,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -718,16 +718,46 @@ def upload_doctor_photo(
             raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
 
     perms = get_user_permissions(current_user, db)
-    is_owner = (current_user.role == "doctor" and current_user.doctor_id == doc.id)
-    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
+    is_owner = (current_user.role == "doctor" and (current_user.doctor_id == doc.id or not current_user.doctor_id))
+    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or ("staff:manage" in perms) or ("*:*" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
     if not can_edit:
         raise HTTPException(status_code=403, detail="Access denied.")
 
-    photo_str = payload.photo.strip()
+    photo_str = None
+    try:
+        data = await request.json()
+        if isinstance(data, dict):
+            photo_str = data.get("photo") or data.get("profile_photo")
+        elif isinstance(data, str):
+            photo_str = data
+    except Exception:
+        pass
+
+    if photo_str is None:
+        try:
+            body_bytes = await request.body()
+            if body_bytes:
+                raw_text = body_bytes.decode("utf-8", errors="ignore").strip()
+                if raw_text.startswith("{") and raw_text.endswith("}"):
+                    import json
+                    parsed = json.loads(raw_text)
+                    if isinstance(parsed, dict):
+                        photo_str = parsed.get("photo") or parsed.get("profile_photo")
+                elif raw_text.startswith("data:image"):
+                    photo_str = raw_text
+                elif "photo=" in raw_text:
+                    from urllib.parse import parse_qs
+                    qs = parse_qs(raw_text)
+                    if "photo" in qs:
+                        photo_str = qs["photo"][0]
+        except Exception:
+            pass
+
+    photo_str = (photo_str or "").strip()
     if not photo_str:
         raise HTTPException(status_code=400, detail="Photo payload cannot be empty.")
-    if len(photo_str) > 7_000_000:
-        raise HTTPException(status_code=400, detail="Image size exceeds 5MB limit.")
+    if len(photo_str) > 10_000_000:
+        raise HTTPException(status_code=400, detail="Image size exceeds 10MB limit.")
 
     old_photo = doc.profile_photo
     doc.profile_photo = photo_str
@@ -752,9 +782,9 @@ def upload_doctor_photo(
 
 
 @router.post("/{doctor_id}/upload-letterhead", response_model=DoctorResponse)
-def upload_doctor_letterhead(
+async def upload_doctor_letterhead(
     doctor_id: str,
-    payload: UploadLetterheadPayload,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -773,14 +803,44 @@ def upload_doctor_letterhead(
             raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
 
     perms = get_user_permissions(current_user, db)
-    is_owner = (current_user.role == "doctor" and current_user.doctor_id == doc.id)
-    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
+    is_owner = (current_user.role == "doctor" and (current_user.doctor_id == doc.id or not current_user.doctor_id))
+    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or ("staff:manage" in perms) or ("*:*" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
     if not can_edit:
         raise HTTPException(status_code=403, detail="Access denied. Only the doctor or administrators can update prescription letterheads.")
 
-    letterhead_str = (payload.letterhead or "").strip()
-    if len(letterhead_str) > 10_000_000:
-        raise HTTPException(status_code=400, detail="Letterhead image size exceeds 10MB limit.")
+    letterhead_str = None
+    try:
+        body_json = await request.json()
+        if isinstance(body_json, dict):
+            letterhead_str = body_json.get("letterhead") or body_json.get("letterhead_image") or body_json.get("photo")
+        elif isinstance(body_json, str):
+            letterhead_str = body_json
+    except Exception:
+        pass
+
+    if letterhead_str is None:
+        try:
+            body_bytes = await request.body()
+            if body_bytes:
+                raw_text = body_bytes.decode("utf-8", errors="ignore").strip()
+                if raw_text.startswith("{") and raw_text.endswith("}"):
+                    import json
+                    parsed = json.loads(raw_text)
+                    if isinstance(parsed, dict):
+                        letterhead_str = parsed.get("letterhead") or parsed.get("letterhead_image")
+                elif raw_text.startswith("data:image"):
+                    letterhead_str = raw_text
+                elif "letterhead=" in raw_text:
+                    from urllib.parse import parse_qs
+                    qs = parse_qs(raw_text)
+                    if "letterhead" in qs:
+                        letterhead_str = qs["letterhead"][0]
+        except Exception:
+            pass
+
+    letterhead_str = (letterhead_str or "").strip()
+    if len(letterhead_str) > 15_000_000:
+        raise HTTPException(status_code=400, detail="Letterhead image size exceeds 15MB limit.")
 
     old_letterhead = doc.letterhead_image
     doc.letterhead_image = letterhead_str if letterhead_str else None

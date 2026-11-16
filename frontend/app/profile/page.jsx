@@ -547,16 +547,17 @@ function ProfileContent() {
       const base64 = ev.target.result;
       setProfileForm((prev) => ({ ...prev, letterhead_image: base64 }));
       try {
-        if (resolvedDoctorId && (isDoctor || isSuperAdmin)) {
-          const updated = await uploadDoctorLetterhead(resolvedDoctorId, base64);
+        const targetDocId = resolvedDoctorId || user?.doctor_id || (isDoctor ? 'me' : null);
+        if (targetDocId && (isDoctor || isSuperAdmin)) {
+          const updated = await uploadDoctorLetterhead(targetDocId, base64);
           if (updated) {
             setDoctorData(updated);
           }
         }
         setProfileSuccess('Prescription letterhead image updated successfully! It will now appear on all your printed prescriptions.');
         setTimeout(() => setProfileSuccess(null), 4000);
-        if (resolvedDoctorId) {
-          loadAuditHistory(resolvedDoctorId);
+        if (targetDocId && targetDocId !== 'me') {
+          loadAuditHistory(targetDocId);
         }
       } catch (err) {
         setProfileError(err.message || 'Failed to upload letterhead image.');
@@ -569,16 +570,17 @@ function ProfileContent() {
   const handleRemoveLetterhead = async () => {
     try {
       setProfileForm((prev) => ({ ...prev, letterhead_image: '' }));
-      if (resolvedDoctorId && (isDoctor || isSuperAdmin)) {
-        const updated = await removeDoctorLetterhead(resolvedDoctorId);
+      const targetDocId = resolvedDoctorId || user?.doctor_id || (isDoctor ? 'me' : null);
+      if (targetDocId && (isDoctor || isSuperAdmin)) {
+        const updated = await removeDoctorLetterhead(targetDocId);
         if (updated) {
           setDoctorData(updated);
         }
       }
       setProfileSuccess('Custom letterhead removed. The clinic default normal letterhead will now be used.');
       setTimeout(() => setProfileSuccess(null), 4000);
-      if (resolvedDoctorId) {
-        loadAuditHistory(resolvedDoctorId);
+      if (targetDocId && targetDocId !== 'me') {
+        loadAuditHistory(targetDocId);
       }
     } catch (err) {
       setProfileError(err.message || 'Failed to remove letterhead.');
