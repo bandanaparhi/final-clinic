@@ -3693,9 +3693,13 @@ function ConsultationContent() {
         patient={patient}
         onPrintPrescription={(record) => {
           setTablePrintConsultation(record);
+          const matchedDoc = (allDoctors || []).find((d) => d.id === record.doctor_id || d.name === record.doctor_name) || consultingDoctor;
           setTablePrintDoctor({
-            name: record.doctor_name || consultingDoctor?.name || 'Dr. Abhishek Anand',
-            specialization: 'Pediatric Surgery',
+            name: record.doctor_name || matchedDoc?.name || consultingDoctor?.name || 'Dr. Abhishek Anand',
+            specialization: matchedDoc?.specialization || 'Pediatric Surgery',
+            qualifications: matchedDoc?.qualifications || 'MBBS, MD',
+            letterhead_image: matchedDoc?.letterhead_image || matchedDoc?.letterheadImage || '',
+            letterheadImage: matchedDoc?.letterhead_image || matchedDoc?.letterheadImage || '',
           });
           setTablePrintPatient(patient);
           setIsHistoryDrawerOpen(false);

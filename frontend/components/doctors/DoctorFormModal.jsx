@@ -399,6 +399,8 @@ export default function DoctorFormModal({
         endTime: fallbackSlot2.endTime,
         maxCapacity: fallbackSlot2.maxCapacity,
       },
+      profile_photo: doctorToEdit?.profile_photo || '',
+      letterhead_image: doctorToEdit?.letterhead_image || '',
     };
 
     onSaveDoctor(doctorData);

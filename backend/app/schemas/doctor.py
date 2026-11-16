@@ -9,6 +9,7 @@ class DoctorBase(BaseModel):
     avatar: Optional[str] = None
     avatar_bg: Optional[str] = "bg-teal-600"
     profile_photo: Optional[str] = None
+    letterhead_image: Optional[str] = None
     gender: Optional[str] = "Male"
     dob: Optional[str] = None
     address: Optional[str] = None
@@ -68,6 +69,7 @@ class DoctorUpdate(BaseModel):
     avatar: Optional[str] = None
     avatar_bg: Optional[str] = None
     profile_photo: Optional[str] = None
+    letterhead_image: Optional[str] = None
     gender: Optional[str] = None
     dob: Optional[str] = None
     address: Optional[str] = None

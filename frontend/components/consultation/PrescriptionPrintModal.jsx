@@ -40,6 +40,13 @@ export default function PrescriptionPrintModal({
     doctor?.email?.toLowerCase().includes('abhishek') ||
     !consultation?.doctor_name; // Default to Dr. Abhishek Anand for clinic if not specified
 
+  // Doctor unique custom letterhead resolution:
+  // If doctor has a unique custom letterhead image uploaded, use it.
+  // Otherwise, keep the default normal one (/templates/dr_abhishek_letterhead.jpg).
+  const customLetterheadImage = doctor?.letterhead_image || doctor?.letterheadImage || consultation?.doctor_letterhead_image || null;
+  const activeLetterheadSrc = customLetterheadImage || '/templates/dr_abhishek_letterhead.jpg';
+  const hasCustomLetterhead = Boolean(customLetterheadImage);
+
   // Template Style: 'abhishek' (custom branded letterhead) or 'standard' (general clinic layout)
   const [templateStyle, setTemplateStyle] = useState('abhishek');
 
@@ -295,9 +302,15 @@ export default function PrescriptionPrintModal({
                     Official Digital E-Prescription
                   </h3>
                   {templateStyle === 'abhishek' ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-teal-100 text-[#087E80] border border-teal-300">
-                      <Sparkles className="w-3 h-3" /> Dr. Abhishek Anand Letterhead
-                    </span>
+                    hasCustomLetterhead ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        <Sparkles className="w-3 h-3 text-emerald-700" /> {doctor?.name || 'Doctor'} Unique Letterhead
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-teal-100 text-[#087E80] border border-teal-300">
+                        <Sparkles className="w-3 h-3" /> Dr. Abhishek Anand Letterhead (Default)
+                      </span>
+                    )
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-800">
                       Standard Clinic Layout
@@ -322,9 +335,9 @@ export default function PrescriptionPrintModal({
                       ? 'bg-[#087E80] text-white shadow-2xs'
                       : 'text-slate-700 hover:text-black hover:bg-slate-100'
                   }`}
-                  title="Dr. Abhishek Anand official letterhead pad template"
+                  title={hasCustomLetterhead ? `${doctor?.name || 'Doctor'} official letterhead pad template` : 'Official letterhead pad template'}
                 >
-                  Dr. Abhishek Anand Pad
+                  {hasCustomLetterhead ? `${doctor?.name?.replace('Dr. ', '') || 'Doctor'} Pad (Custom)` : 'Doctor Letterhead Pad'}
                 </button>
                 <button
                   type="button"
@@ -440,8 +453,8 @@ export default function PrescriptionPrintModal({
                 {/* Background Image of the Official Doctor Letterhead */}
                 {showLetterheadBg ? (
                   <img
-                    src="/templates/dr_abhishek_letterhead.jpg"
-                    alt="Dr. Abhishek Anand Letterhead"
+                    src={activeLetterheadSrc}
+                    alt={hasCustomLetterhead ? `${doctor?.name || 'Doctor'} Letterhead` : 'Official Clinic Doctor Letterhead'}
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
                     style={{
                       WebkitPrintColorAdjust: 'exact',
@@ -1073,7 +1086,9 @@ export default function PrescriptionPrintModal({
             <div className="text-xs text-slate-600 font-medium hidden sm:block">
               {templateStyle === 'abhishek' ? (
                 <span className="text-[#087E80] font-bold">
-                  ✓ Official Dr. Abhishek Anand Pediatric Surgery letterhead loaded.
+                  {hasCustomLetterhead
+                    ? `✓ Official unique letterhead loaded for ${doctor?.name || 'Doctor'}.`
+                    : '✓ Official Dr. Abhishek Anand Pediatric Surgery letterhead loaded (Default).'}
                 </span>
               ) : (
                 <span>Prescription formatted with signature line for manual doctor signing.</span>

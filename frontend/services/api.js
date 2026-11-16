@@ -649,6 +649,8 @@ export function normalizeDoctor(doc) {
     avatarBg: doc.avatar_bg || doc.avatarBg || 'bg-teal-600',
     profile_photo: doc.profile_photo || doc.avatar_url || '',
     profilePhoto: doc.profile_photo || doc.avatar_url || '',
+    letterhead_image: doc.letterhead_image || doc.letterheadImage || '',
+    letterheadImage: doc.letterhead_image || doc.letterheadImage || '',
     gender: doc.gender || 'Male',
     dob: doc.dob || '',
     address: doc.address || '',
@@ -1136,6 +1138,57 @@ export async function uploadDoctorPhoto(doctorId, photo) {
     return normalized;
   } catch (err) {
     console.error('Error uploading doctor photo:', err);
+    throw err;
+  }
+}
+
+export async function uploadDoctorLetterhead(doctorId, letterhead) {
+  try {
+    const res = await requestApi(`/doctors/${doctorId}/upload-letterhead`, {
+      method: 'POST',
+      body: JSON.stringify({ letterhead }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Failed to upload letterhead image');
+    }
+    const updated = await res.json();
+    invalidateClientCache('doctors');
+    invalidateClientCache('dashboard');
+    const normalized = normalizeDoctor(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('clinic:doctor_updated', { detail: normalized }));
+      } catch (_) {}
+    }
+    return normalized;
+  } catch (err) {
+    console.error('Error uploading doctor letterhead:', err);
+    throw err;
+  }
+}
+
+export async function removeDoctorLetterhead(doctorId) {
+  try {
+    const res = await requestApi(`/doctors/${doctorId}/letterhead`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || 'Failed to remove custom letterhead');
+    }
+    const updated = await res.json();
+    invalidateClientCache('doctors');
+    invalidateClientCache('dashboard');
+    const normalized = normalizeDoctor(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('clinic:doctor_updated', { detail: normalized }));
+      } catch (_) {}
+    }
+    return normalized;
+  } catch (err) {
+    console.error('Error removing doctor letterhead:', err);
     throw err;
   }
 }

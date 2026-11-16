@@ -730,6 +730,45 @@ export default function DoctorProfilePage() {
                 </div>
               </div>
 
+              {/* Prescription Letterhead Pad Status */}
+              <div className="bg-white rounded-xl border border-slate-200/90 p-4 shadow-card space-y-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-[#087E80]" />
+                    <span>Prescription Letterhead</span>
+                  </h4>
+                  {doctor.letterhead_image || doctor.letterheadImage ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                      Custom Active
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                      Default Normal
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600">
+                  {doctor.letterhead_image || doctor.letterheadImage
+                    ? 'Unique letterhead image configured for this doctor.'
+                    : 'Using clinic default normal letterhead for consultations.'}
+                </p>
+                {(doctor.letterhead_image || doctor.letterheadImage) && (
+                  <div className="relative w-full aspect-[210/100] rounded-lg border border-slate-200 overflow-hidden bg-slate-50">
+                    <img
+                      src={doctor.letterhead_image || doctor.letterheadImage}
+                      alt="Doctor Letterhead"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+                <Link
+                  href="/profile?tab=letterhead"
+                  className="block text-center py-1.5 px-2 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-[11px] font-bold rounded-lg border border-teal-200 transition"
+                >
+                  Manage in Profile →
+                </Link>
+              </div>
+
               {/* Consultation Guidelines */}
               <div className="bg-gradient-to-br from-teal-50/60 to-white rounded-xl border border-teal-100 p-4 space-y-2.5 text-xs">
                 <h4 className="font-bold text-[#087E80] flex items-center gap-1.5">

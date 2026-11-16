@@ -25,6 +25,10 @@ class UploadPhotoPayload(BaseModel):
     photo: str  # Base64 data URL or URL
 
 
+class UploadLetterheadPayload(BaseModel):
+    letterhead: Optional[str] = None  # Base64 data URL or URL, or None/empty to clear
+
+
 class UploadDocumentPayload(BaseModel):
     title: str
     type: str = "Qualification Certificate"  # Qualification Certificate, Medical Registration, Other
@@ -737,6 +741,106 @@ def upload_doctor_photo(
         field_updated="profile_photo",
         previous_value=old_photo[:50] if old_photo else None,
         new_value=photo_str[:50],
+        created_at=datetime.utcnow(),
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
+    return doc
+
+
+@router.post("/{doctor_id}/upload-letterhead", response_model=DoctorResponse)
+def upload_doctor_letterhead(
+    doctor_id: str,
+    payload: UploadLetterheadPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Upload or update doctor prescription letterhead image (Base64 or URL).
+    Allows doctors and admins to set unique branded letterheads per doctor.
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Doctor profile not found for current user")
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
+
+    perms = get_user_permissions(current_user, db)
+    is_owner = (current_user.role == "doctor" and current_user.doctor_id == doc.id)
+    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
+    if not can_edit:
+        raise HTTPException(status_code=403, detail="Access denied. Only the doctor or administrators can update prescription letterheads.")
+
+    letterhead_str = (payload.letterhead or "").strip()
+    if len(letterhead_str) > 10_000_000:
+        raise HTTPException(status_code=400, detail="Letterhead image size exceeds 10MB limit.")
+
+    old_letterhead = doc.letterhead_image
+    doc.letterhead_image = letterhead_str if letterhead_str else None
+
+    audit = DoctorProfileAudit(
+        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_letterhead",
+        doctor_id=doc.id,
+        modified_by_id=current_user.id,
+        modified_by_name=current_user.full_name or current_user.username,
+        user_role=current_user.role,
+        field_updated="letterhead_image",
+        previous_value="[custom image present]" if old_letterhead else "None (default template)",
+        new_value="[custom image set]" if letterhead_str else "None (reverted to default)",
+        created_at=datetime.utcnow(),
+    )
+    db.add(audit)
+    db.commit()
+    db.refresh(doc)
+    fast_cache.invalidate_prefix("doctors")
+    fast_cache.invalidate_prefix("dashboard")
+    return doc
+
+
+@router.delete("/{doctor_id}/letterhead", response_model=DoctorResponse)
+def remove_doctor_letterhead(
+    doctor_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Remove doctor's custom prescription letterhead and revert to the default normal one.
+    """
+    if doctor_id == "me":
+        doc = resolve_doctor_for_user(current_user, db)
+        if not doc:
+            raise HTTPException(status_code=404, detail="Doctor profile not found for current user")
+        doctor_id = doc.id
+    else:
+        doc = db.query(Doctor).filter(Doctor.id == doctor_id).first()
+        if not doc:
+            raise HTTPException(status_code=404, detail=f"Doctor '{doctor_id}' not found")
+
+    perms = get_user_permissions(current_user, db)
+    is_owner = (current_user.role == "doctor" and current_user.doctor_id == doc.id)
+    can_edit = is_owner or current_user.is_super_admin or ("staff:edit" in perms) or (current_user.role in ("super_admin", "clinic_admin"))
+    if not can_edit:
+        raise HTTPException(status_code=403, detail="Access denied.")
+
+    old_letterhead = doc.letterhead_image
+    doc.letterhead_image = None
+
+    audit = DoctorProfileAudit(
+        id=f"aud_{int(datetime.utcnow().timestamp() * 1000)}_letterhead_rm",
+        doctor_id=doc.id,
+        modified_by_id=current_user.id,
+        modified_by_name=current_user.full_name or current_user.username,
+        user_role=current_user.role,
+        field_updated="letterhead_image",
+        previous_value="[custom image present]" if old_letterhead else "None",
+        new_value="None (reverted to default)",
         created_at=datetime.utcnow(),
     )
     db.add(audit)

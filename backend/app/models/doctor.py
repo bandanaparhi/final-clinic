@@ -12,6 +12,7 @@ class Doctor(Base):
     avatar = Column(String, default="DR")
     avatar_bg = Column(String, default="bg-teal-600")
     profile_photo = Column(Text, nullable=True)
+    letterhead_image = Column(Text, nullable=True)
     gender = Column(String, default="Male")
     dob = Column(String, nullable=True)
     address = Column(Text, nullable=True)

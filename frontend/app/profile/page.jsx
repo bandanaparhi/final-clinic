@@ -38,6 +38,7 @@ import {
   FileCheck,
   Eye,
   MapPin,
+  Image as ImageIcon,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { useApp } from '@/context/AppContext';
@@ -52,6 +53,8 @@ import {
   getClinicalServices,
   getDoctorProfileHistory,
   uploadDoctorPhoto,
+  uploadDoctorLetterhead,
+  removeDoctorLetterhead,
   addDoctorDocument,
   setDoctorAccountStatus,
 } from '@/services/api';
@@ -91,6 +94,8 @@ function ProfileContent() {
       ? 'clinical'
       : tabParam === 'quick_select'
       ? 'quick_select'
+      : tabParam === 'letterhead'
+      ? 'letterhead'
       : tabParam === 'professional'
       ? 'professional'
       : tabParam === 'documents'
@@ -172,6 +177,7 @@ function ProfileContent() {
     email: '',
     phone: '',
     profile_photo: '',
+    letterhead_image: '',
     gender: 'Male',
     dob: '',
     address: '',
@@ -222,6 +228,7 @@ function ProfileContent() {
         email: doctorData.email || user?.email || '',
         phone: doctorData.phone || user?.phone || '',
         profile_photo: doctorData.profile_photo || doctorData.profilePhoto || user?.profile_photo || '',
+        letterhead_image: doctorData.letterhead_image || doctorData.letterheadImage || '',
         gender: doctorData.gender || user?.gender || 'Male',
         dob: doctorData.dob || user?.dob || '',
         address: doctorData.address || user?.address || '',
@@ -356,6 +363,7 @@ function ProfileContent() {
           email: profileForm.email.trim(),
           phone: profileForm.phone.trim(),
           profile_photo: profileForm.profile_photo || '',
+          letterhead_image: profileForm.letterhead_image || '',
           gender: profileForm.gender,
           dob: profileForm.dob,
           address: profileForm.address ? profileForm.address.trim() : '',
@@ -524,6 +532,57 @@ function ProfileContent() {
       }
     };
     reader.readAsDataURL(file);
+  };
+
+  // Handle Doctor Letterhead File Upload
+  const handleLetterheadSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setProfileError('Letterhead image size must be less than 8MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const base64 = ev.target.result;
+      setProfileForm((prev) => ({ ...prev, letterhead_image: base64 }));
+      try {
+        if (resolvedDoctorId && (isDoctor || isSuperAdmin)) {
+          const updated = await uploadDoctorLetterhead(resolvedDoctorId, base64);
+          if (updated) {
+            setDoctorData(updated);
+          }
+        }
+        setProfileSuccess('Prescription letterhead image updated successfully! It will now appear on all your printed prescriptions.');
+        setTimeout(() => setProfileSuccess(null), 4000);
+        if (resolvedDoctorId) {
+          loadAuditHistory(resolvedDoctorId);
+        }
+      } catch (err) {
+        setProfileError(err.message || 'Failed to upload letterhead image.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Handle Remove / Revert Letterhead to Default
+  const handleRemoveLetterhead = async () => {
+    try {
+      setProfileForm((prev) => ({ ...prev, letterhead_image: '' }));
+      if (resolvedDoctorId && (isDoctor || isSuperAdmin)) {
+        const updated = await removeDoctorLetterhead(resolvedDoctorId);
+        if (updated) {
+          setDoctorData(updated);
+        }
+      }
+      setProfileSuccess('Custom letterhead removed. The clinic default normal letterhead will now be used.');
+      setTimeout(() => setProfileSuccess(null), 4000);
+      if (resolvedDoctorId) {
+        loadAuditHistory(resolvedDoctorId);
+      }
+    } catch (err) {
+      setProfileError(err.message || 'Failed to remove letterhead.');
+    }
   };
 
   // Handle Document Upload
@@ -1079,6 +1138,23 @@ function ProfileContent() {
               </button>
 
               <button
+                onClick={() => setActiveTab('letterhead')}
+                className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === 'letterhead'
+                    ? 'border-[#087E80] text-[#087E80]'
+                    : 'border-transparent text-slate-700 hover:text-black'
+                }`}
+              >
+                <FileText className="w-4 h-4 stroke-[2.5]" />
+                Prescription Letterhead
+                {profileForm.letterhead_image ? (
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-200" title="Custom letterhead pad active" />
+                ) : (
+                  <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-mono font-bold">Default</span>
+                )}
+              </button>
+
+              <button
                 onClick={() => setActiveTab('availability')}
                 className={`pb-3 px-4 text-xs sm:text-sm font-extrabold flex items-center gap-2 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === 'availability'
@@ -1300,6 +1376,38 @@ function ProfileContent() {
                   </>
                 )}
               </div>
+
+              {resolvedDoctorId && (
+                <div className="w-full mt-4 p-3.5 rounded-xl border border-teal-200 bg-teal-50/50 text-left space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#087E80]" /> Prescription Letterhead
+                    </span>
+                    {profileForm.letterhead_image ? (
+                      <span className="text-[10px] font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                        Custom Pad Active
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-slate-600 bg-slate-200/80 px-2 py-0.5 rounded-full">
+                        Default Pad
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-medium text-slate-600 leading-snug">
+                    {profileForm.letterhead_image
+                      ? 'Your unique custom letterhead pad image is uploaded and active on prescriptions.'
+                      : 'Using the clinic default letterhead pad. You can upload your personalized letterhead pad image.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('letterhead')}
+                    className="w-full text-center py-2 px-3 bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black rounded-xl transition cursor-pointer shadow-2xs flex items-center justify-center gap-1.5"
+                  >
+                    <span>Manage Prescription Letterhead</span>
+                    <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Editable Personal Form */}
@@ -2047,6 +2155,222 @@ function ProfileContent() {
                   <Save className="w-4 h-4 stroke-[2.5]" />
                   <span>{profileSaving ? 'Saving Changes...' : 'Save Quick Select Presets'}</span>
                 </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB: PRESCRIPTION LETTERHEAD CUSTOMIZER                                  */}
+        {/* ========================================================================= */}
+        {activeTab === 'letterhead' && (
+          <div className="bg-white rounded-2xl border border-slate-300 p-6 shadow-sm space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-200 gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80] shrink-0">
+                  <FileText className="w-5 h-5 stroke-[2.5]" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-base sm:text-lg font-black text-black">
+                      Doctor Prescription Letterhead Pad
+                    </h3>
+                    {profileForm.letterhead_image ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                        Unique Letterhead Active
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                        Default Clinic Template Active
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs sm:text-sm font-bold text-slate-700 mt-0.5">
+                    Doctors can upload their unique letterhead pad image. If no custom image is uploaded, the default normal letterhead is used automatically.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <Link
+                  href="/consultation"
+                  className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-black transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open OPD Consultation</span>
+                </Link>
+              </div>
+            </div>
+
+            {/* Letterhead Management & Preview Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Left Column: Upload Controls & Details (6 cols) */}
+              <div className="lg:col-span-6 space-y-6">
+                {/* Upload Action Card */}
+                <div className="border border-slate-200 rounded-2xl p-5 bg-gradient-to-br from-white to-teal-50/20 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+                    <h4 className="text-sm font-black text-black flex items-center gap-2">
+                      <Upload className="w-4 h-4 text-[#087E80] stroke-[2.5]" />
+                      Upload Unique Letterhead
+                    </h4>
+                    <span className="text-[11px] font-bold text-slate-600">
+                      Standard A4 (JPG, PNG, WEBP)
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 font-medium">
+                    Upload a high-resolution scan or artwork of your letterhead stationery. This image will serve as the background on all digital prescriptions printed for your consultations.
+                  </p>
+
+                  <div className="space-y-3">
+                    <label
+                      htmlFor="letterhead-file-input"
+                      className="group relative flex flex-col items-center justify-center p-6 border-2 border-dashed border-teal-300 hover:border-[#087E80] bg-teal-50/30 hover:bg-teal-50/70 rounded-2xl cursor-pointer transition text-center"
+                    >
+                      <input
+                        id="letterhead-file-input"
+                        type="file"
+                        accept="image/png,image/jpeg,image/jpg,image/webp"
+                        onChange={handleLetterheadSelect}
+                        className="hidden"
+                      />
+                      <div className="w-12 h-12 rounded-xl bg-white shadow-xs border border-teal-200 flex items-center justify-center text-[#087E80] mb-3 group-hover:scale-105 transition-transform">
+                        <Upload className="w-6 h-6 stroke-[2.5]" />
+                      </div>
+                      <span className="text-xs font-black text-slate-900 mb-1">
+                        Click or drag to upload custom letterhead
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-600">
+                        Maximum file size: 8MB · Dimensions: 210mm × 297mm (A4 ratio recommended)
+                      </span>
+                    </label>
+
+                    {profileForm.letterhead_image ? (
+                      <div className="flex items-center justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span className="text-xs font-bold text-emerald-950">
+                            Custom Letterhead is currently saved &amp; active.
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleRemoveLetterhead}
+                          className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 text-xs font-black transition cursor-pointer flex items-center gap-1 shadow-2xs"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 stroke-[2]" />
+                          <span>Revert to Default Normal</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span className="text-xs font-bold text-slate-700">
+                          Currently using default clinic letterhead (Dr. Abhishek Anand template).
+                        </span>
+                        <span className="text-[11px] font-bold text-teal-800 bg-teal-50 px-2 py-0.5 rounded-md border border-teal-200">
+                          Default Active
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Practical Advice & Guidelines Card */}
+                <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3">
+                  <h4 className="text-xs font-black text-black uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-[#087E80]" /> How Doctor Letterheads Work in Clinic
+                  </h4>
+                  <ul className="text-xs text-slate-700 space-y-2 font-medium">
+                    <li className="flex items-start gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#087E80] shrink-0 mt-1.5" />
+                      <span>
+                        <strong>Unique per Doctor:</strong> When you consult and click &quot;Print Prescription&quot;, your unique letterhead image is rendered automatically.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#087E80] shrink-0 mt-1.5" />
+                      <span>
+                        <strong>Automatic Fallback:</strong> If a doctor has not uploaded their unique letterhead, the system automatically uses the default normal template without any errors.
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#087E80] shrink-0 mt-1.5" />
+                      <span>
+                        <strong>Physical Pad Stationery Friendly:</strong> If you use pre-printed physical paper pad in your clinic cabin, you can toggle the background image off with 1 click in the print dialog.
+                      </span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Right Column: Live Interactive A4 Letterhead Preview (6 cols) */}
+              <div className="lg:col-span-6 flex flex-col items-center">
+                <div className="w-full flex items-center justify-between mb-2 px-1">
+                  <span className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                    <Eye className="w-4 h-4 text-[#087E80]" />
+                    Live Letterhead Preview
+                  </span>
+                  <span className="text-[10px] font-mono font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md border border-slate-200">
+                    A4 Canvas Proportion (210 × 297mm)
+                  </span>
+                </div>
+
+                {/* A4 Sheet Container */}
+                <div className="relative w-full max-w-[420px] aspect-[210/297] bg-white rounded-lg shadow-xl border border-slate-300 overflow-hidden select-none">
+                  {/* Background Letterhead Image */}
+                  <img
+                    src={profileForm.letterhead_image || '/templates/dr_abhishek_letterhead.jpg'}
+                    alt="Letterhead Preview"
+                    className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+                  />
+
+                  {/* Watermark Overlay indicator */}
+                  <div className="absolute top-3 right-3 z-10">
+                    {profileForm.letterhead_image ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/90 text-white shadow-xs backdrop-blur-xs">
+                        Custom Letterhead
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-800/80 text-white shadow-xs backdrop-blur-xs">
+                        Default Template
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Guide Zones Overlay */}
+                  <div className="absolute inset-0 pointer-events-none z-10 flex flex-col justify-between p-4">
+                    {/* Top zone hint */}
+                    <div className="h-[18%] border-b border-dashed border-teal-500/30 flex items-end justify-center pb-1">
+                      <span className="text-[9px] font-mono font-bold text-teal-700/60 bg-white/70 px-1.5 rounded">
+                        [ Header &amp; Doctor Credentials Zone ]
+                      </span>
+                    </div>
+
+                    {/* Middle printable zone hint with sample prescription text */}
+                    <div className="flex-1 my-2 flex flex-col justify-center items-center opacity-40">
+                      <span className="text-3xl font-serif font-black text-slate-400 select-none">
+                        ℞
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500 mt-1">
+                        Clinical Symptoms · Diagnosis · Rx Medicines
+                      </span>
+                    </div>
+
+                    {/* Bottom zone hint */}
+                    <div className="h-[14%] border-t border-dashed border-teal-500/30 flex items-start justify-center pt-1">
+                      <span className="text-[9px] font-mono font-bold text-teal-700/60 bg-white/70 px-1.5 rounded">
+                        [ Signature &amp; Clinic Footer Zone ]
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-500 text-center mt-3">
+                  This preview reflects the exact letterhead template that will appear on printed and exported prescriptions for{' '}
+                  <strong className="text-black">{profileForm.name || doctorData?.name || 'Dr. Clinician'}</strong>.
+                </p>
               </div>
             </div>
           </div>
