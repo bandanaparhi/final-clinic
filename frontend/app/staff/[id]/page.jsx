@@ -758,6 +758,9 @@ export default function DoctorProfilePage() {
                       src={doctor.letterhead_image || doctor.letterheadImage}
                       alt="Doctor Letterhead"
                       className="w-full h-full object-cover"
+                      style={{
+                        imageRendering: '-webkit-optimize-contrast',
+                      }}
                     />
                   </div>
                 )}

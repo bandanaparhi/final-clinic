@@ -459,6 +459,7 @@ export default function PrescriptionPrintModal({
                     style={{
                       WebkitPrintColorAdjust: 'exact',
                       printColorAdjust: 'exact',
+                      imageRendering: '-webkit-optimize-contrast',
                     }}
                   />
                 ) : (

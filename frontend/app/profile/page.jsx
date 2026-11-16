@@ -2326,6 +2326,11 @@ function ProfileContent() {
                     src={profileForm.letterhead_image || '/templates/dr_abhishek_letterhead.jpg'}
                     alt="Letterhead Preview"
                     className="absolute inset-0 w-full h-full object-fill pointer-events-none select-none z-0"
+                    style={{
+                      WebkitPrintColorAdjust: 'exact',
+                      printColorAdjust: 'exact',
+                      imageRendering: '-webkit-optimize-contrast',
+                    }}
                   />
 
                   {/* Watermark Overlay indicator */}
