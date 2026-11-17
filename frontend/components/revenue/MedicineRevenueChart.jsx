@@ -16,12 +16,19 @@ import { useApp } from '@/context/AppContext';
 export default function MedicineRevenueChart() {
   const { dashboardMetrics, revenuePeriod, setRevenuePeriod, user } = useApp();
   const roleSlug = (user?.role || '').toLowerCase();
-  const [period, setPeriod] = useState('Month');
+  const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Keep synced with global dashboard period changes
+  useEffect(() => {
+    if (revenuePeriod && ['Day', 'Week', 'Month'].includes(revenuePeriod)) {
+      setPeriod(revenuePeriod);
+    }
+  }, [revenuePeriod]);
 
   if (roleSlug === 'receptionist') return null;
 

@@ -7,17 +7,20 @@ import { Plus, ArrowRight, PieChart as PieChartIcon } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export default function JobDistributionChart({ compact = false }) {
-  const { jobs, setIsNewJobModalOpen } = useApp();
+  const { jobs = [], dashboardMetrics } = useApp();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Calculate distributions from data (Completed and Scheduled only)
-  const completedCount = jobs.filter((j) => j.status === 'Completed').length;
-  const scheduledCount = jobs.filter((j) => j.status === 'Scheduled').length;
-  const totalJobs = completedCount + scheduledCount;
+  // Calculate distributions from data, with dashboardMetrics fallback
+  const completedFromJobs = (jobs || []).filter((j) => j.status === 'Completed').length;
+  const scheduledFromJobs = (jobs || []).filter((j) => j.status === 'Scheduled' || j.status === 'In Progress' || j.status === 'In Consultation').length;
+
+  const completedCount = completedFromJobs > 0 ? completedFromJobs : (dashboardMetrics?.completed_appointments ?? 0);
+  const scheduledCount = scheduledFromJobs > 0 ? scheduledFromJobs : ((dashboardMetrics?.scheduled_appointments ?? 0) + (dashboardMetrics?.in_progress_appointments ?? 0));
+  const totalJobs = completedCount + scheduledCount || (dashboardMetrics?.total_appointments ?? 0);
 
   const data = [
     {
@@ -86,14 +89,13 @@ export default function JobDistributionChart({ compact = false }) {
             </div>
 
             <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setIsNewJobModalOpen(true)}
-                className="w-full py-1.5 px-2.5 rounded-lg border border-slate-300 hover:border-[#087E80] hover:bg-teal-50 text-xs font-bold text-black hover:text-[#087E80] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+              <Link
+                href="/appointments/new"
+                className="w-full py-1.5 px-2.5 rounded-lg border border-slate-300 hover:border-[#087E80] hover:bg-teal-50 text-xs font-bold text-black hover:text-[#087E80] flex items-center justify-center gap-1.5 transition-all shadow-2xs"
               >
                 <Plus className="w-3.5 h-3.5 text-[#087E80]" />
                 <span className="truncate">Book Consultation</span>
-              </button>
+              </Link>
             </div>
           </div>
 
@@ -248,14 +250,13 @@ export default function JobDistributionChart({ compact = false }) {
 
       {/* Booking CTA Button */}
       <div className="pt-3 border-t border-slate-100">
-        <button
-          type="button"
-          onClick={() => setIsNewJobModalOpen(true)}
-          className="w-full py-2 px-3 rounded-xl border border-slate-300 hover:border-[#087E80] hover:bg-teal-50 text-xs font-bold text-black hover:text-[#087E80] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+        <Link
+          href="/appointments/new"
+          className="w-full py-2 px-3 rounded-xl border border-slate-300 hover:border-[#087E80] hover:bg-teal-50 text-xs font-bold text-black hover:text-[#087E80] flex items-center justify-center gap-1.5 transition-all shadow-2xs"
         >
           <Plus className="w-4 h-4 text-[#087E80] stroke-[2.5]" />
           <span className="font-extrabold truncate">Book Consultation</span>
-        </button>
+        </Link>
       </div>
     </div>
   );

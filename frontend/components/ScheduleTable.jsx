@@ -8,18 +8,24 @@ import { useApp } from '@/context/AppContext';
 
 export default function ScheduleTable() {
   const router = useRouter();
-  const { jobs, searchQuery, setIsNewJobModalOpen } = useApp();
+  const { jobs, searchQuery } = useApp();
 
-  // Filter jobs by search query
-  const filteredJobs = jobs.filter((job) => {
+  // Filter jobs by search query with complete null safety
+  const filteredJobs = (jobs || []).filter((job) => {
+    if (!job) return false;
     if (!searchQuery) return true;
     const query = searchQuery.toLowerCase();
+    const client = (job.client || job.patientName || '').toLowerCase();
+    const location = (job.location || '').toLowerCase();
+    const service = (job.service || job.appointmentType || '').toLowerCase();
+    const team = (job.team || job.doctorName || '').toLowerCase();
+    const status = (job.status || '').toLowerCase();
     return (
-      job.client.toLowerCase().includes(query) ||
-      job.location.toLowerCase().includes(query) ||
-      job.service.toLowerCase().includes(query) ||
-      job.team.toLowerCase().includes(query) ||
-      job.status.toLowerCase().includes(query)
+      client.includes(query) ||
+      location.includes(query) ||
+      service.includes(query) ||
+      team.includes(query) ||
+      status.includes(query)
     );
   });
 
@@ -76,15 +82,14 @@ export default function ScheduleTable() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsNewJobModalOpen(true)}
+            <Link
+              href="/appointments/new"
               className="inline-flex items-center gap-1 text-xs font-bold text-[#087E80] hover:text-[#066567] bg-teal-50 border border-teal-300 hover:bg-teal-100 px-2.5 py-1 rounded-md transition-colors shadow-2xs cursor-pointer"
               title="Book new appointment"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Book</span>
-            </button>
+            </Link>
 
             <Link
               href="/appointments"
@@ -102,13 +107,12 @@ export default function ScheduleTable() {
             <div className="py-8 text-center flex flex-col items-center justify-center">
               <p className="text-xs sm:text-sm font-bold text-slate-800">
                 No consultations scheduled.{' '}
-                <button
-                  type="button"
-                  onClick={() => setIsNewJobModalOpen(true)}
+                <Link
+                  href="/appointments/new"
                   className="text-[#087E80] font-black hover:underline inline-flex items-center gap-1 ml-1 cursor-pointer"
                 >
                   Book one →
-                </button>
+                </Link>
               </p>
             </div>
           ) : (

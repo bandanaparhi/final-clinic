@@ -362,12 +362,21 @@ def _compute_dashboard_metrics(db: Session):
             # Compute doctor revenue ONLY from clinical consultation / OPD invoices
             if not is_pharmacy_invoice and inv.doctor_name:
                 doc_name = inv.doctor_name.strip()
-                if "abhishek" in doc_name.lower():
+                matched_doc = None
+                for d in active_doctors:
+                    d_clean = d.name.lower().replace("dr.", "").replace("dr", "").strip()
+                    doc_clean = doc_name.lower().replace("dr.", "").replace("dr", "").strip()
+                    if d_clean and (d_clean in doc_clean or doc_clean in d_clean):
+                        matched_doc = d.name
+                        break
+                if matched_doc:
+                    doc_name = matched_doc
+                elif "abhishek" in doc_name.lower():
                     doc_name = "Dr. Abhishek Anand"
+                elif "ananya" in doc_name.lower():
+                    doc_name = "Dr. Ananya Mohanty"
                 elif "rajesh" in doc_name.lower():
                     doc_name = "Dr. Rajesh Sharma"
-                else:
-                    doc_name = "Dr. Abhishek Anand"
 
                 # Doctor consultation / professional fee amount
                 consult_amt = 0.0
@@ -411,8 +420,16 @@ def _compute_dashboard_metrics(db: Session):
                     tot = safe_float(it.get("total") or it.get("total_price") or it.get("net_total"), 0.0)
                     qty = safe_float(it.get("quantity"), 1.0)
 
-                    # 1. Pharmacy / Medicines items
-                    if is_pharmacy_invoice or "med" in cat or "pharm" in cat:
+                    # 1. Consultation items (Doctor professional fees - already counted in doctor_revenue)
+                    is_consult = (
+                        any(k in cat for k in ("consult", "doctor", "opd"))
+                        or any(k in desc.lower() for k in ("consult", "doctor", "opd fee", "consultation fee"))
+                    )
+                    if is_consult:
+                        continue
+
+                    # 2. Pharmacy / Medicines items
+                    elif is_pharmacy_invoice or "med" in cat or "pharm" in cat or it.get("medicine_id"):
                         med_rev += tot
                         med_qty += int(qty)
                         clean_name = re.sub(r'\s*\([^)]*\)', '', desc).strip() or desc
@@ -442,13 +459,10 @@ def _compute_dashboard_metrics(db: Session):
                         med_items_dict[clean_name]["cost"] += cost
                         med_items_dict[clean_name]["profit"] += item_profit
 
-                    # 2. Consultation items (Already counted in doctor_earnings, DO NOT duplicate into clinical service)
-                    elif any(k in cat for k in ("consult", "doctor", "opd")) or any(k in desc.lower() for k in ("consult", "doctor", "opd fee")):
-                        continue
-
                     # 3. Genuine clinical services & procedures (ECG, Dressing, Injections, Nursing, Lab, Minor OT, etc.)
                     else:
-                        c_name = it.get("category") or "Clinical Services"
+                        c_name = desc or it.get("item_name") or it.get("category") or "Clinical Services"
+                        c_name = re.sub(r'\s*\([^)]*\)', '', c_name).strip() or c_name
                         srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
 
         med_profit = max(0.0, med_rev - med_cost)
@@ -709,6 +723,11 @@ def _compute_dashboard_metrics(db: Session):
             "appointment_type": apt.appointment_type,
         })
 
+    active_recep = db.query(User).filter(User.role == "receptionist", User.is_active == True).first()
+    active_pharma = db.query(User).filter(User.role == "pharmacist", User.is_active == True).first()
+    recep_display_name = active_recep.full_name if active_recep and active_recep.full_name else "Front Desk Receptionist"
+    pharma_display_name = active_pharma.full_name if active_pharma and active_pharma.full_name else "Pharmacy In-Charge"
+
     result = {
         "total_patients": total_patients,
         "new_patients_this_month": new_patients_this_month,
@@ -770,12 +789,12 @@ def _compute_dashboard_metrics(db: Session):
         "receptionist_cash_today": round(float(receptionist_cash_today), 2),
         "receptionist_cash_today_bills": receptionist_cash_today_bills,
         "receptionist_cash_total": round(float(receptionist_cash_total), 2),
-        "receptionist_name": "Kavita Sen",
+        "receptionist_name": recep_display_name,
         "pharmacist_cash_today": round(float(pharmacist_cash_today), 2),
         "pharmacist_cash_today_bills": pharmacist_cash_today_bills,
         "pharmacist_cash_profit_today": round(float(pharmacist_cash_profit_today), 2),
         "pharmacist_cash_margin": pharmacist_cash_margin,
-        "pharmacist_name": "Suresh Patel",
+        "pharmacist_name": pharma_display_name,
         "total_cash_today": round(float(total_cash_today), 2),
         "total_cash_today_bills": total_cash_today_bills,
         "low_stock_alerts": low_stock_count,

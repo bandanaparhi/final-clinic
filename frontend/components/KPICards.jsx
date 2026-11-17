@@ -255,7 +255,7 @@ export function DoctorsOnDutyCard() {
       <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-xs font-semibold leading-none">
         <span className="flex items-center gap-1.5 text-slate-900 font-bold">
           <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block animate-pulse" />
-          <span>{availableDoctors} on duty</span>
+          <span>{doctorsOnDuty} on duty</span>
         </span>
         <span className="flex items-center gap-1.5 text-slate-900 font-bold">
           <span className="w-2 h-2 rounded-full bg-amber-600 inline-block" />
@@ -272,14 +272,14 @@ export function ReceptionistCashCard() {
   // Receptionist Cash Collected
   const recepCashToday = dashboardMetrics?.receptionist_cash_today ?? 0;
   const recepCashBills = dashboardMetrics?.receptionist_cash_today_bills ?? 0;
-  const recepName = dashboardMetrics?.receptionist_name || 'Kavita Sen';
+  const recepName = dashboardMetrics?.receptionist_name || 'Front Desk';
 
   // Pharmacist Profit & Cash Collected
   const pharmaCashToday = dashboardMetrics?.pharmacist_cash_today ?? 0;
   const pharmaCashBills = dashboardMetrics?.pharmacist_cash_today_bills ?? 0;
   const pharmaCashProfit = dashboardMetrics?.pharmacist_cash_profit_today ?? 0;
   const pharmaCashMargin = dashboardMetrics?.pharmacist_cash_margin ?? 0;
-  const pharmaName = dashboardMetrics?.pharmacist_name || 'Suresh Verma';
+  const pharmaName = dashboardMetrics?.pharmacist_name || 'Pharmacy';
 
   const totalCashToday = dashboardMetrics?.total_cash_today ?? (recepCashToday + pharmaCashToday);
   const totalCashBills = dashboardMetrics?.total_cash_today_bills ?? (recepCashBills + pharmaCashBills);

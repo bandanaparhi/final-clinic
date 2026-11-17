@@ -18,12 +18,19 @@ const COLORS = ['#0D9488', '#6366F1', '#EC4899', '#3B82F6', '#F59E0B'];
 
 export default function ServiceRevenueChart() {
   const { dashboardMetrics, revenuePeriod, setRevenuePeriod } = useApp();
-  const [period, setPeriod] = useState('Month');
+  const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  // Keep synced with global dashboard period changes
+  useEffect(() => {
+    if (revenuePeriod && ['Day', 'Week', 'Month'].includes(revenuePeriod)) {
+      setPeriod(revenuePeriod);
+    }
+  }, [revenuePeriod]);
 
   const activePeriod = period || revenuePeriod || 'Month';
 

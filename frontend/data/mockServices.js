@@ -1,11 +1,13 @@
 export const cleaningServicesData = [
-  { name: "Dermatology Consultation", baseFee: 700 },
-  { name: "General Medicine Review", baseFee: 600 },
+  { name: "Pediatric Surgery Consultation", baseFee: 800 },
+  { name: "Internal Medicine Consultation", baseFee: 800 },
   { name: "Cardiology & 12-Lead ECG", baseFee: 1200 },
-  { name: "Pediatric Growth & Wellness Screening", baseFee: 500 },
+  { name: "General Medicine Review", baseFee: 700 },
+  { name: "Dermatology Consultation", baseFee: 800 },
+  { name: "Antenatal Examination & Ultrasound", baseFee: 1500 },
   { name: "Chemical Peel & Glow Facial", baseFee: 2200 },
   { name: "PRP Hair Restoration Session", baseFee: 4200 },
-  { name: "Cardiac Stress Echo Examination", baseFee: 3200 },
+  { name: "Joint Infiltration Injection", baseFee: 2500 },
   { name: "Infant MMR Booster Vaccination", baseFee: 950 },
 ];
 
@@ -26,7 +28,6 @@ export const cleaningFrequencies = [
 ];
 
 export const cleaningTeams = [
-  "Dr. jiyu",
-  "Dr. Rajesh Sharma",
-  "Dr. Priya Venkat",
+  "Dr. Abhishek Anand",
+  "Dr. Ananya Mohanty",
 ];

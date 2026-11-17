@@ -11,29 +11,13 @@ import {
   Cell,
   CartesianGrid,
 } from 'recharts';
-import { Stethoscope, UserCheck, TrendingUp } from 'lucide-react';
+import { Stethoscope, UserCheck } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
-// Registered Clinic Doctors
-const CLINIC_DOCTORS = [
-  {
-    id: 'DOC-108',
-    name: 'Dr. Abhishek Anand',
-    shortName: 'Dr. Abhishek',
-    specialty: 'Pediatrics',
-    color: '#087E80',
-  },
-  {
-    id: 'DOC-102',
-    name: 'Dr. Rajesh Sharma',
-    shortName: 'Dr. Rajesh',
-    specialty: 'Cardiology',
-    color: '#3B82F6',
-  },
-];
+const DOCTOR_COLORS = ['#087E80', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899', '#10B981', '#06B6D4'];
 
 export default function DoctorRevenueChart() {
-  const { dashboardMetrics, revenuePeriod, setRevenuePeriod } = useApp();
+  const { dashboardMetrics, revenuePeriod, setRevenuePeriod, doctors = [] } = useApp();
   const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
 
@@ -57,52 +41,116 @@ export default function DoctorRevenueChart() {
 
   const docAnalytics = dashboardMetrics?.revenue_analytics?.doctors?.[activePeriod] || {
     total: 0,
-    doctors: [
-      { name: 'Dr. Abhishek Anand', revenue: 0 },
-      { name: 'Dr. Rajesh Sharma', revenue: 0 },
-    ],
+    doctors: [],
   };
 
   const rawDoctors = docAnalytics?.doctors || [];
 
-  // Strictly aggregate revenue into the registered clinic doctors (no duplicates, no rogue names)
-  const doctorRevenueMap = {
-    'Dr. Abhishek Anand': 0,
-    'Dr. Rajesh Sharma': 0,
-  };
-
-  rawDoctors.forEach((doc) => {
-    if (!doc || !doc.name) return;
-    const n = doc.name.toLowerCase().trim();
-    const rev = Number(doc.revenue) || 0;
-    if (n.includes('abhishek')) {
-      doctorRevenueMap['Dr. Abhishek Anand'] += rev;
-    } else if (n.includes('rajesh')) {
-      doctorRevenueMap['Dr. Rajesh Sharma'] += rev;
-    }
+  // Map raw doctors revenue
+  const docRevenueMap = {};
+  rawDoctors.forEach((rd) => {
+    if (!rd || !rd.name) return;
+    const rdName = rd.name.trim();
+    const rdRev = Number(rd.revenue) || 0;
+    docRevenueMap[rdName] = (docRevenueMap[rdName] || 0) + rdRev;
   });
 
-  const totalCalculated = doctorRevenueMap['Dr. Abhishek Anand'] + doctorRevenueMap['Dr. Rajesh Sharma'];
+  // Get active clinic doctors dynamically
+  const clinicDocs = (doctors && doctors.length > 0)
+    ? doctors.filter((d) => (d.status || 'Active') !== 'Inactive')
+    : [];
+
+  let chartData = [];
+
+  if (clinicDocs.length > 0) {
+    chartData = clinicDocs.map((doc, idx) => {
+      const docName = doc.name || doc.fullName || 'Doctor';
+      let rev = docRevenueMap[docName] || 0;
+      if (rev === 0) {
+        const docClean = docName.toLowerCase().replace('dr.', '').replace('dr', '').trim();
+        for (const [rName, rRev] of Object.entries(docRevenueMap)) {
+          const rClean = rName.toLowerCase().replace('dr.', '').replace('dr', '').trim();
+          if (rClean && (rClean.includes(docClean) || docClean.includes(rClean))) {
+            rev += rRev;
+          }
+        }
+      }
+      const shortName = docName.length > 15
+        ? docName.replace(/^Dr\.\s*/, 'Dr. ').split(' ').slice(0, 2).join(' ')
+        : docName;
+
+      return {
+        id: doc.id || `doc-${idx}`,
+        name: docName,
+        shortName,
+        specialty: doc.specialization || doc.department || doc.specialty || 'OPD Consultant',
+        revenue: Math.round(rev),
+        color: DOCTOR_COLORS[idx % DOCTOR_COLORS.length],
+      };
+    });
+
+    // Also include any doctor from rawDoctors that has revenue and isn't yet in chartData
+    rawDoctors.forEach((rd, rIdx) => {
+      if (!rd || !rd.name) return;
+      const alreadyIncluded = chartData.some((cd) => {
+        const cClean = cd.name.toLowerCase().replace('dr.', '').replace('dr', '').trim();
+        const rClean = rd.name.toLowerCase().replace('dr.', '').replace('dr', '').trim();
+        return cClean === rClean || cClean.includes(rClean) || rClean.includes(cClean);
+      });
+      if (!alreadyIncluded && Number(rd.revenue) > 0) {
+        chartData.push({
+          id: `raw-${rIdx}`,
+          name: rd.name,
+          shortName: rd.name.length > 15 ? rd.name.split(' ').slice(0, 2).join(' ') : rd.name,
+          specialty: 'Visiting Consultant',
+          revenue: Math.round(Number(rd.revenue)),
+          color: DOCTOR_COLORS[(clinicDocs.length + rIdx) % DOCTOR_COLORS.length],
+        });
+      }
+    });
+  } else if (rawDoctors.length > 0) {
+    chartData = rawDoctors.map((rd, rIdx) => ({
+      id: `raw-${rIdx}`,
+      name: rd.name,
+      shortName: rd.name.length > 15 ? rd.name.split(' ').slice(0, 2).join(' ') : rd.name,
+      specialty: 'OPD Consultant',
+      revenue: Math.round(Number(rd.revenue) || 0),
+      color: DOCTOR_COLORS[rIdx % DOCTOR_COLORS.length],
+    }));
+  } else {
+    // Default fallback to registered clinic doctors if no data yet
+    chartData = [
+      {
+        id: 'DOC-108',
+        name: 'Dr. Abhishek Anand',
+        shortName: 'Dr. Abhishek',
+        specialty: 'Pediatrics',
+        revenue: 0,
+        color: DOCTOR_COLORS[0],
+      },
+      {
+        id: 'DOC-104',
+        name: 'Dr. Ananya Mohanty',
+        shortName: 'Dr. Ananya',
+        specialty: 'Internal Medicine',
+        revenue: 0,
+        color: DOCTOR_COLORS[1],
+      },
+    ];
+  }
+
+  const totalCalculated = chartData.reduce((sum, d) => sum + d.revenue, 0);
   const displayTotal = (docAnalytics?.total && docAnalytics.total > 0) ? docAnalytics.total : totalCalculated;
 
-  const chartData = CLINIC_DOCTORS.map((doc) => {
-    const revenue = Math.round(doctorRevenueMap[doc.name] || 0);
-    const share = displayTotal > 0 ? Math.round((revenue / displayTotal) * 100) : 0;
-    return {
-      name: doc.name,
-      shortName: doc.shortName,
-      specialty: doc.specialty,
-      revenue,
-      share: `${share}%`,
-      shareNum: share,
-      color: doc.color,
-    };
-  }).sort((a, b) => b.revenue - a.revenue);
+  chartData.forEach((d) => {
+    const share = displayTotal > 0 ? Math.round((d.revenue / displayTotal) * 100) : 0;
+    d.share = `${share}%`;
+    d.shareNum = share;
+  });
 
-  // Period stats for the 3-period quick switcher
-  const dayTotal = dayDocAnalytics?.total ?? dashboardMetrics?.doctor_earnings_today ?? 5900;
-  const weekTotal = weekDocAnalytics?.total ?? 5900;
-  const monthTotal = monthDocAnalytics?.total ?? dashboardMetrics?.doctor_earnings ?? 5900;
+  chartData.sort((a, b) => b.revenue - a.revenue);
+
+  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty ?? chartData.length;
 
   const periodSubtitle =
     activePeriod === 'Day'
@@ -110,8 +158,6 @@ export default function DoctorRevenueChart() {
       : activePeriod === 'Week'
       ? 'this week'
       : 'this month';
-
-  const periodLabel = activePeriod === 'Day' ? 'Today' : activePeriod === 'Week' ? 'This Week' : 'This Month';
 
   const CustomTooltip = ({ active, payload }) => {
     if (active && payload && payload.length) {
@@ -184,7 +230,7 @@ export default function DoctorRevenueChart() {
             title="Active clinic doctors consultation earnings"
           >
             <UserCheck className="w-3 h-3 text-[#087E80]" />
-            <span>2 Doctors On Duty</span>
+            <span>{doctorsOnDuty} {doctorsOnDuty === 1 ? 'Doctor' : 'Doctors'} On Duty</span>
           </div>
         </div>
       </div>
