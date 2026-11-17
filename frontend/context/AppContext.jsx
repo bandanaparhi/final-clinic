@@ -21,6 +21,7 @@ import {
   updatePatient,
   deletePatient,
   getDoctors,
+  getInvoices,
   getLocalTodayDate,
   calculateDaysLeft,
   resolveLatestFollowUp,
@@ -103,6 +104,7 @@ export function AppProvider({ children }) {
   const [stockAlerts, setStockAlerts] = useState([]);
   const [upcomingActivities, setUpcomingActivities] = useState([]);
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
+  const [invoices, setInvoices] = useState([]);
   const [revenueChartData, setRevenueChartData] = useState(fallbackRevenueChartData);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -239,17 +241,22 @@ export function AppProvider({ children }) {
     if (isRefreshingDashboardRef.current) return;
     isRefreshingDashboardRef.current = true;
     try {
-      const aptOpts = forceRefresh ? { bypassCache: true } : {};
-      const [metrics, apts, pts, meds, docs] = await Promise.all([
-        getDashboardMetrics(),
-        getAppointments(aptOpts, aptOpts),
-        getPatients(),
-        getMedicines(),
-        getDoctors(),
+      const opts = forceRefresh ? { bypassCache: true } : {};
+      const [metrics, apts, pts, meds, docs, invs] = await Promise.all([
+        getDashboardMetrics(opts),
+        getAppointments(opts, opts),
+        getPatients(opts),
+        getMedicines(opts),
+        getDoctors(opts),
+        getInvoices(opts),
       ]);
 
       if (Array.isArray(docs) && docs.length > 0) {
         setDoctors(docs);
+      }
+
+      if (Array.isArray(invs)) {
+        setInvoices(invs);
       }
 
       if (metrics) {
@@ -501,7 +508,14 @@ export function AppProvider({ children }) {
         eventType === 'appointment_created' ||
         eventType === 'appointment_updated' ||
         eventType === 'appointment_deleted' ||
-        eventType === 'consultation_saved'
+        eventType === 'consultation_saved' ||
+        eventType === 'invoice_created' ||
+        eventType === 'invoice_updated' ||
+        eventType === 'invoice_deleted' ||
+        eventType === 'payment_recorded' ||
+        eventType === 'patient_created' ||
+        eventType === 'patient_updated' ||
+        eventType === 'doctor_updated'
       ) {
         refreshDashboardData(true);
       }
@@ -910,6 +924,8 @@ export function AppProvider({ children }) {
         refreshStockAlerts,
         dashboardMetrics,
         setDashboardMetrics,
+        invoices,
+        setInvoices,
         refreshDashboardData,
         // Follow-ups Synchronization
         latestFollowUp,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -33,7 +33,14 @@ import {
 } from 'lucide-react';
 
 function DashboardContent() {
-  const { user, hasPermission } = useApp();
+  const { user, hasPermission, refreshDashboardData } = useApp();
+
+  useEffect(() => {
+    if (typeof refreshDashboardData === 'function') {
+      refreshDashboardData(true);
+    }
+  }, [refreshDashboardData]);
+
   const role = (user?.role || 'super_admin').toLowerCase();
   const isSuperAdmin = Boolean(user?.is_super_admin || ['super_admin', 'clinic_admin', 'billing_staff'].includes(role));
   const searchParams = useSearchParams();

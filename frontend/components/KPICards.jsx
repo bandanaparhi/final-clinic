@@ -9,9 +9,9 @@ import JobDistributionChart from './JobDistributionChart';
 export function TotalPatientsCard() {
   const { clients, dashboardMetrics } = useApp();
 
-  const totalPatients = dashboardMetrics?.total_patients ?? (clients ? clients.length : 0);
-  const thisMonthPatients = dashboardMetrics?.this_month_patients ??
-    dashboardMetrics?.new_patients_this_month ?? (() => {
+  const totalPatients = dashboardMetrics?.total_patients || (clients ? clients.length : 0);
+  const thisMonthPatients = dashboardMetrics?.this_month_patients ||
+    dashboardMetrics?.new_patients_this_month || (() => {
       if (!clients || clients.length === 0) return totalPatients;
       const now = new Date();
       const curYear = now.getFullYear();
@@ -25,7 +25,7 @@ export function TotalPatientsCard() {
       return monthlyList.length > 0 ? monthlyList.length : totalPatients;
     })();
 
-  const todayPatients = dashboardMetrics?.today_patients ?? (() => {
+  const todayPatients = dashboardMetrics?.today_patients || (() => {
     if (!clients || clients.length === 0) return 0;
     const todayStr = new Date().toISOString().slice(0, 10);
     const todayList = clients.filter((c) => {
@@ -114,26 +114,37 @@ export function TotalPatientsCard() {
 export function TotalRevenueCard() {
   const { dashboardMetrics, invoices } = useApp();
 
-  const totalRevenue = dashboardMetrics?.total_revenue ?? 0;
+  const invoiceTotalFallback = Array.isArray(invoices) && invoices.length > 0
+    ? invoices.reduce((sum, inv) => sum + Number(inv.total || inv.net_payable || inv.amountPaid || 0), 0)
+    : 0;
+  const totalRevenue = dashboardMetrics?.total_revenue || invoiceTotalFallback;
   const todayRevenue = dashboardMetrics?.today_revenue ?? 0;
   const todayBills = dashboardMetrics?.today_bills ?? dashboardMetrics?.today_transactions ?? 0;
-  const totalBills = dashboardMetrics?.total_bills ?? (invoices ? invoices.length : 0);
+  const totalBills = dashboardMetrics?.total_bills || (Array.isArray(invoices) ? invoices.length : 0);
 
   // 1. Total money earned by the doctor
-  const doctorEarnings = dashboardMetrics?.doctor_earnings ??
-    dashboardMetrics?.revenue_analytics?.doctors?.Month?.total ?? 0;
+  const doctorEarnings = dashboardMetrics?.doctor_earnings ||
+    dashboardMetrics?.revenue_analytics?.doctors?.Month?.total ||
+    dashboardMetrics?.revenue_analytics?.doctors?.Week?.total ||
+    dashboardMetrics?.revenue_analytics?.doctors?.Day?.total || 0;
 
   // 2. Pharmacy sales & profit created in medicine
-  const medicineRetail = dashboardMetrics?.medicine_revenue ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ?? 0;
-  const medicineProfit = dashboardMetrics?.medicine_profit ??
-    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ?? 0;
+  const medicineRetail = dashboardMetrics?.medicine_revenue ||
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.total ||
+    dashboardMetrics?.revenue_analytics?.medicines?.Week?.total ||
+    dashboardMetrics?.revenue_analytics?.medicines?.Day?.total || 0;
+  const medicineProfit = dashboardMetrics?.medicine_profit ||
+    dashboardMetrics?.revenue_analytics?.medicines?.Month?.profit ||
+    dashboardMetrics?.revenue_analytics?.medicines?.Week?.profit ||
+    dashboardMetrics?.revenue_analytics?.medicines?.Day?.profit || 0;
   const medicineMargin = dashboardMetrics?.medicine_profit_margin ?? 0;
   const medicineCost = dashboardMetrics?.medicine_cost ?? Math.max(0, medicineRetail - medicineProfit);
 
   // 3. Clinical service / procedures (genuine procedures, excluding doctor consultation)
-  const clinicalService = dashboardMetrics?.clinical_service_revenue ??
-    dashboardMetrics?.revenue_analytics?.services?.Month?.total ?? 0;
+  const clinicalService = dashboardMetrics?.clinical_service_revenue ||
+    dashboardMetrics?.revenue_analytics?.services?.Month?.total ||
+    dashboardMetrics?.revenue_analytics?.services?.Week?.total ||
+    dashboardMetrics?.revenue_analytics?.services?.Day?.total || 0;
 
   return (
     <Link
@@ -224,10 +235,12 @@ export function TotalRevenueCard() {
 export const TodayRevenueCard = TotalRevenueCard;
 
 export function DoctorsOnDutyCard() {
-  const { dashboardMetrics } = useApp();
+  const { dashboardMetrics, doctors } = useApp();
 
-  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty ?? 0;
-  const availableDoctors = dashboardMetrics?.available_doctors ?? 0;
+  const doctorsList = Array.isArray(doctors) ? doctors : [];
+  const activeDocs = doctorsList.filter((d) => d.status !== 'Inactive');
+  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty || (activeDocs.length > 0 ? activeDocs.length : 2);
+  const availableDoctors = dashboardMetrics?.available_doctors || doctorsOnDuty;
   const inConsultationDoctors = dashboardMetrics?.in_consultation_doctors ?? 0;
 
   return (

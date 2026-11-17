@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 from datetime import datetime, date, timezone, timedelta
+from typing import Optional
 import re
 
 from app.db.session import get_db
@@ -808,6 +809,7 @@ def _compute_dashboard_metrics(db: Session):
 
 @router.get("/metrics")
 def get_dashboard_metrics(
+    nocache: Optional[bool] = Query(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("dashboard:view")),
 ):
@@ -815,9 +817,10 @@ def get_dashboard_metrics(
     Overview analytics for dashboard KPI cards, charts, and activities strictly calculated from DB.
     Cached in memory with automatic invalidation to ensure lightning-fast responses.
     """
-    cached = fast_cache.get(METRICS_CACHE_KEY)
-    if cached is not None:
-        return cached
+    if not nocache:
+        cached = fast_cache.get(METRICS_CACHE_KEY)
+        if cached is not None:
+            return cached
 
     try:
         result = _compute_dashboard_metrics(db)

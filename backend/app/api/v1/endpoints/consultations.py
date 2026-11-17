@@ -13,6 +13,7 @@ from app.models.appointment import Appointment
 from app.models.patient import Patient
 from app.models.doctor import Doctor
 from app.core.realtime import realtime_manager
+from app.core.cache import fast_cache
 from app.schemas.consultation import (
     ConsultationCreate,
     ConsultationUpdate,
@@ -285,6 +286,11 @@ def create_or_save_consultation(
     db.commit()
     db.refresh(cns)
 
+    fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("consultations")
+
     # Realtime notification
     realtime_manager.broadcast_sync("consultation_saved", {
         "id": cns.id,
@@ -328,6 +334,11 @@ def update_consultation(
 
     db.commit()
     db.refresh(cns)
+
+    fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("consultations")
 
     # Realtime notification
     realtime_manager.broadcast_sync("consultation_saved", {
@@ -376,6 +387,11 @@ def complete_consultation(
 
     db.commit()
     db.refresh(cns)
+
+    fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("consultations")
 
     # Realtime notification
     realtime_manager.broadcast_sync("consultation_saved", {
@@ -453,6 +469,11 @@ def change_consultation_patient(
 
     db.commit()
     db.refresh(cns)
+
+    fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("appointments")
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("consultations")
 
     # Realtime notification
     realtime_manager.broadcast_sync("consultation_saved", {

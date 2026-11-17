@@ -2553,13 +2553,17 @@ export async function getClinicalServiceAuditLogs(serviceId) {
   }
 }
 
-export async function getDashboardMetrics() {
+export async function getDashboardMetrics(options = {}) {
   const cacheKey = 'dashboard:metrics';
-  const cached = getCachedData(cacheKey);
-  if (cached) return cached;
+  const bypass = Boolean(options && (options.bypassCache || options.forceRefresh));
+  if (!bypass) {
+    const cached = getCachedData(cacheKey);
+    if (cached) return cached;
+  }
 
   try {
-    const res = await requestApi('/dashboard/metrics');
+    const endpoint = bypass ? '/dashboard/metrics?nocache=true' : '/dashboard/metrics';
+    const res = await requestApi(endpoint);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     setCachedData(cacheKey, data, 30000);
@@ -2568,6 +2572,10 @@ export async function getDashboardMetrics() {
     console.error('Error fetching dashboard metrics:', err);
     return null;
   }
+}
+
+export function invalidateDashboardCache() {
+  invalidateClientCache('dashboard');
 }
 
 // ==========================================
@@ -2843,6 +2851,10 @@ export async function createConsultation(payload) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || 'Failed to save consultation.');
     }
+    invalidateClientCache('consultations');
+    invalidateClientCache('appointments');
+    invalidateClientCache('patients');
+    invalidateClientCache('dashboard');
     return await res.json();
   } catch (err) {
     console.error('Error saving consultation:', err);
@@ -2861,6 +2873,10 @@ export async function updateConsultation(id, payload) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || 'Failed to update consultation.');
     }
+    invalidateClientCache('consultations');
+    invalidateClientCache('appointments');
+    invalidateClientCache('patients');
+    invalidateClientCache('dashboard');
     return await res.json();
   } catch (err) {
     console.error(`Error updating consultation ${id}:`, err);
@@ -2877,6 +2893,10 @@ export async function completeConsultation(id) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || 'Failed to complete consultation.');
     }
+    invalidateClientCache('consultations');
+    invalidateClientCache('appointments');
+    invalidateClientCache('patients');
+    invalidateClientCache('dashboard');
     return await res.json();
   } catch (err) {
     console.error(`Error completing consultation ${id}:`, err);
@@ -2898,6 +2918,10 @@ export async function changeConsultationPatient(id, newPatientId, notes = '') {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || 'Failed to change patient.');
     }
+    invalidateClientCache('consultations');
+    invalidateClientCache('appointments');
+    invalidateClientCache('patients');
+    invalidateClientCache('dashboard');
     return await res.json();
   } catch (err) {
     console.error(`Error changing patient for consultation ${id}:`, err);
