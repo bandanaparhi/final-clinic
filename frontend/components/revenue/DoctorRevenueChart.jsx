@@ -17,7 +17,7 @@ import { useApp } from '@/context/AppContext';
 const DOCTOR_COLORS = ['#087E80', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899', '#10B981', '#06B6D4'];
 
 export default function DoctorRevenueChart() {
-  const { dashboardMetrics, revenuePeriod, setRevenuePeriod, doctors = [] } = useApp();
+  const { dashboardMetrics, revenuePeriod, setRevenuePeriod, doctors = [], invoices = [] } = useApp();
   const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
 
@@ -54,6 +54,23 @@ export default function DoctorRevenueChart() {
     const rdRev = Number(rd.revenue) || 0;
     docRevenueMap[rdName] = (docRevenueMap[rdName] || 0) + rdRev;
   });
+
+  // Resilient fallback: If docRevenueMap is empty or 0, compute doctor revenue directly from invoices
+  const totalMapRev = Object.values(docRevenueMap).reduce((s, v) => s + v, 0);
+  if (totalMapRev === 0 && Array.isArray(invoices) && invoices.length > 0) {
+    invoices.forEach((inv) => {
+      const isPharma = (inv.invoice_type || '').toLowerCase() === 'pharmacy'
+        || (inv.id && String(inv.id).startsWith('DSP-'))
+        || (inv.created_by_role || '').toLowerCase() === 'pharmacist';
+      if (!isPharma && inv.doctor_name) {
+        let dName = inv.doctor_name.trim();
+        if (dName.toLowerCase().includes('ananya')) dName = 'Dr. Ananya Mohanty';
+        else if (dName.toLowerCase().includes('abhishek')) dName = 'Dr. Abhishek Anand';
+        const amt = Number(inv.net_payable || inv.total || inv.amount_paid || 0);
+        docRevenueMap[dName] = (docRevenueMap[dName] || 0) + amt;
+      }
+    });
+  }
 
   // Get active clinic doctors dynamically
   const clinicDocs = (doctors && doctors.length > 0)
@@ -150,7 +167,9 @@ export default function DoctorRevenueChart() {
 
   chartData.sort((a, b) => b.revenue - a.revenue);
 
-  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty ?? chartData.length;
+  const doctorsOnDuty = (dashboardMetrics?.doctors_on_duty && dashboardMetrics.doctors_on_duty > 0)
+    ? dashboardMetrics.doctors_on_duty
+    : (clinicDocs.length > 0 ? clinicDocs.length : (chartData.length > 0 ? chartData.length : 2));
 
   const periodSubtitle =
     activePeriod === 'Day'

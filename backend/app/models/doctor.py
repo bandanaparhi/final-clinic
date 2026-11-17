@@ -1,5 +1,6 @@
 from datetime import datetime
 from sqlalchemy import Column, String, Boolean, JSON, Integer, Text, DateTime, ForeignKey
+from sqlalchemy.orm import deferred
 from app.db.base import Base
 
 
@@ -11,8 +12,8 @@ class Doctor(Base):
     specialization = Column(String, nullable=False, index=True)  # 'Cardiology'
     avatar = Column(String, default="DR")
     avatar_bg = Column(String, default="bg-teal-600")
-    profile_photo = Column(Text, nullable=True)
-    letterhead_image = Column(Text, nullable=True)
+    profile_photo = deferred(Column(Text, nullable=True))
+    letterhead_image = deferred(Column(Text, nullable=True))
     gender = Column(String, default="Male")
     dob = Column(String, nullable=True)
     address = Column(Text, nullable=True)
