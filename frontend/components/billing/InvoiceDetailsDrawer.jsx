@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Printer,
@@ -34,12 +35,18 @@ export default function InvoiceDetailsDrawer({
   onUpdateInvoice,
   onOpenReceipt,
 }) {
-  const [isAddMedicineOpen, setIsAddMedicineOpen] = React.useState(false);
-  const [isAddServiceOpen, setIsAddServiceOpen] = React.useState(false);
-  const [isDiscountModalOpen, setIsDiscountModalOpen] = React.useState(false);
-  const [layoutSettings, setLayoutSettings] = React.useState(DEFAULT_INVOICE_LAYOUT);
+  const [mounted, setMounted] = useState(false);
+  const [isAddMedicineOpen, setIsAddMedicineOpen] = useState(false);
+  const [isAddServiceOpen, setIsAddServiceOpen] = useState(false);
+  const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
+  const [layoutSettings, setLayoutSettings] = useState(DEFAULT_INVOICE_LAYOUT);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    setMounted(true);
+    return () => setMounted(false);
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
     getInvoiceLayoutSettings().then((data) => {
       if (isMounted && data) {
@@ -51,22 +58,34 @@ export default function InvoiceDetailsDrawer({
     };
   }, []);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isOpen) {
+      document.body.classList.add('invoice-print-open');
+    } else {
+      document.body.classList.remove('invoice-print-open');
+    }
+    return () => {
+      document.body.classList.remove('invoice-print-open');
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
     const handleAfterPrint = () => {
-      if (typeof document !== 'undefined') {
+      if (typeof document !== 'undefined' && !isOpen) {
         document.body.classList.remove('invoice-print-open');
       }
     };
     window.addEventListener('afterprint', handleAfterPrint);
     return () => {
       window.removeEventListener('afterprint', handleAfterPrint);
-      if (typeof document !== 'undefined') {
+      if (typeof document !== 'undefined' && !isOpen) {
         document.body.classList.remove('invoice-print-open');
       }
     };
-  }, []);
+  }, [isOpen]);
 
-  if (!isOpen || !invoice) return null;
+  if (!isOpen || !invoice || !mounted) return null;
 
   const isPharmacy =
     (invoice.invoiceType || invoice.type || '').toLowerCase() === 'pharmacy' ||
@@ -207,7 +226,7 @@ export default function InvoiceDetailsDrawer({
     }
   };
 
-  return (
+  const drawerContent = (
     <div id="invoice-drawer-portal" className="fixed inset-0 z-50 overflow-hidden print:static print:z-auto print:overflow-visible">
       {/* Isolated Invoice Print Stylesheet */}
       <style
@@ -235,15 +254,13 @@ export default function InvoiceDetailsDrawer({
               #invoice-drawer-portal {
                 display: block !important;
                 visibility: visible !important;
-                position: absolute !important;
-                top: 0 !important;
-                left: 0 !important;
+                position: static !important;
                 width: 100% !important;
                 max-width: 190mm !important;
                 margin: 0 auto !important;
                 padding: 0 !important;
-                background: #ffffff !important;
-                z-index: 9999999 !important;
+                background: transparent !important;
+                z-index: auto !important;
                 overflow: visible !important;
               }
               #invoice-drawer-portal > .fixed.inset-0,
@@ -712,4 +729,6 @@ export default function InvoiceDetailsDrawer({
       />
     </div>
   );
+
+  return createPortal(drawerContent, document.body);
 }

@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Printer,
@@ -17,9 +18,15 @@ export default function ReceiptModal({
   onClose,
   invoice,
 }) {
-  const [layoutSettings, setLayoutSettings] = React.useState(DEFAULT_INVOICE_LAYOUT);
+  const [mounted, setMounted] = useState(false);
+  const [layoutSettings, setLayoutSettings] = useState(DEFAULT_INVOICE_LAYOUT);
 
-  React.useEffect(() => {
+  useEffect(() => {
+    setMounted(true);
+    return () => setMounted(false);
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
     getInvoiceLayoutSettings().then((data) => {
       if (isMounted && data) {
@@ -31,6 +38,18 @@ export default function ReceiptModal({
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isOpen) {
+      document.body.classList.add('receipt-print-open');
+    } else {
+      document.body.classList.remove('receipt-print-open');
+    }
+    return () => {
+      document.body.classList.remove('receipt-print-open');
+    };
+  }, [isOpen]);
+
   const handlePrint = () => {
     if (typeof document !== 'undefined') {
       document.body.classList.add('receipt-print-open');
@@ -38,22 +57,22 @@ export default function ReceiptModal({
     window.print();
   };
 
-  React.useEffect(() => {
+  useEffect(() => {
     const handleAfterPrint = () => {
-      if (typeof document !== 'undefined') {
+      if (typeof document !== 'undefined' && !isOpen) {
         document.body.classList.remove('receipt-print-open');
       }
     };
     window.addEventListener('afterprint', handleAfterPrint);
     return () => {
       window.removeEventListener('afterprint', handleAfterPrint);
-      if (typeof document !== 'undefined') {
+      if (typeof document !== 'undefined' && !isOpen) {
         document.body.classList.remove('receipt-print-open');
       }
     };
-  }, []);
+  }, [isOpen]);
 
-  if (!isOpen || !invoice) return null;
+  if (!isOpen || !invoice || !mounted) return null;
 
   const receiptNo =
     invoice.receiptNumber ||
@@ -82,7 +101,7 @@ export default function ReceiptModal({
     (invoice.summaryService || '').toLowerCase().includes('medicine') ||
     (Array.isArray(items) && items.length > 0 && items.some((it) => (it.category || '').toLowerCase() === 'medicines' || (it.category || '').toLowerCase() === 'pharmacy'));
 
-  return (
+  const modalContent = (
     <div
       id="receipt-modal-portal"
       className="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200 print:static print:z-auto print:p-0 print:m-0 print:bg-white print:overflow-visible"
@@ -113,25 +132,26 @@ export default function ReceiptModal({
               #receipt-modal-portal {
                 display: block !important;
                 visibility: visible !important;
-                position: absolute !important;
-                top: 0 !important;
-                left: 0 !important;
+                position: static !important;
                 width: 100% !important;
                 max-width: 190mm !important;
                 margin: 0 auto !important;
                 padding: 0 !important;
-                background: #ffffff !important;
-                z-index: 9999999 !important;
+                background: transparent !important;
+                z-index: auto !important;
                 overflow: visible !important;
               }
               #receipt-modal-shell {
+                display: block !important;
+                visibility: visible !important;
+                position: static !important;
                 width: 100% !important;
                 max-width: 190mm !important;
                 margin: 0 auto !important;
                 padding: 0 !important;
                 border: none !important;
                 box-shadow: none !important;
-                background: #ffffff !important;
+                background: transparent !important;
                 max-height: none !important;
                 overflow: visible !important;
               }
@@ -519,4 +539,6 @@ export default function ReceiptModal({
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 }

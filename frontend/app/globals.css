@@ -90,12 +90,19 @@ html {
 /* Isolated Printing Engine for Prescription, Invoice, and Receipt */
 @media print {
   body.prescription-print-open > *:not(#rx-modal-portal),
-  body.invoice-print-open > *:not(#invoice-drawer-portal),
+  body.invoice-print-open:not(.receipt-print-open) > *:not(#invoice-drawer-portal),
   body.receipt-print-open > *:not(#receipt-modal-portal) {
     display: none !important;
     visibility: hidden !important;
     height: 0 !important;
     max-height: 0 !important;
     overflow: hidden !important;
+  }
+
+  /* Portal visibility guarantee */
+  #rx-modal-portal,
+  #invoice-drawer-portal,
+  #receipt-modal-portal {
+    visibility: visible !important;
   }
 }
