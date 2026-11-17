@@ -1453,11 +1453,12 @@ def restore_invoice_inventory(
     if not to_restore:
         for item in items:
             if item.get("category") in ("Medicines", "Pharmacy") or item.get("medicine_id"):
+                qty = int(item.get("units_to_deduct") or (int(item.get("quantity") or 1) * int(item.get("pack_size") or 1)))
                 to_restore.append({
                     "batch_id": item.get("batch_id"),
                     "batch_number": item.get("batch_number") or item.get("batch_no"),
                     "medicine_id": item.get("medicine_id") or item.get("medicineId") or item.get("id"),
-                    "quantity": int(item.get("quantity") or 1),
+                    "quantity": qty,
                 })
 
     touched_medicines = set()
@@ -1483,6 +1484,24 @@ def restore_invoice_inventory(
                 MedicineBatch.medicine_id == med_id
             ).order_by(MedicineBatch.created_at.desc()).with_for_update().first()
 
+        if not batch and med_id:
+            med_fallback = db.query(Medicine).filter(Medicine.id == med_id).first()
+            if med_fallback:
+                b_id_new = f"BAT-{med_fallback.id}-{int(time.time()*1000)%10000}"
+                batch = MedicineBatch(
+                    id=b_id_new,
+                    medicine_id=med_fallback.id,
+                    batch_number=b_no or f"BAT-{datetime.utcnow().strftime('%Y%m%d')}",
+                    batch_quantity=0,
+                    pack_size=med_fallback.pack_size or 10,
+                    purchase_price=med_fallback.cost_price or med_fallback.purchase_price or 0.0,
+                    mrp=med_fallback.mrp or med_fallback.unit_price or 0.0,
+                    selling_price=med_fallback.selling_price or med_fallback.unit_price or 0.0,
+                    stock_status="Active",
+                )
+                db.add(batch)
+                db.flush()
+
         if batch:
             med = db.query(Medicine).filter(Medicine.id == batch.medicine_id).first()
             prev_stock = med.stock_qty if med else 0
@@ -1491,9 +1510,9 @@ def restore_invoice_inventory(
             p_cost = float(batch.purchase_price or 0.0)
             p_mrp = float(batch.selling_price or batch.mrp or 0.0)
             mult = _calculate_strips_multiplier(
-                batch.packaging_breakdown or med.packaging_breakdown,
+                batch.packaging_breakdown or (med.packaging_breakdown if med else None),
                 batch.batch_quantity,
-                batch.pack_size or med.pack_size or 1,
+                batch.pack_size or (med.pack_size if med else 1) or 1,
             )
             batch.total_cost = round(mult * p_cost, 2)
             batch.total_mrp = round(mult * p_mrp, 2)
@@ -1509,18 +1528,19 @@ def restore_invoice_inventory(
             if med:
                 touched_medicines.add(med)
 
+            mov_type = "Return / Invoice Deleted" if "delete" in reason.lower() else "Return / Invoice Cancelled"
             mov_id = f"MOV-RET-{int(time.time()*1000)}-{batch.id[:6]}-{qty}"
             mov = StockMovement(
                 id=mov_id,
                 medicine_id=batch.medicine_id,
                 medicine_name=med.name if med else "Medicine",
-                movement_type="Return / Invoice Cancelled",
+                movement_type=mov_type,
                 quantity_change=+qty,
                 previous_stock=prev_stock,
                 new_stock=prev_stock + qty,
                 batch_no=batch.batch_number,
                 reference_no=invoice.invoice_number,
-                notes=f"Restored stock from cancelled invoice {invoice.invoice_number}. Reason: {reason}",
+                notes=f"Restored stock from invoice {invoice.invoice_number}. Reason: {reason}",
                 performed_by=current_user_name,
                 created_at=datetime.utcnow(),
             )
@@ -2153,3 +2173,72 @@ def refund_invoice(
     fast_cache.invalidate_prefix("billing")
     fast_cache.invalidate_prefix("dashboard")
     return format_invoice(inv)
+
+
+@router.delete("/{invoice_id}", status_code=status.HTTP_200_OK)
+def delete_invoice(
+    invoice_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(["billing:delete", "billing:manage"])),
+):
+    """
+    Permanently delete an invoice.
+    If the invoice had medicine stock deducted from inventory, automatically
+    restores the exact deducted quantities back into their respective batches,
+    re-aggregates medicine inventory totals, and logs an audit StockMovement record.
+    Associated payment records are cleanly removed.
+    """
+    inv = db.query(Invoice).filter(
+        or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
+    ).first()
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Invoice '{invoice_id}' not found",
+        )
+
+    staff_name = current_user.full_name if current_user else "Pharmacist"
+    inv_num = inv.invoice_number or inv.id
+    restored = False
+
+    # Check if this invoice had deducted inventory stock and restore it
+    has_meds = any(
+        it.get("category") in ("Medicines", "Pharmacy") or
+        it.get("medicine_id") or it.get("medicineId") or
+        bool(it.get("deducted_batches"))
+        for it in (inv.items or [])
+    ) or bool(inv.medicines)
+
+    if getattr(inv, "stock_deducted", False) or (inv.payment_status != "Cancelled" and has_meds):
+        restore_invoice_inventory(
+            inv,
+            db,
+            current_user_name=staff_name,
+            reason=f"Restored stock from deleted invoice {inv_num}",
+        )
+        restored = True
+
+    # Remove associated payment records
+    db.query(Payment).filter(
+        or_(Payment.invoice_id == inv.id, Payment.invoice_number == inv.invoice_number)
+    ).delete(synchronize_session=False)
+
+    # Delete invoice record
+    db.delete(inv)
+    db.commit()
+
+    # Invalidate fast_cache
+    fast_cache.invalidate_prefix("billing")
+    fast_cache.invalidate_prefix("dashboard")
+    fast_cache.invalidate_prefix("pharmacy")
+    fast_cache.invalidate_prefix("inventory")
+    fast_cache.invalidate_prefix("patients")
+    fast_cache.invalidate_prefix("appointments")
+
+    return {
+        "success": True,
+        "message": f"Invoice '{inv_num}' deleted successfully.",
+        "restored_stock": restored,
+        "invoice_id": inv.id,
+        "invoice_number": inv_num,
+    }

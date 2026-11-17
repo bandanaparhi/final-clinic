@@ -13,6 +13,7 @@ import CreateInvoiceDrawer from '@/components/billing/CreateInvoiceDrawer';
 import InvoiceDetailsDrawer from '@/components/billing/InvoiceDetailsDrawer';
 import RecordPaymentDrawer from '@/components/billing/RecordPaymentDrawer';
 import CancelInvoiceDialog from '@/components/billing/CancelInvoiceDialog';
+import DeleteInvoiceDialog from '@/components/billing/DeleteInvoiceDialog';
 import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
 import ExportInvoicesModal from '@/components/billing/ExportInvoicesModal';
@@ -26,6 +27,7 @@ import {
   updateInvoice,
   recordInvoicePayment,
   cancelInvoice,
+  deleteInvoice,
   refundInvoice,
   getBillingAnalytics,
   getBillingPayments,
@@ -138,6 +140,7 @@ export default function BillingPage() {
   const [receiptTargetInvoice, setReceiptTargetInvoice] = useState(null);
   const [paymentTargetInvoice, setPaymentTargetInvoice] = useState(null);
   const [cancelTargetInvoice, setCancelTargetInvoice] = useState(null);
+  const [deleteTargetInvoice, setDeleteTargetInvoice] = useState(null);
   const [refundTargetInvoice, setRefundTargetInvoice] = useState(null);
   const [isPaymentMethodsModalOpen, setIsPaymentMethodsModalOpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -447,6 +450,27 @@ export default function BillingPage() {
     } catch (err) {
       console.error('Error cancelling invoice in database:', err);
       alert(`Failed to cancel invoice: ${err.message || 'Server error'}`);
+    }
+  };
+
+  // Delete Invoice handler (restores deducted medicine stock and deletes from database)
+  const handleConfirmDelete = async (invoiceId) => {
+    try {
+      await deleteInvoice(invoiceId);
+      setInvoices((prev) => prev.filter((inv) => inv.id !== invoiceId && inv.invoiceNumber !== invoiceId));
+      if (detailsInvoice && (detailsInvoice.id === invoiceId || detailsInvoice.invoiceNumber === invoiceId)) {
+        setDetailsInvoice(null);
+      }
+      setDeleteTargetInvoice(null);
+      await loadBillingData();
+      if (typeof refreshDashboardData === 'function') {
+        try {
+          await refreshDashboardData();
+        } catch (_) {}
+      }
+    } catch (err) {
+      console.error('Error deleting invoice from database:', err);
+      alert(`Failed to delete invoice: ${err.message || 'Server error'}`);
     }
   };
 
@@ -1121,6 +1145,7 @@ export default function BillingPage() {
             }}
             onCancelInvoice={setCancelTargetInvoice}
             onRefundInvoice={setRefundTargetInvoice}
+            onDeleteInvoice={setDeleteTargetInvoice}
           />
         </div>
 
@@ -1144,6 +1169,7 @@ export default function BillingPage() {
             setPaymentTargetInvoice(inv);
           }}
           onUpdateInvoice={handleSaveInvoice}
+          onDeleteInvoice={setDeleteTargetInvoice}
         />
 
         {/* Official Payment Receipt Modal */}
@@ -1165,6 +1191,13 @@ export default function BillingPage() {
           onClose={() => setCancelTargetInvoice(null)}
           invoice={cancelTargetInvoice}
           onConfirmCancel={handleConfirmCancel}
+        />
+
+        <DeleteInvoiceDialog
+          isOpen={!!deleteTargetInvoice}
+          onClose={() => setDeleteTargetInvoice(null)}
+          invoice={deleteTargetInvoice}
+          onConfirmDelete={handleConfirmDelete}
         />
 
         <RefundDialog

@@ -35,6 +35,7 @@ export default function InvoiceTable({
   onEditInvoice,
   onCancelInvoice,
   onRefundInvoice,
+  onDeleteInvoice,
 }) {
   const [selectedItems, setSelectedItems] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
@@ -444,6 +445,19 @@ export default function InvoiceTable({
                               >
                                 <Ban className="w-3.5 h-3.5" />
                                 Cancel Invoice
+                              </button>
+                            )}
+
+                            {onDeleteInvoice && (
+                              <button
+                                onClick={() => {
+                                  setOpenDropdownId(null);
+                                  onDeleteInvoice(inv);
+                                }}
+                                className="w-full px-3 py-1.5 text-left text-xs text-rose-700 hover:bg-rose-50 flex items-center gap-2 border-t border-slate-100 font-bold"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete Invoice
                               </button>
                             )}
                           </div>

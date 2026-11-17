@@ -21,6 +21,7 @@ import {
   Percent,
   Tag,
   Receipt,
+  Trash2,
 } from 'lucide-react';
 import SelectMedicineModal from './SelectMedicineModal';
 import SelectServiceModal from './SelectServiceModal';
@@ -34,6 +35,7 @@ export default function InvoiceDetailsDrawer({
   onRecordPayment,
   onUpdateInvoice,
   onOpenReceipt,
+  onDeleteInvoice,
 }) {
   const [mounted, setMounted] = useState(false);
   const [isAddMedicineOpen, setIsAddMedicineOpen] = useState(false);
@@ -699,6 +701,20 @@ export default function InvoiceDetailsDrawer({
                 <Printer className="w-3.5 h-3.5" />
                 Print Official Invoice
               </button>
+
+              {onDeleteInvoice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDeleteInvoice(invoice);
+                  }}
+                  className="px-3.5 py-2 text-xs font-bold text-rose-700 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-300 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Delete Invoice and restore medicine stock"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

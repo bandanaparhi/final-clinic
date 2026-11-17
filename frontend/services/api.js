@@ -2096,6 +2096,31 @@ export async function cancelInvoice(invoiceId, reason) {
   }
 }
 
+export async function deleteInvoice(invoiceId) {
+  try {
+    const res = await requestApi(`/billing/${encodeURIComponent(invoiceId)}`, {
+      method: 'DELETE',
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    invalidateClientCache('invoices');
+    invalidateClientCache('billing');
+    invalidateClientCache('dashboard');
+    invalidateClientCache('pharmacy');
+    invalidateClientCache('inventory');
+    invalidateClientCache('patients');
+    invalidateClientCache('appointments');
+    return data;
+  } catch (err) {
+    console.error('Error deleting invoice:', err);
+    throw err;
+  }
+}
+
 export async function refundInvoice(invoiceId, refundData) {
   try {
     const payload = {

@@ -29,4 +29,5 @@ api_router.include_router(services.router, prefix="/services", tags=["Clinical S
 api_router.include_router(lab_tests.router, prefix="/lab-tests", tags=["Lab Tests & Diagnostics"])
 api_router.include_router(pharmacy.router, prefix="/pharmacy", tags=["Pharmacy & Inventory"])
 api_router.include_router(billing.router, prefix="/billing", tags=["Billing & Invoices"])
+api_router.include_router(billing.router, prefix="/invoices", tags=["Invoices"])
 api_router.include_router(realtime.router, prefix="/realtime", tags=["Realtime Sync & Notifications"])
