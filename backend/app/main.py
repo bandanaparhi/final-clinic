@@ -1,7 +1,11 @@
 import asyncio
+import json
+import logging
+import time
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -48,6 +52,49 @@ app = FastAPI(
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     lifespan=lifespan,
 )
+
+# Compress larger JSON responses before they leave FastAPI. Browsers advertise
+# gzip support automatically; the middleware skips small/already encoded data.
+app.add_middleware(GZipMiddleware, minimum_size=500, compresslevel=5)
+
+_perf_logger = logging.getLogger("clinic.api.performance")
+_perf_window_started = time.monotonic()
+_perf_window = {}
+
+
+@app.middleware("http")
+async def api_performance_middleware(request: Request, call_next):
+    """Aggregate route-level counts and transfer sizes without recording request data."""
+    started = time.perf_counter()
+    response = await call_next(request)
+    route = request.scope.get("route")
+    route_name = getattr(route, "path", "unmatched")
+    key = f"{request.method} {route_name} {response.status_code}"
+
+    async def measured_body():
+        response_bytes = 0
+        async for chunk in response.body_iterator:
+            if isinstance(chunk, bytes):
+                response_bytes += len(chunk)
+            elif isinstance(chunk, str):
+                response_bytes += len(chunk.encode("utf-8"))
+            yield chunk
+
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        item = _perf_window.setdefault(key, {"requests": 0, "response_bytes": 0, "total_ms": 0.0})
+        item["requests"] += 1
+        item["response_bytes"] += response_bytes
+        item["total_ms"] += elapsed_ms
+
+        global _perf_window_started
+        now = time.monotonic()
+        if now - _perf_window_started >= 60:
+            _perf_logger.info("api_performance_window %s", json.dumps({"window_seconds": round(now - _perf_window_started), "routes": _perf_window}, separators=(",", ":")))
+            _perf_window.clear()
+            _perf_window_started = now
+
+    response.body_iterator = measured_body()
+    return response
 
 # Set up CORS middleware
 app.add_middleware(

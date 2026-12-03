@@ -7,7 +7,7 @@
  * 4. Custom DOM Event Dispatching for React components
  */
 
-import { invalidateClientCache } from './api';
+import { getBaseApiUrl, invalidateClientCache } from './api';
 
 let sseConnection = null;
 let broadcastChannel = null;
@@ -60,7 +60,7 @@ export function initRealtimeSSE() {
   if (sseConnection) return;
 
   try {
-    const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1';
+    const apiBase = getBaseApiUrl();
     const sseUrl = `${apiBase}/realtime/events`;
 
     sseConnection = new EventSource(sseUrl);
@@ -93,7 +93,7 @@ export function initRealtimeSSE() {
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           initRealtimeSSE();
-        }, 3000);
+        }, 15000);
       }
     };
   } catch (err) {

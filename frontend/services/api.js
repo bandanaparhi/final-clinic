@@ -292,7 +292,53 @@ export function formatApiErrorMessage(errData, fallbackMsg = 'Request failed.') 
   return fallbackMsg;
 }
 
-async function requestApi(endpoint, options = {}) {
+const apiInflightGets = new Map();
+const apiPerformance = { requests: 0, responseBytes: 0, byEndpoint: {} };
+
+function apiMetricEndpoint(endpoint) {
+  return String(endpoint || '').split('?')[0]
+    .replace(/\/(patients|appointments)\/[^/]+/gi, '/$1/:id')
+    .replace(/\/doctors\/(?!me(?:\/|$))[^/]+/gi, '/doctors/:id')
+    .replace(/\/billing\/(?!analytics(?:\/|$)|payments(?:\/|$)|services(?:\/|$))[^/]+/gi, '/billing/:id')
+    .replace(/\/pharmacy\/medicines\/[^/]+/gi, '/pharmacy/medicines/:id');
+}
+
+function recordApiRequest(endpoint, response, startedAt) {
+  const key = apiMetricEndpoint(endpoint);
+  apiPerformance.requests += 1;
+  const entry = apiPerformance.byEndpoint[key] || (apiPerformance.byEndpoint[key] = { requests: 0, responseBytes: 0, errors: 0, totalMs: 0 });
+  entry.requests += 1;
+  entry.totalMs += Date.now() - startedAt;
+  if (!response.ok) entry.errors += 1;
+  // Content-Length, when present, reflects the actual compressed transfer size.
+  const contentLengthHeader = response.headers.get('content-length');
+  const contentLength = Number(contentLengthHeader);
+  if (contentLengthHeader !== null && Number.isFinite(contentLength) && contentLength >= 0) {
+    entry.responseBytes += contentLength;
+    apiPerformance.responseBytes += contentLength;
+  } else {
+    response.clone().arrayBuffer().then((body) => {
+      entry.responseBytes += body.byteLength;
+      apiPerformance.responseBytes += body.byteLength;
+    }).catch(() => {});
+  }
+}
+
+export function getApiPerformanceStats() {
+  return JSON.parse(JSON.stringify(apiPerformance));
+}
+
+if (typeof window !== 'undefined') {
+  window.__clinicApiPerformanceStats = getApiPerformanceStats;
+}
+
+export function resetApiPerformanceStats() {
+  apiPerformance.requests = 0;
+  apiPerformance.responseBytes = 0;
+  apiPerformance.byEndpoint = {};
+}
+
+async function requestApiUnshared(endpoint, options = {}) {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   
   // Attach Authorization Bearer token from localStorage if present
@@ -311,14 +357,14 @@ async function requestApi(endpoint, options = {}) {
       window.location.hostname === '127.0.0.1' ||
       window.location.hostname === '0.0.0.0');
 
-  // Candidate URLs to try in order of priority:
-  // 1. Primary target backend (either explicitly configured or dynamically detected)
-  // 2. Relative Next.js rewrite /api/v1... (working via next.config.js proxy)
-  // 3. Fallback to local 127.0.0.1 ONLY if running in a localhost development environment
-  const candidates = [
-    `${baseBackend}${cleanEndpoint}`,
-    `/api/v1${cleanEndpoint}`,
-  ];
+  // Direct FastAPI is the default; the Vercel proxy and localhost fallback are opt-in by context.
+  // Production API traffic should go straight to FastAPI. A Next.js rewrite
+  // makes Vercel proxy every response and charges the same payload as origin
+  // transfer. Keep it opt-in for deployments that explicitly need that proxy.
+  const candidates = [`${baseBackend}${cleanEndpoint}`];
+  if (process.env.NEXT_PUBLIC_USE_API_PROXY === 'true') {
+    candidates.push(`/api/v1${cleanEndpoint}`);
+  }
   if (isLocalhost) {
     candidates.push(`http://127.0.0.1:8000/api/v1${cleanEndpoint}`);
   }
@@ -342,6 +388,7 @@ async function requestApi(endpoint, options = {}) {
   let lastResponse = null;
   for (const url of urlsToTry) {
     try {
+      const startedAt = Date.now();
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(url, {
@@ -349,6 +396,7 @@ async function requestApi(endpoint, options = {}) {
         headers: mergedHeaders,
         signal: options.signal || controller.signal,
       });
+      recordApiRequest(endpoint, res, startedAt);
       clearTimeout(timeoutId);
       lastResponse = res;
 
@@ -419,24 +467,47 @@ async function requestApi(endpoint, options = {}) {
   throw lastError || new Error(`Failed to connect to API on ${endpoint}`);
 }
 
+async function requestApi(endpoint, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  if (method !== 'GET') return requestApiUnshared(endpoint, options);
+
+  const token = typeof window !== 'undefined' ? localStorage.getItem('arogya_access_token') || '' : '';
+  const key = `${token}:${endpoint}:${JSON.stringify(options.headers || {})}`;
+  const pending = apiInflightGets.get(key);
+  if (pending) return (await pending).clone();
+
+  const request = requestApiUnshared(endpoint, options);
+  apiInflightGets.set(key, request);
+  try {
+    return (await request).clone();
+  } finally {
+    apiInflightGets.delete(key);
+  }
+}
+
 // ==========================================
 // CLIENT-SIDE IN-MEMORY SWR CACHE
 // ==========================================
 const clientCache = new Map();
 const DEFAULT_CLIENT_TTL = 30000; // 30 seconds
 
+function scopedCacheKey(key) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('arogya_access_token') || 'anonymous' : 'server';
+  return `${token}|${key}`;
+}
+
 export function getCachedData(key) {
-  const entry = clientCache.get(key);
+  const entry = clientCache.get(scopedCacheKey(key));
   if (!entry) return null;
   if (Date.now() > entry.expiry) {
-    clientCache.delete(key);
+    clientCache.delete(scopedCacheKey(key));
     return null;
   }
   return entry.data;
 }
 
 export function setCachedData(key, data, ttlMs = DEFAULT_CLIENT_TTL) {
-  clientCache.set(key, {
+  clientCache.set(scopedCacheKey(key), {
     data,
     expiry: Date.now() + ttlMs,
   });
@@ -448,10 +519,20 @@ export function invalidateClientCache(prefix = '') {
     return;
   }
   for (const key of Array.from(clientCache.keys())) {
-    if (key.startsWith(prefix)) {
+    const logicalKey = key.slice(key.indexOf('|') + 1);
+    if (logicalKey.startsWith(prefix)) {
       clientCache.delete(key);
     }
   }
+}
+
+function invalidateInventoryQueries() {
+  invalidateClientCache('medicines:');
+  invalidateClientCache('stock-movements:');
+  invalidateClientCache('dispensing-history:');
+  invalidateClientCache('dashboard:');
+  invalidateClientCache('pharmacy:');
+  invalidateClientCache('inventory:');
 }
 
 /**
@@ -475,6 +556,8 @@ export async function getAppointments(filters = {}, options = {}) {
     if (filters.doctor_id) params.append('doctor_id', filters.doctor_id);
     if (filters.status && filters.status !== 'All') params.append('status', filters.status);
     if (filters.search) params.append('search', filters.search);
+    if (filters.limit) params.append('limit', String(filters.limit));
+    if (filters.offset) params.append('offset', String(filters.offset));
 
     const queryString = params.toString() ? `?${params.toString()}` : '';
     const res = await requestApi(`/appointments/${queryString}`, {
@@ -813,28 +896,32 @@ export function normalizePatient(p) {
 export async function getPatients(param = '') {
   let searchStr = '';
   let limit = 100;
+  let offset = 0;
+  const bypass = Boolean(param && typeof param === 'object' && param.bypassCache);
   if (typeof param === 'string') {
     searchStr = param.trim();
   } else if (param && typeof param === 'object') {
     searchStr = (param.search || '').trim();
     if (param.limit) limit = param.limit;
+    if (param.offset) offset = param.offset;
   }
 
-  const cacheKey = `patients:${searchStr}:${limit}`;
-  const cached = getCachedData(cacheKey);
+  const cacheKey = `patients:${searchStr}:${limit}:${offset}`;
+  const cached = bypass ? null : getCachedData(cacheKey);
   if (cached) return cached;
 
   try {
     const sp = new URLSearchParams();
     if (searchStr) sp.set('search', searchStr);
     sp.set('limit', String(limit));
+    if (offset) sp.set('offset', String(offset));
     const qs = sp.toString() ? `?${sp.toString()}` : '';
 
     const res = await requestApi(`/patients/${qs}`);
     if (!res.ok) return [];
     const data = await res.json();
     const result = Array.isArray(data) ? data.map(normalizePatient) : [];
-    setCachedData(cacheKey, result, 15000);
+    if (!bypass) setCachedData(cacheKey, result, 15000);
     return result;
   } catch (err) {
     console.error('Error fetching patients:', err);
@@ -1336,22 +1423,25 @@ export function normalizeMedicine(m) {
 }
 
 export async function getMedicines(params = {}) {
-  const cacheKey = `medicines:${JSON.stringify(params)}`;
-  const cached = getCachedData(cacheKey);
+  const { bypassCache = false, ...filters } = params || {};
+  const cacheKey = `medicines:${JSON.stringify(filters)}`;
+  const cached = bypassCache ? null : getCachedData(cacheKey);
   if (cached) return cached;
 
   try {
     const query = new URLSearchParams();
-    if (params.category && params.category !== 'ALL') query.set('category', params.category);
-    if (params.search) query.set('search', params.search);
-    if (params.lowStock) query.set('low_stock', 'true');
+    if (filters.category && filters.category !== 'ALL') query.set('category', filters.category);
+    if (filters.search) query.set('search', filters.search);
+    if (filters.lowStock) query.set('low_stock', 'true');
+    if (filters.limit) query.set('limit', String(filters.limit));
+    if (filters.offset) query.set('offset', String(filters.offset));
     const qs = query.toString() ? `?${query.toString()}` : '';
 
     const res = await requestApi(`/pharmacy/medicines${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const result = (data || []).map(normalizeMedicine);
-    setCachedData(cacheKey, result, 30000);
+    if (!bypassCache) setCachedData(cacheKey, result, 30000);
     return result;
   } catch (err) {
     console.error('Error fetching medicines:', err);
@@ -1408,6 +1498,7 @@ export async function createMedicine(medData) {
     }
 
     const created = await res.json();
+    invalidateInventoryQueries();
     return normalizeMedicine(created);
   } catch (err) {
     console.error('Error creating medicine:', err);
@@ -1462,6 +1553,7 @@ export async function updateMedicine(medId, medData) {
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
     const updated = await res.json();
+    invalidateInventoryQueries();
     return normalizeMedicine(updated);
   } catch (err) {
     console.error('Error updating medicine:', err);
@@ -1491,7 +1583,9 @@ export async function addMedicineBatch(medId, batchData) {
       const err = await res.text();
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
-    return await res.json();
+    const result = await res.json();
+    invalidateInventoryQueries();
+    return result;
   } catch (err) {
     console.error('Error adding batch:', err);
     throw err;
@@ -1507,7 +1601,9 @@ export async function deleteMedicine(medId, permanent = false) {
       const err = await res.text();
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
-    return await res.json().catch(() => ({ success: true }));
+    const result = await res.json().catch(() => ({ success: true }));
+    invalidateInventoryQueries();
+    return result;
   } catch (err) {
     console.error('Error deleting/archiving medicine:', err);
     throw err;
@@ -1524,6 +1620,7 @@ export async function restoreMedicine(medId) {
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
     const restored = await res.json();
+    invalidateInventoryQueries();
     return normalizeMedicine(restored);
   } catch (err) {
     console.error('Error restoring medicine:', err);
@@ -1540,7 +1637,9 @@ export async function deleteMedicineBatch(medId, batchId, permanent = false) {
       const err = await res.text();
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
-    return await res.json().catch(() => ({ success: true }));
+    const result = await res.json().catch(() => ({ success: true }));
+    invalidateInventoryQueries();
+    return result;
   } catch (err) {
     console.error('Error deleting batch:', err);
     throw err;
@@ -1569,7 +1668,9 @@ export async function recordStockAdjustment(adjData) {
       const err = await res.text();
       throw new Error(`Server returned ${res.status}: ${err}`);
     }
-    return await res.json();
+    const result = await res.json();
+    invalidateInventoryQueries();
+    return result;
   } catch (err) {
     console.error('Error recording stock adjustment:', err);
     throw err;
@@ -1590,6 +1691,7 @@ export async function importMedicines(file, previewOnly = false) {
       throw new Error(`Import failed: ${err}`);
     }
     const data = await res.json();
+    if (!previewOnly) invalidateInventoryQueries();
     return data;
   } catch (err) {
     console.error('Error importing medicines:', err);
@@ -1627,7 +1729,9 @@ export async function receiveStockIn(stockInData) {
     });
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const result = await res.json();
+    invalidateInventoryQueries();
+    return result;
   } catch (err) {
     console.error('Error receiving stock in:', err);
     throw err;
@@ -1652,7 +1756,9 @@ export async function adjustStock(adjData) {
     });
 
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const result = await res.json();
+    invalidateInventoryQueries();
+    return result;
   } catch (err) {
     console.error('Error adjusting stock:', err);
     throw err;
@@ -1690,7 +1796,7 @@ export async function dispenseMedicines(dispenseData) {
 
     invalidateClientCache('invoices');
     invalidateClientCache('billing');
-    invalidateClientCache('pharmacy');
+    invalidateInventoryQueries();
 
     return await res.json();
   } catch (err) {
@@ -1699,12 +1805,21 @@ export async function dispenseMedicines(dispenseData) {
   }
 }
 
-export async function getStockMovements(medicineId = null) {
+export async function getStockMovements(medicineId = null, options = {}) {
+  const limit = options.limit || 100;
+  const offset = options.offset || 0;
+  const cacheKey = `stock-movements:${medicineId || ''}:${limit}:${offset}`;
+  const cached = options.bypassCache ? null : getCachedData(cacheKey);
+  if (cached) return cached;
   try {
-    const qs = medicineId ? `?medicine_id=${medicineId}` : '';
+    const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (medicineId) query.set('medicine_id', medicineId);
+    const qs = `?${query.toString()}`;
     const res = await requestApi(`/pharmacy/movements${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+    const data = await res.json();
+    if (!options.bypassCache) setCachedData(cacheKey, data, 15000);
+    return data;
   } catch (err) {
     console.error('Error fetching stock movements:', err);
     return [];
@@ -1806,12 +1921,19 @@ export function normalizeDispensingRecord(rec) {
   };
 }
 
-export async function getDispensingHistory() {
+export async function getDispensingHistory(options = {}) {
+  const limit = options.limit || 100;
+  const offset = options.offset || 0;
+  const cacheKey = `dispensing-history:${limit}:${offset}`;
+  const cached = options.bypassCache ? null : getCachedData(cacheKey);
+  if (cached) return cached;
   try {
-    const res = await requestApi('/pharmacy/dispensing');
+    const res = await requestApi(`/pharmacy/dispensing?limit=${limit}&offset=${offset}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    return Array.isArray(data) ? data.map(normalizeDispensingRecord) : [];
+    const result = Array.isArray(data) ? data.map(normalizeDispensingRecord) : [];
+    if (!options.bypassCache) setCachedData(cacheKey, result, 15000);
+    return result;
   } catch (err) {
     console.error('Error fetching dispensing history:', err);
     return [];
@@ -1911,26 +2033,29 @@ export function normalizeInvoice(inv) {
 }
 
 export async function getInvoices(params = {}) {
-  const cacheKey = `invoices:${JSON.stringify(params)}`;
-  const cached = getCachedData(cacheKey);
+  const { bypassCache = false, ...filters } = params || {};
+  const cacheKey = `invoices:${JSON.stringify(filters)}`;
+  const cached = bypassCache ? null : getCachedData(cacheKey);
   if (cached) return cached;
 
   try {
     const query = new URLSearchParams();
-    if (params.date) query.set('date', params.date);
-    if (params.fromDate) query.set('from_date', params.fromDate);
-    if (params.toDate) query.set('to_date', params.toDate);
-    if (params.patientName) query.set('patient_name', params.patientName);
-    if (params.status && params.status !== 'ALL') query.set('payment_status', params.status);
-    if (params.invoiceType && params.invoiceType !== 'ALL') query.set('invoice_type', params.invoiceType);
-    if (params.search) query.set('search', params.search);
+    if (filters.date) query.set('date', filters.date);
+    if (filters.fromDate) query.set('from_date', filters.fromDate);
+    if (filters.toDate) query.set('to_date', filters.toDate);
+    if (filters.patientName) query.set('patient_name', filters.patientName);
+    if (filters.status && filters.status !== 'ALL') query.set('payment_status', filters.status);
+    if (filters.invoiceType && filters.invoiceType !== 'ALL') query.set('invoice_type', filters.invoiceType);
+    if (filters.search) query.set('search', filters.search);
+    if (filters.limit) query.set('limit', String(filters.limit));
+    if (filters.offset) query.set('offset', String(filters.offset));
 
     const qs = query.toString() ? `?${query.toString()}` : '';
     const res = await requestApi(`/billing/${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const result = (data || []).map(normalizeInvoice);
-    setCachedData(cacheKey, result, 30000);
+    if (!bypassCache) setCachedData(cacheKey, result, 30000);
     return result;
   } catch (err) {
     console.error('Error fetching invoices:', err);

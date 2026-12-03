@@ -124,8 +124,15 @@ def get_day_key_from_date(date_str: str) -> str:
         return "Mon"
 
 
-@router.get("", response_model=List[DoctorResponse], include_in_schema=False)
-@router.get("/", response_model=List[DoctorResponse])
+DOCTOR_LIST_EXCLUDES = {
+    "profile_photo", "letterhead_image", "documents", "address", "bio",
+    "emergency_contact", "opd_guidelines", "patient_instructions",
+    "follow_up_instructions",
+}
+
+
+@router.get("", response_model=List[DoctorResponse], response_model_exclude=DOCTOR_LIST_EXCLUDES, include_in_schema=False)
+@router.get("/", response_model=List[DoctorResponse], response_model_exclude=DOCTOR_LIST_EXCLUDES)
 def get_doctors(
     specialization: Optional[str] = Query(None, description="Filter by specialization"),
     available_only: bool = Query(False, description="Filter only available doctors"),

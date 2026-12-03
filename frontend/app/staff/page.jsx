@@ -30,6 +30,7 @@ import DoctorDetailsDrawer from '@/components/doctors/DoctorDetailsDrawer';
 import DeleteDoctorDialog from '@/components/doctors/DeleteDoctorDialog';
 import {
   getDoctors,
+  getDoctorById,
   createDoctor,
   updateDoctor,
   deleteDoctor,
@@ -77,13 +78,22 @@ export default function StaffPage() {
     setIsFormModalOpen(true);
   };
 
-  const handleOpenEditDoctor = (doc) => {
+  const handleOpenEditDoctor = async (doc) => {
     if (!canEditDoctor) {
       showToast('Receptionists do not have permission to edit doctors.');
       return;
     }
-    setDoctorToEdit(doc);
+    const completeDoctor = await getDoctorById(doc.id).catch(() => null);
+    setDoctorToEdit(completeDoctor || doc);
     setIsFormModalOpen(true);
+  };
+
+  const handleOpenDoctorDetails = async (doc) => {
+    setSelectedDoctorForDetails(doc);
+    const completeDoctor = await getDoctorById(doc.id).catch(() => null);
+    if (completeDoctor) {
+      setSelectedDoctorForDetails((current) => current?.id === doc.id ? completeDoctor : current);
+    }
   };
 
   // Load doctors from PostgreSQL database on mount
@@ -296,7 +306,7 @@ export default function StaffPage() {
                       return (
                         <tr
                           key={doc.id}
-                          onClick={() => setSelectedDoctorForDetails(doc)}
+                          onClick={() => handleOpenDoctorDetails(doc)}
                           className="hover:bg-slate-50 transition-colors cursor-pointer group"
                         >
                           {/* Doctor Name & Avatar */}

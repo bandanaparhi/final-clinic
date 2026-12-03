@@ -217,6 +217,8 @@ def get_invoices(
     payment_status: Optional[str] = Query(None, description="Filter by payment status"),
     invoice_type: Optional[str] = Query(None, description="Filter by invoice type"),
     search: Optional[str] = Query(None, description="General search keyword"),
+    limit: int = Query(1000, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("billing:view")),
 ):
@@ -230,7 +232,7 @@ def get_invoices(
     user_role = (current_user.role or "").lower() if current_user else ""
     is_super = getattr(current_user, "is_super_admin", False) or user_role in ("super_admin", "admin")
 
-    cache_key = f"billing:invoices:{current_user.id}:{user_role}:{date}:{from_date}:{to_date}:{patient_name}:{payment_status}:{invoice_type}:{search}"
+    cache_key = f"billing:invoices:{current_user.id}:{user_role}:{date}:{from_date}:{to_date}:{patient_name}:{payment_status}:{invoice_type}:{search}:{limit}:{offset}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -318,7 +320,7 @@ def get_invoices(
             )
         )
 
-    invoices = query.order_by(Invoice.created_at.desc()).all()
+    invoices = query.order_by(Invoice.created_at.desc()).offset(offset).limit(limit).all()
     results = [format_invoice(inv) for inv in invoices]
     fast_cache.set(cache_key, results, ttl=60.0)
     return results

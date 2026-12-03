@@ -114,11 +114,11 @@ function AppointmentsContent() {
     window.addEventListener('clinic:appointment_deleted', handleRealtime);
 
     const interval = setInterval(() => {
-      refreshAppointmentsFromDb(true);
-    }, 4000);
+      if (document.visibilityState === 'visible') refreshAppointmentsFromDb();
+    }, 30000);
 
     const handleFocus = () => {
-      refreshAppointmentsFromDb(true);
+      if (document.visibilityState === 'visible') refreshAppointmentsFromDb();
     };
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleFocus);

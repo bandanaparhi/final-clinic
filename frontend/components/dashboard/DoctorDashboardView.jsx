@@ -253,13 +253,13 @@ export default function DoctorDashboardView({ user }) {
     window.addEventListener('clinic:appointment_deleted', handleRealtime);
     window.addEventListener('clinic:consultation_saved', handleRealtime);
 
-    // Heartbeat sync every 4 seconds
+    // SSE handles normal updates; keep a low-frequency foreground fallback.
     const interval = setInterval(() => {
-      fetchDoctorAppointments(true);
-    }, 4000);
+      if (document.visibilityState === 'visible') fetchDoctorAppointments();
+    }, 30000);
 
     const handleFocus = () => {
-      fetchDoctorAppointments(true);
+      if (document.visibilityState === 'visible') fetchDoctorAppointments();
     };
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleFocus);

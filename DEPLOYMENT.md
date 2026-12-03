@@ -82,6 +82,8 @@ Under the **Environment Variables** section, add:
 > [!TIP]
 > The frontend client safely sanitizes `NEXT_PUBLIC_API_URL`. You can supply either `https://your-backend.onrender.com` or `https://your-backend.onrender.com/api/v1`. Both will work seamlessly.
 
+For production, browser API calls go directly to `NEXT_PUBLIC_API_URL` so API response bytes do not pass through Vercel. The `/api/v1` Next.js rewrite is only used when `NEXT_PUBLIC_USE_API_PROXY=true` is explicitly set; enable it only if the deployment requires same-origin proxying.
+
 ### Step 2.3: Deploy & Verify
 1. Click **Deploy**.
 2. Once the build finishes, Vercel will provide your initial deployment URL (e.g., `https://arogya-clinic.vercel.app`).

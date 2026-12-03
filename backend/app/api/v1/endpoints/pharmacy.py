@@ -200,6 +200,8 @@ def get_medicines(
     search: Optional[str] = Query(None, description="Search medicine by name, generic, batch, or HSN"),
     status_filter: Optional[str] = Query(None, alias="status", description="Filter by stock status"),
     low_stock: bool = Query(False, description="Filter medicines needing reorder"),
+    limit: int = Query(500, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
@@ -207,7 +209,7 @@ def get_medicines(
     List all pharmacy stock items from PostgreSQL with search, category, and status filters.
     Includes batch-wise stock aggregations and valuation metrics.
     """
-    cache_key = f"pharmacy:medicines:{category}:{search}:{status_filter}:{low_stock}"
+    cache_key = f"pharmacy:medicines:{category}:{search}:{status_filter}:{low_stock}:{limit}:{offset}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -237,7 +239,7 @@ def get_medicines(
             )
         ).distinct()
 
-    medicines = query.order_by(Medicine.name.asc()).all()
+    medicines = query.order_by(Medicine.name.asc()).offset(offset).limit(limit).all()
 
     # Recalculate dynamic status and financial metrics
     results = []
@@ -365,6 +367,7 @@ def get_pharmacy_analytics(
 @router.get("/movements", response_model=List[StockMovementResponse])
 def get_stock_movements(
     limit: int = Query(100, le=500),
+    offset: int = Query(0, ge=0),
     medicine_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
@@ -375,19 +378,20 @@ def get_stock_movements(
     query = db.query(StockMovement)
     if medicine_id:
         query = query.filter(StockMovement.medicine_id == medicine_id)
-    return query.order_by(StockMovement.created_at.desc()).limit(limit).all()
+    return query.order_by(StockMovement.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.get("/dispensing", response_model=List[DispensingRecordResponse])
 def get_dispensing_history(
     limit: int = Query(100, le=500),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(["pharmacy:view", "billing:view", "appointments:view", "consultations:view"])),
 ):
     """
     Fetch POS dispensing sales and prescription dispensing history.
     """
-    return db.query(DispensingRecord).order_by(DispensingRecord.created_at.desc()).limit(limit).all()
+    return db.query(DispensingRecord).order_by(DispensingRecord.created_at.desc()).offset(offset).limit(limit).all()
 
 
 @router.get("/medicines/{medicine_id}", response_model=MedicineResponse)

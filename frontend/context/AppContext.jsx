@@ -11,6 +11,7 @@ import { initialClients } from '@/data/mockClients';
 import { mockDoctors } from '@/data/mockDoctors';
 import {
   getAppointments,
+  invalidateClientCache,
   createAppointment,
   updateAppointment,
   deleteAppointment,
@@ -407,6 +408,7 @@ export function AppProvider({ children }) {
   const login = useCallback(
     async (credentials) => {
       const data = await loginUser(credentials);
+      invalidateClientCache();
       if (typeof window !== 'undefined') {
         localStorage.setItem('arogya_access_token', data.access_token);
         localStorage.setItem('arogya_refresh_token', data.refresh_token);
@@ -423,6 +425,7 @@ export function AppProvider({ children }) {
     try {
       await logoutUser();
     } catch (_) {}
+    invalidateClientCache();
     setUser(null);
     setIsAuthenticated(false);
     if (typeof window !== 'undefined') {
@@ -517,18 +520,18 @@ export function AppProvider({ children }) {
         eventType === 'patient_updated' ||
         eventType === 'doctor_updated'
       ) {
-        refreshDashboardData(true);
+        refreshDashboardData();
       }
     });
 
     const handleFocus = () => {
-      refreshDashboardData(true);
+      refreshDashboardData();
     };
 
     window.addEventListener('focus', handleFocus);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        refreshDashboardData(true);
+        refreshDashboardData();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);

@@ -862,19 +862,19 @@ function ConsultationContent() {
     window.addEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
     window.addEventListener('clinic:consultation_saved', handleRealtimeUpdate);
 
-    // Heartbeat / Periodic Background Poll every 3 seconds to guarantee real-time updates
+    // SSE handles normal updates; use a low-frequency foreground fallback.
     const pollInterval = setInterval(() => {
-      if (!isSubscribed) return;
+      if (!isSubscribed || document.visibilityState !== 'visible') return;
       const targetDocId = consultingDoctor?.id || selectedDoctorId;
       if (targetDocId) {
-        loadTodayQueueForDoctor(targetDocId, true);
+        loadTodayQueueForDoctor(targetDocId);
       }
-      refreshAllConsultations(true);
-    }, 3000);
+      refreshAllConsultations();
+    }, 30000);
 
     // Immediate sync on tab focus or visibility change
     const handleVisibilityOrFocus = async () => {
-      if (!isSubscribed) return;
+      if (!isSubscribed || document.visibilityState !== 'visible') return;
       const targetDocId = consultingDoctor?.id || selectedDoctorId;
       if (targetDocId) {
         try {
@@ -883,9 +883,9 @@ function ConsultationContent() {
             setConsultingDoctor(freshDoc);
           }
         } catch (_) {}
-        loadTodayQueueForDoctor(targetDocId, true);
+        loadTodayQueueForDoctor(targetDocId);
       }
-      refreshAllConsultations(true);
+      refreshAllConsultations();
     };
 
     window.addEventListener('focus', handleVisibilityOrFocus);

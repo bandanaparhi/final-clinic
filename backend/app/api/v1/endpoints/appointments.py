@@ -86,13 +86,15 @@ def get_appointments(
     doctor_id: Optional[str] = Query(None, description="Filter by doctor ID (e.g. DOC-101)"),
     status_filter: Optional[str] = Query(None, alias="status", description="Filter by status"),
     search: Optional[str] = Query(None, description="Search by patient name, phone, or appointment ID"),
+    limit: int = Query(1000, ge=1, le=2000),
+    offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(["appointments:view", "pharmacy:view", "billing:view"])),
 ):
     """
     List appointments with optional date, doctor, status, and search filters.
     """
-    cache_key = f"appointments:{current_user.role}:{current_user.doctor_id}:{date}:{doctor_id}:{status_filter}:{search}"
+    cache_key = f"appointments:{current_user.id}:{current_user.role}:{current_user.doctor_id}:{date}:{doctor_id}:{status_filter}:{search}:{limit}:{offset}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
         return cached
@@ -140,7 +142,7 @@ def get_appointments(
         )
 
     # Order strictly by registered token / serial number ascending, then time
-    results = query.order_by(Appointment.serial_no.asc(), Appointment.start_minutes.asc()).all()
+    results = query.order_by(Appointment.serial_no.asc(), Appointment.start_minutes.asc()).offset(offset).limit(limit).all()
     fast_cache.set(cache_key, results, ttl=30.0)
     return results
 
