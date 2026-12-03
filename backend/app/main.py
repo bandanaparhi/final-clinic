@@ -62,39 +62,49 @@ _perf_window_started = time.monotonic()
 _perf_window = {}
 
 
-@app.middleware("http")
-async def api_performance_middleware(request: Request, call_next):
-    """Aggregate route-level counts and transfer sizes without recording request data."""
-    started = time.perf_counter()
-    response = await call_next(request)
-    route = request.scope.get("route")
-    route_name = getattr(route, "path", "unmatched")
-    key = f"{request.method} {route_name} {response.status_code}"
+class ApiPerformanceMiddleware:
+    """Count response bytes at ASGI send time without wrapping response iterators."""
 
-    async def measured_body():
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = time.perf_counter()
         response_bytes = 0
-        async for chunk in response.body_iterator:
-            if isinstance(chunk, bytes):
-                response_bytes += len(chunk)
-            elif isinstance(chunk, str):
-                response_bytes += len(chunk.encode("utf-8"))
-            yield chunk
+        status_code = 500
 
-        elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
-        item = _perf_window.setdefault(key, {"requests": 0, "response_bytes": 0, "total_ms": 0.0})
-        item["requests"] += 1
-        item["response_bytes"] += response_bytes
-        item["total_ms"] += elapsed_ms
+        async def measured_send(message):
+            nonlocal response_bytes, status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            elif message["type"] == "http.response.body":
+                response_bytes += len(message.get("body", b""))
+            await send(message)
+            if message["type"] == "http.response.body" and not message.get("more_body", False):
+                route = scope.get("route")
+                route_name = getattr(route, "path", "unmatched")
+                method = scope.get("method", "GET")
+                key = f"{method} {route_name} {status_code}"
+                item = _perf_window.setdefault(key, {"requests": 0, "response_bytes": 0, "total_ms": 0.0})
+                item["requests"] += 1
+                item["response_bytes"] += response_bytes
+                item["total_ms"] += round((time.perf_counter() - started) * 1000, 1)
 
-        global _perf_window_started
-        now = time.monotonic()
-        if now - _perf_window_started >= 60:
-            _perf_logger.info("api_performance_window %s", json.dumps({"window_seconds": round(now - _perf_window_started), "routes": _perf_window}, separators=(",", ":")))
-            _perf_window.clear()
-            _perf_window_started = now
+                global _perf_window_started
+                now = time.monotonic()
+                if now - _perf_window_started >= 60:
+                    _perf_logger.info("api_performance_window %s", json.dumps({"window_seconds": round(now - _perf_window_started), "routes": _perf_window}, separators=(",", ":")))
+                    _perf_window.clear()
+                    _perf_window_started = now
 
-    response.body_iterator = measured_body()
-    return response
+        await self.app(scope, receive, measured_send)
+
+
+app.add_middleware(ApiPerformanceMiddleware)
 
 # Set up CORS middleware
 app.add_middleware(
