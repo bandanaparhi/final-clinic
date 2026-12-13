@@ -393,7 +393,7 @@ On the frontend, slots that have already ended today are greyed out. The current
   - **Medicine sales, cost and profit:** medicine lines, worked out by `app/core/medicine_sales.py` (see 7.4), the same as the Pharmacy report. Cost is the batch purchase cost recorded on each sale line. A line without one adds no cost and is counted in `lines_without_cost`; there is no assumed margin.
   - **Services:** every other line, such as dressings and procedures.
 - **`total_revenue`** is all money billed: doctor fees + medicine sales + services + GST (`tax_collected`).
-- **The Total Revenue card** (`frontend/components/KPICards.jsx`) shows the clinic's earnings instead: **Doctor + Medicine profit + Services**. The billed total and the GST appear in its tooltip.
+- **The Total Revenue card** (`frontend/components/KPICards.jsx`) covers the current calendar month only. It shows the clinic's earnings instead: **Doctor + Medicine profit + Services**. The billed total and the GST appear in its tooltip.
 - **The frontend must not invent numbers.** It shows the server's values, including 0. The old hard-coded fallbacks (e.g. a 17.6% assumed margin) have been removed; don't add them back.
 
 ### 7.7 Deleting a patient

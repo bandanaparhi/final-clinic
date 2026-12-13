@@ -706,6 +706,8 @@ def _compute_dashboard_metrics(db: Session):
         "today_revenue": round(float(today_revenue), 2),
         "week_revenue": round(float(week_revenue), 2),
         "month_revenue": round(float(month_revenue), 2),
+        "month_bills": len(month_invoices),
+        "month_tax_collected": round(sum(safe_float(inv.tax_total or inv.tax) for inv in month_invoices), 2),
         "total_revenue": round(float(total_revenue), 2),
         # Non-refunded bills and the GST included in total_revenue, so the UI can
         # show how the total is made up (doctor + medicine sales + services + GST).

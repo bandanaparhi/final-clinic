@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Users, Wallet, UserCheck, Banknote, Stethoscope, Pill, Activity, Calendar, Coins } from 'lucide-react';
 import { useAuth, useClinicData } from '@/context/AppContext';
+import { getLocalTodayDate } from '@/services/api';
 import dynamic from 'next/dynamic';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
@@ -119,8 +120,12 @@ export function TotalRevenueCard() {
 
   // Refunded / cancelled bills are not revenue (the server excludes them the same way).
   const VOID_STATUSES = ['refunded', 'cancelled', 'canceled', 'void'];
+  // The card covers the current calendar month only.
+  const monthPrefix = getLocalTodayDate().slice(0, 7);
   const countedInvoices = Array.isArray(invoices)
-    ? invoices.filter((inv) => !VOID_STATUSES.includes(String(inv.payment_status || inv.paymentStatus || '').toLowerCase()))
+    ? invoices.filter((inv) =>
+        String(inv.date || inv.created_at || '').startsWith(monthPrefix) &&
+        !VOID_STATUSES.includes(String(inv.payment_status || inv.paymentStatus || '').toLowerCase()))
     : [];
 
   // Once the server's figures are loaded they are used as-is, even when 0.
@@ -131,9 +136,10 @@ export function TotalRevenueCard() {
     (sum, inv) => sum + Number(inv.net_payable ?? inv.total ?? inv.amount_paid ?? 0), 0
   );
   // Total billed (incl. medicine cost price and GST); shown in the tooltip only.
-  const totalBilled = m ? Number(m.total_revenue ?? 0) : invoiceTotalFallback;
+  const month = m?.revenue_breakdown_month;
+  const totalBilled = m ? Number(m.month_revenue ?? 0) : invoiceTotalFallback;
   const todayBills = m?.today_bills ?? m?.today_transactions ?? 0;
-  const totalBills = m?.total_bills ?? countedInvoices.length;
+  const totalBills = m?.month_bills ?? countedInvoices.length;
 
   let invDoctorEarnings = 0;
   let invMedicineRetail = 0;
@@ -147,25 +153,25 @@ export function TotalRevenueCard() {
   });
 
   // 1. Doctor consultation fees
-  const doctorEarnings = m ? Number(m.doctor_earnings ?? 0) : invDoctorEarnings;
+  const doctorEarnings = m ? Number(month?.doctor_earnings ?? 0) : invDoctorEarnings;
 
   // 2. Medicine sales, cost and profit
-  const medicineRetail = m ? Number(m.medicine_revenue ?? 0) : invMedicineRetail;
-  const medicineProfit = m ? Number(m.medicine_profit ?? 0) : 0;
+  const medicineRetail = m ? Number(month?.medicine_revenue ?? 0) : invMedicineRetail;
+  const medicineProfit = m ? Number(month?.medicine_profit ?? 0) : 0;
   const medicineMargin = medicineRetail > 0
     ? Math.round((medicineProfit / medicineRetail) * 1000) / 10
-    : Number(m?.medicine_profit_margin ?? 0);
-  const medicineCost = m?.medicine_cost ?? Math.max(0, medicineRetail - medicineProfit);
+    : Number(m?.month_medicine_margin ?? 0);
+  const medicineCost = month?.medicine_cost ?? Math.max(0, medicineRetail - medicineProfit);
 
   // GST collected is part of the total but not of the three boxes below.
-  const taxCollected = Number(m?.tax_collected ?? 0);
+  const taxCollected = Number(m?.month_tax_collected ?? 0);
 
   // 3. Clinical service / procedures (genuine procedures, excluding doctor consultation)
-  const clinicalService = m ? Number(m.clinical_service_revenue ?? 0) : 0;
+  const clinicalService = m ? Number(month?.clinical_service ?? 0) : 0;
 
   // Roles without access to purchase costs get no profit from the server: show billed
   // sales instead, never a zero or a derived profit.
-  const canViewProfit = !m || m.medicine_profit != null;
+  const canViewProfit = !m || month?.medicine_profit != null;
 
   // Headline = the clinic's earnings: exactly the three boxes below added up
   // (medicine counted at profit, not sale price; GST excluded). Without profit access it is
@@ -180,9 +186,9 @@ export function TotalRevenueCard() {
   const fmt = (v) => `₹${Math.round(v).toLocaleString('en-IN')}`;
   const totalBreakdownTitle = canViewProfit
     ? `Doctor ${fmt(doctorEarnings)} + Med Profit ${fmt(medicineProfit)} + Services ${fmt(clinicalService)} = ${fmt(totalRevenue)}\n` +
-      `Total billed (excluding refunds): ${fmt(totalBilled)}, which also includes ` +
+      `Billed this month (excluding refunds): ${fmt(totalBilled)}, which also includes ` +
       `medicine cost ${fmt(medicineCost)} and GST ${fmt(taxCollected)}`
-    : `Total billed (excluding refunds), including GST ${fmt(taxCollected)}`;
+    : `Billed this month (excluding refunds), including GST ${fmt(taxCollected)}`;
 
   return (
     <Link
@@ -196,7 +202,7 @@ export function TotalRevenueCard() {
             Total Revenue
           </span>
           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200">
-            All-time
+            This month
           </span>
         </div>
         <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 group-hover:bg-emerald-600 group-hover:text-white transition-all shrink-0">
