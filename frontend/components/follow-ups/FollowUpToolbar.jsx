@@ -2,11 +2,8 @@
 
 import React from 'react';
 import { Search, RotateCcw, Filter, Calendar } from 'lucide-react';
-import {
-  mockDoctorsList,
-  followUpTypesList,
-  followUpStatusesList,
-} from '@/data/mockFollowUps';
+import { followUpTypesList, followUpStatusesList } from '@/data/options';
+import { useClinicData } from '@/context/AppContext';
 
 export default function FollowUpToolbar({
   searchQuery,
@@ -23,6 +20,8 @@ export default function FollowUpToolbar({
   onSearchSubmit,
   filteredCount,
 }) {
+  // Real doctors from the clinic database (no sample doctors).
+  const { doctors: doctorOptions = [] } = useClinicData();
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     doctorFilter !== 'All Doctors' ||
@@ -56,7 +55,7 @@ export default function FollowUpToolbar({
           className="h-8 px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] cursor-pointer"
         >
           <option value="All Doctors">All Doctors</option>
-          {mockDoctorsList.map((doc) => (
+          {doctorOptions.map((doc) => (
             <option key={doc.id} value={doc.name}>
               {doc.name}
             </option>

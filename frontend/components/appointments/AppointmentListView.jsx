@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue } from 'react';
 import Link from 'next/link';
 import {
+  Pencil,
   Search,
   Eye,
   CalendarClock,
@@ -19,7 +20,7 @@ import {
   X,
   Stethoscope,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI } from '@/context/AppContext';
 
 export default function AppointmentListView({
   appointments = [],
@@ -29,11 +30,12 @@ export default function AppointmentListView({
   setDoctorFilter,
   onSelectAppointment,
   onReschedule,
+  onEdit,
   onCancel,
   onOpenNewAppointment,
   onMarkCompleted,
 }) {
-  const { searchQuery: globalSearchQuery } = useApp();
+  const { searchQuery: globalSearchQuery } = useUI();
   const [localSearch, setLocalSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [dateScope, setDateScope] = useState('selected'); // 'selected' | 'all'
@@ -50,6 +52,8 @@ export default function AppointmentListView({
   const isPast = selectedDate < todayIso;
 
   const searchQuery = localSearch || globalSearchQuery || '';
+  // Filtering may lag typing by a frame, so the input never stutters on long lists.
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const isMorningAppointment = (startTime) => {
     if (!startTime) return true;
@@ -74,13 +78,13 @@ export default function AppointmentListView({
   const filteredAppointments = useMemo(() => {
     return appointments.filter((apt) => {
       // 1. Date filter: match appointment date to selectedDate unless dateScope is 'all' or search query active
-      if (dateScope === 'selected' && selectedDate && apt.date && apt.date !== selectedDate && !searchQuery.trim()) {
+      if (dateScope === 'selected' && selectedDate && apt.date && apt.date !== selectedDate && !deferredSearchQuery.trim()) {
         return false;
       }
 
       // 2. Search filter: search by patient, doctor, phone, specialty, or token
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.trim().toLowerCase();
         const docName = (apt.doctorName || apt.doctor_name || apt.doctor || '').toLowerCase();
         const docSpec = (apt.specialization || apt.specialty || '').toLowerCase();
         const patName = (apt.patientName || apt.patient_name || '').toLowerCase();
@@ -107,7 +111,7 @@ export default function AppointmentListView({
 
       return true;
     });
-  }, [appointments, selectedDate, searchQuery, statusFilter, dateScope]);
+  }, [appointments, selectedDate, deferredSearchQuery, statusFilter, dateScope]);
 
   const getStatusBadge = (status) => {
     switch (status) {
@@ -155,8 +159,8 @@ export default function AppointmentListView({
     <div className="bg-white rounded-xl border border-slate-200/90 shadow-card overflow-hidden">
       {/* Search & Filter Bar */}
       <div className="p-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/40">
-        <div className="flex items-center gap-2 flex-1 min-w-[260px] max-w-md">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0 sm:min-w-[260px] max-w-md">
+          <div className="relative flex-1 min-w-[180px]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
             <input
               type="text"
@@ -489,6 +493,15 @@ export default function AppointmentListView({
                         >
                           <CalendarClock className="w-3.5 h-3.5" />
                         </button>
+                        {onEdit && (
+                          <button
+                            onClick={() => onEdit(apt)}
+                            className="p-1.5 text-slate-400 hover:text-[#087E80] hover:bg-slate-100 rounded-md transition-colors"
+                            title="Edit appointment details"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {apt.status !== 'Completed' && onMarkCompleted && (
                           <button
                             onClick={() => onMarkCompleted(apt.id)}

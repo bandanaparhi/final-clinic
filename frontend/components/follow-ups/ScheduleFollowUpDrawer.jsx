@@ -14,11 +14,8 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
-import {
-  mockDoctorsList,
-  followUpTypesList,
-  mockPatientsDirectory,
-} from '@/data/mockFollowUps';
+import { followUpTypesList } from '@/data/options';
+import { useClinicData } from '@/context/AppContext';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import { getLocalTodayDate } from '@/services/api';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
@@ -28,13 +25,21 @@ export default function ScheduleFollowUpDrawer({
   onClose,
   onSaveFollowUp,
 }) {
+  // Real doctors from the clinic database (no sample doctors).
+  const { doctors: doctorOptions = [], clients = [] } = useClinicData();
+  // Real registered patients, in the shape this drawer's search uses.
+  const patientOptions = clients.map((c) => ({
+    patientName: c.name || '',
+    patientId: c.id || '',
+    patientPhone: c.mobile || c.phone || '',
+  }));
   const [formData, setFormData] = useState({
     patientName: '',
     patientId: '',
     patientPhone: '',
-    doctorId: mockDoctorsList[0]?.id || '',
-    doctorName: mockDoctorsList[0]?.name || '',
-    specialization: mockDoctorsList[0]?.specialization || '',
+    doctorId: doctorOptions[0]?.id || '',
+    doctorName: doctorOptions[0]?.name || '',
+    specialization: doctorOptions[0]?.specialization || '',
     followUpType: 'Routine Review',
     lastVisitDate: getLocalTodayDate(),
     followUpDate: getLocalTodayDate(),
@@ -71,7 +76,7 @@ export default function ScheduleFollowUpDrawer({
 
   if (!isOpen) return null;
 
-  const filteredPatients = mockPatientsDirectory.filter((p) => {
+  const filteredPatients = patientOptions.filter((p) => {
     const q = searchPatientQuery.toLowerCase();
     return (
       p.patientName.toLowerCase().includes(q) ||
@@ -96,7 +101,7 @@ export default function ScheduleFollowUpDrawer({
 
   const handleDoctorChange = (e) => {
     const docId = e.target.value;
-    const doc = mockDoctorsList.find((d) => d.id === docId);
+    const doc = doctorOptions.find((d) => d.id === docId);
     if (doc) {
       setFormData((prev) => ({
         ...prev,
@@ -363,7 +368,7 @@ export default function ScheduleFollowUpDrawer({
                     onChange={handleDoctorChange}
                     className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                   >
-                    {mockDoctorsList.map((doc) => (
+                    {doctorOptions.map((doc) => (
                       <option key={doc.id} value={doc.id}>
                         {doc.name} — {doc.specialization}
                       </option>

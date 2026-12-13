@@ -41,7 +41,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   changeUserPassword,
   getDoctorById,
@@ -83,7 +83,7 @@ const DEFAULT_QUICK_ADVICE = [
 ];
 
 function ProfileContent() {
-  const { user, setUser } = useApp();
+  const { user, setUser } = useAuth();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
 
@@ -1043,7 +1043,7 @@ function ProfileContent() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 self-start md:self-auto flex-wrap">
+            <div className="flex items-center gap-2 self-start md:self-auto flex-wrap max-w-full">
               <select
                 value={resolvedDoctorId || 'self'}
                 onChange={(e) => {
@@ -1055,7 +1055,7 @@ function ProfileContent() {
                     setResolvedDoctorId(val);
                   }
                 }}
-                className="px-3 py-2 rounded-xl border border-slate-300 font-extrabold bg-slate-50 text-black text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
+                className="max-w-full min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-extrabold bg-slate-50 text-black text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
               >
                 <option value="self">👤 My Super Admin Profile ({user?.full_name || user?.username})</option>
                 <optgroup label="Manage Clinic Doctors">

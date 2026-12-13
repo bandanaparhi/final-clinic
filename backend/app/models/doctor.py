@@ -7,7 +7,7 @@ from app.db.base import Base
 class Doctor(Base):
     __tablename__ = "doctors"
 
-    id = Column(String, primary_key=True, index=True)  # e.g., 'DOC-101'
+    id = Column(String, primary_key=True)  # e.g., 'DOC-101'
     name = Column(String, nullable=False, index=True)  # e.g., 'Dr. Full Name'
     specialization = Column(String, nullable=False, index=True)  # 'Cardiology'
     avatar = Column(String, default="DR")

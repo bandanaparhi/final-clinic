@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { AlertTriangle, AlertCircle } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI, useClinicData } from '@/context/AppContext';
 
 export default function DeleteClientDialog() {
-  const { selectedClientForDelete, setSelectedClientForDelete, deleteClient } = useApp();
+  const { selectedClientForDelete, setSelectedClientForDelete } = useUI();
+  const { deleteClient } = useClinicData();
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState('');
 

@@ -25,7 +25,7 @@ import {
   WEEK_DAYS,
   createDefaultDaySlots,
 } from '@/data/doctorSlots';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 
 export const SPECIALTY_OPTIONS = [
   'Dermatology',
@@ -48,7 +48,7 @@ export default function DoctorFormModal({
   doctorToEdit,
   onSaveDoctor,
 }) {
-  const { user, hasPermission } = useApp() || {};
+  const { user, hasPermission } = useAuth();
   const roleSlug = (user?.role || '').toLowerCase();
   const isEditing = Boolean(doctorToEdit);
   const canCreate = Boolean(hasPermission && hasPermission('staff:create') && roleSlug !== 'receptionist');

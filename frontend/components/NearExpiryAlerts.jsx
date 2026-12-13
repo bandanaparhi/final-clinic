@@ -16,14 +16,18 @@ import {
   ArrowRight,
   ShieldAlert,
 } from 'lucide-react';
-import { getMedicines, updateMedicine } from '@/services/api';
-import { useApp } from '@/context/AppContext';
+import { updateMedicine } from '@/services/api';
+import { useAuth, useClinicData } from '@/context/AppContext';
 
 export default function NearExpiryAlerts() {
-  const { user } = useApp() || {};
+  // Uses the shared, persisted and auto-synced medicine list from AppContext instead
+  // of a separate fetch, so it appears instantly and updates after every change.
+  const { user } = useAuth();
+  const { medicines: sharedMedicines, refreshDashboardData, dashboardSync } = useClinicData();
   const roleSlug = (user?.role || '').toLowerCase();
-  const [medicines, setMedicines] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const medicines = Array.isArray(sharedMedicines) ? sharedMedicines : [];
+  const isLoading =
+    medicines.length === 0 && (!dashboardSync || ['idle', 'syncing'].includes(dashboardSync.status));
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedMed, setSelectedMed] = useState(null);
   const [formBatchNo, setFormBatchNo] = useState('');
@@ -35,23 +39,6 @@ export default function NearExpiryAlerts() {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
   };
-
-  if (roleSlug === 'receptionist') return null;
-
-  const loadData = useCallback(async () => {
-    try {
-      const data = await getMedicines();
-      setMedicines(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error('Failed to load medicines for expiry tracking:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
 
   // Compute days until expiry and categorize
   const processedMedicines = useMemo(() => {
@@ -88,6 +75,12 @@ export default function NearExpiryAlerts() {
     return processedMedicines.slice(0, 8);
   }, [processedMedicines]);
 
+  // Expired or expiring within 90 days (same threshold the rows use for highlighting).
+  const nearExpiryCount = useMemo(
+    () => processedMedicines.filter((m) => m.daysLeft <= 90).length,
+    [processedMedicines]
+  );
+
   const handleOpenEdit = (med) => {
     setSelectedMed(med);
     setFormBatchNo(med.batchNumber || med.batch_no || 'BAT-001');
@@ -122,7 +115,7 @@ export default function NearExpiryAlerts() {
 
       showToast(`Updated expiry for ${selectedMed.name} to ${formExpiryDate}`);
       setIsModalOpen(false);
-      await loadData();
+      if (typeof refreshDashboardData === 'function') refreshDashboardData(true);
     } catch (err) {
       console.error('Failed to update expiry date:', err);
       alert(`Could not save expiry date: ${err.message}`);
@@ -130,6 +123,9 @@ export default function NearExpiryAlerts() {
       setIsSaving(false);
     }
   };
+
+  // After all hooks: returning before them would break React's rules of hooks.
+  if (roleSlug === 'receptionist') return null;
 
   return (
     <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-3.5 shadow-sm flex flex-col justify-between h-full group/card hover:border-amber-500/60 transition-all relative">
@@ -165,7 +161,7 @@ export default function NearExpiryAlerts() {
               className="text-xs font-black uppercase tracking-wider text-amber-950 bg-amber-100 hover:bg-amber-200/80 px-2 py-0.5 rounded border border-amber-300 transition-colors leading-none"
               title="View in Inventory"
             >
-              {medicines.length > 0 ? medicines.length : 9} ITEMS
+              {nearExpiryCount} {nearExpiryCount === 1 ? 'ITEM' : 'ITEMS'}
             </Link>
 
             <button

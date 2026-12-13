@@ -6,7 +6,7 @@ from app.db.base import Base
 class ClinicalService(Base):
     __tablename__ = "clinical_services"
 
-    id = Column(String, primary_key=True, index=True)  # 'SRV-101'
+    id = Column(String, primary_key=True)  # 'SRV-101'
     service_code = Column(String(100), nullable=True, index=True)
     name = Column(String, nullable=False, index=True)
     category = Column(String, nullable=False, index=True)  # 'Consultation', 'Cosmetology', 'Diagnostic', 'Procedure', etc.
@@ -45,7 +45,7 @@ class ClinicalServiceCategory(Base):
     __tablename__ = "clinical_service_categories"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    name = Column(String(100), unique=True, nullable=False, index=True)
+    name = Column(String(100), unique=True, nullable=False)  # UNIQUE constraint already indexes it
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)

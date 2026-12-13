@@ -12,12 +12,13 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { Stethoscope, UserCheck } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI, useClinicData } from '@/context/AppContext';
 
 const DOCTOR_COLORS = ['#087E80', '#3B82F6', '#8B5CF6', '#F59E0B', '#EC4899', '#10B981', '#06B6D4'];
 
 export default function DoctorRevenueChart() {
-  const { dashboardMetrics, revenuePeriod, setRevenuePeriod, doctors = [], invoices = [] } = useApp();
+  const { revenuePeriod, setRevenuePeriod } = useUI();
+  const { dashboardMetrics, doctors = [], invoices = [] } = useClinicData();
   const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
 

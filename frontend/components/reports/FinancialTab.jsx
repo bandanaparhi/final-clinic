@@ -24,6 +24,7 @@ import {
   X,
   Package,
 } from 'lucide-react';
+import { formatProfit, profitClass } from './profitDisplay';
 import {
   ResponsiveContainer,
   PieChart,
@@ -62,77 +63,13 @@ export default function FinancialTab({
     count: 0,
     receptionists: [],
     records: [],
-    default_receptionist: 'Kavita Sen',
+    default_receptionist: 'Unattributed',
   };
 
-  // Patient-wise profit data from backend or fallback extraction from invoices
+  // Patient-wise profit from the server (app/core/medicine_sales.py): cost is the batch purchase
+  // cost recorded at the time of sale; lines without one show no cost or profit (never estimated).
   const patientProfitData = financialData?.patient_wise_profit || { summary: {}, records: [] };
-  const patientProfitRecords = useMemo(() => {
-    if (patientProfitData.records && patientProfitData.records.length > 0) {
-      return patientProfitData.records;
-    }
-    // Fallback if records are in invoicesData
-    const map = {};
-    (invoicesData.records || []).forEach((inv) => {
-      const pId = inv.patient_id || 'PT-WALKIN';
-      const pName = inv.patient_name || 'Walk-in Patient';
-      const pPhone = inv.patient_phone || '';
-      const items = inv.items || [];
-      const medItems = [];
-
-      items.forEach((it) => {
-        const cat = String(it.category || '').toLowerCase();
-        if (cat.includes('med') || cat.includes('pharm') || inv.invoice_type === 'Pharmacy') {
-          const qty = Number(it.quantity || 1);
-          const paid = Number(it.total || (Number(it.unitPrice || it.unit_price || 0) * qty));
-          const cost = Number(it.cost_price || (paid * 0.7));
-          const profit = Math.max(0, paid - cost);
-          medItems.push({
-            name: it.description || 'Medicine',
-            quantity: qty,
-            paid: Math.round(paid * 100) / 100,
-            cost: Math.round(cost * 100) / 100,
-            profit: Math.round(profit * 100) / 100,
-            date: inv.date || '',
-            invoice_number: inv.invoice_number || inv.id,
-          });
-        }
-      });
-
-      if (medItems.length > 0) {
-        if (!map[pId]) {
-          map[pId] = {
-            patient_id: pId,
-            patient_name: pName,
-            patient_phone: pPhone,
-            total_medicine_paid: 0,
-            total_medicine_cost: 0,
-            total_profit: 0,
-            invoices_count: 0,
-            items: [],
-            latest_date: inv.date || '',
-          };
-        }
-        map[pId].invoices_count += 1;
-        medItems.forEach((m) => {
-          map[pId].total_medicine_paid += m.paid;
-          map[pId].total_medicine_cost += m.cost;
-          map[pId].total_profit += m.profit;
-          map[pId].items.push(m);
-        });
-      }
-    });
-
-    const res = Object.values(map);
-    res.forEach((r) => {
-      r.total_medicine_paid = Math.round(r.total_medicine_paid * 100) / 100;
-      r.total_medicine_cost = Math.round(r.total_medicine_cost * 100) / 100;
-      r.total_profit = Math.round(r.total_profit * 100) / 100;
-      r.margin_percent = r.total_medicine_paid > 0 ? Math.round((r.total_profit / r.total_medicine_paid) * 1000) / 10 : 0;
-    });
-    res.sort((a, b) => b.total_profit - a.total_profit);
-    return res;
-  }, [patientProfitData.records, invoicesData.records]);
+  const patientProfitRecords = patientProfitData.records || [];
 
   // Client-side search by Patient Name, UHID, Phone, or Medicine Name
   const filteredPatientProfit = useMemo(() => {
@@ -153,13 +90,21 @@ export default function FinancialTab({
     const totalPaid = list.reduce((sum, r) => sum + (Number(r.total_medicine_paid) || 0), 0);
     const totalCost = list.reduce((sum, r) => sum + (Number(r.total_medicine_cost) || 0), 0);
     const totalProfit = list.reduce((sum, r) => sum + (Number(r.total_profit) || 0), 0);
-    const overallMargin = totalPaid > 0 ? Math.round((totalProfit / totalPaid) * 1000) / 10 : 0;
+    // Margin on the net sales (ex-GST) that have a recorded cost, as the server computes it.
+    // (profit + cost of a patient's lines is exactly their net sales ex-GST with a recorded cost.)
+    const netWithCost = list.reduce(
+      (sum, r) => sum + (r.total_profit == null ? 0 : Number(r.total_profit) + (Number(r.total_medicine_cost) || 0)),
+      0
+    );
+    const overallMargin = netWithCost > 0 ? Math.round((totalProfit / netWithCost) * 1000) / 10 : 0;
+    const linesWithoutCost = list.reduce((sum, r) => sum + (Number(r.lines_without_cost) || 0), 0);
     return {
       total_patients: list.length,
       total_medicine_paid: Math.round(totalPaid * 100) / 100,
       total_medicine_cost: Math.round(totalCost * 100) / 100,
       total_profit: Math.round(totalProfit * 100) / 100,
       overall_margin_percent: overallMargin,
+      lines_without_cost: linesWithoutCost,
     };
   }, [filteredPatientProfit]);
 
@@ -182,9 +127,9 @@ export default function FinancialTab({
       `"${r.patient_phone || ''}"`,
       r.invoices_count || 1,
       r.total_medicine_paid || 0,
-      r.total_medicine_cost || 0,
-      r.total_profit || 0,
-      `${r.margin_percent || 0}%`,
+      r.total_profit == null ? '' : r.total_medicine_cost || 0,
+      r.total_profit ?? '',
+      r.margin_percent == null ? '' : `${r.margin_percent}%`,
       `"${r.latest_date || ''}"`,
     ]);
     const csvContent =
@@ -470,7 +415,7 @@ export default function FinancialTab({
             <div className="bg-white rounded-xl border border-teal-200 bg-teal-50/20 p-4 shadow-2xs">
               <span className="text-[11px] font-bold text-teal-800 uppercase tracking-wide">Primary Cashier</span>
               <div className="text-xl font-black text-teal-950 mt-1 truncate">
-                {receptionistCash.default_receptionist || 'Kavita Sen'}
+                {receptionistCash.default_receptionist || 'Unattributed'}
               </div>
               <p className="text-[10px] font-bold text-teal-700 mt-1">Front Desk Receptionist</p>
             </div>
@@ -668,16 +613,19 @@ export default function FinancialTab({
                 <tr className="bg-slate-100 border-b border-slate-200 text-slate-900 font-black">
                   <th className="p-3">Medicine Name</th>
                   <th className="p-3">Category</th>
-                  <th className="p-3 text-center">Quantity Dispensed</th>
+                  <th className="p-3 text-center">Units Dispensed</th>
                   <th className="p-3 text-right">Gross Sales Value</th>
                   <th className="p-3 text-right">Discount</th>
-                  <th className="p-3 text-right">Net Medicine Sales</th>
+                  <th className="p-3 text-right">GST</th>
+                  <th className="p-3 text-right">Net Sales (ex-GST)</th>
+                  <th className="p-3 text-right">Purchase Cost</th>
+                  <th className="p-3 text-right">Profit</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {medRevenue.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-slate-500 font-bold">
+                    <td colSpan={9} className="p-6 text-center text-slate-500 font-bold">
                       No pharmacy sales recorded in this period.
                     </td>
                   </tr>
@@ -687,9 +635,18 @@ export default function FinancialTab({
                       <td className="p-3 font-black text-slate-900">{m.medicine_name}</td>
                       <td className="p-3 font-semibold text-slate-700">{m.category}</td>
                       <td className="p-3 text-center font-bold text-slate-900">{m.quantity_sold}</td>
-                      <td className="p-3 text-right font-semibold text-slate-800">₹{m.sales_value.toLocaleString()}</td>
-                      <td className="p-3 text-right font-semibold text-rose-600">₹{m.discount.toLocaleString()}</td>
-                      <td className="p-3 text-right font-black text-slate-950">₹{m.net_sales.toLocaleString()}</td>
+                      <td className="p-3 text-right font-semibold text-slate-800">₹{Number(m.sales_value || 0).toLocaleString()}</td>
+                      <td className="p-3 text-right font-semibold text-rose-600">₹{Number(m.discount || 0).toLocaleString()}</td>
+                      <td className="p-3 text-right font-semibold text-slate-700">₹{Number(m.gst || 0).toLocaleString()}</td>
+                      <td className="p-3 text-right font-black text-slate-950">₹{Number(m.net_sales || 0).toLocaleString()}</td>
+                      <td className="p-3 text-right font-semibold text-slate-700">
+                        {m.profit == null ? '—' : `₹${Number(m.cost || 0).toLocaleString()}`}
+                        {m.lines_without_cost > 0 && <span className="block text-[10px] font-bold text-amber-700">{m.lines_without_cost} line(s) without cost</span>}
+                      </td>
+                      <td className={`p-3 text-right font-black ${profitClass(m.profit)}`}>
+                        {formatProfit(m.profit)}
+                        {m.margin_percent != null && <span className="block text-[10px] font-bold text-slate-500">{m.margin_percent}% margin</span>}
+                      </td>
                     </tr>
                   ))
                 )}
@@ -889,7 +846,7 @@ export default function FinancialTab({
               <div className="text-lg font-black text-slate-900 mt-0.5">
                 ₹{displayedPatientSummary.total_medicine_cost.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
               </div>
-              <p className="text-[10px] font-semibold text-slate-600 mt-0.5">Clinic procurement cost</p>
+              <p className="text-[10px] font-semibold text-slate-600 mt-0.5">Batch purchase cost recorded at sale</p>
             </div>
 
             <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 shadow-2xs">
@@ -901,10 +858,15 @@ export default function FinancialTab({
                   {displayedPatientSummary.overall_margin_percent}% margin
                 </span>
               </div>
-              <div className="text-lg font-black text-emerald-950 mt-0.5">
-                ₹{displayedPatientSummary.total_profit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              <div className={`text-lg font-black mt-0.5 ${profitClass(displayedPatientSummary.total_profit)}`}>
+                {formatProfit(displayedPatientSummary.total_profit)}
               </div>
-              <p className="text-[10px] font-bold text-emerald-700 mt-0.5">Revenue minus clinic cost</p>
+              <p className="text-[10px] font-bold text-emerald-700 mt-0.5">Net sales (ex-GST) minus recorded cost</p>
+              {displayedPatientSummary.lines_without_cost > 0 && (
+                <p className="text-[10px] font-bold text-amber-700">
+                  {displayedPatientSummary.lines_without_cost} line(s) without recorded cost left out
+                </p>
+              )}
             </div>
           </div>
 
@@ -988,14 +950,17 @@ export default function FinancialTab({
                             ₹{Number(pt.total_medicine_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                           </td>
                           <td className="p-3 text-right font-bold text-slate-700 text-xs">
-                            ₹{Number(pt.total_medicine_cost || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            {pt.total_profit == null ? '—' : `₹${Number(pt.total_medicine_cost || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
+                            {pt.lines_without_cost > 0 && (
+                              <span className="block text-[10px] font-bold text-amber-700">{pt.lines_without_cost} without cost</span>
+                            )}
                           </td>
-                          <td className="p-3 text-right font-black text-emerald-700 text-xs sm:text-sm">
-                            ₹{Number(pt.total_profit || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          <td className={`p-3 text-right font-black text-xs sm:text-sm ${profitClass(pt.total_profit)}`}>
+                            {formatProfit(pt.total_profit)}
                           </td>
                           <td className="p-3 text-center">
                             <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-black bg-emerald-50 text-emerald-950 border border-emerald-300">
-                              {pt.margin_percent}%
+                              {pt.margin_percent == null ? '—' : `${pt.margin_percent}%`}
                             </span>
                           </td>
                           <td className="p-3 text-center">
@@ -1055,13 +1020,13 @@ export default function FinancialTab({
                                             ₹{Number(it.paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                                           </td>
                                           <td className="p-2 text-right font-semibold text-slate-700">
-                                            ₹{Number(it.cost || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                            {it.cost == null ? <span className="text-amber-700 font-bold">Not recorded</span> : `₹${Number(it.cost).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
                                           </td>
-                                          <td className="p-2 text-right font-black text-emerald-700">
-                                            ₹{Number(it.profit || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                                          <td className={`p-2 text-right font-black ${profitClass(it.profit)}`}>
+                                            {formatProfit(it.profit, '—')}
                                           </td>
                                           <td className="p-2 text-center font-bold text-emerald-800">
-                                            {it.paid > 0 ? Math.round(((it.profit || 0) / it.paid) * 1000) / 10 : 0}%
+                                            {it.margin_percent == null ? '—' : `${it.margin_percent}%`}
                                           </td>
                                           <td className="p-2 font-mono font-bold text-slate-600">
                                             {it.invoice_number || '—'}

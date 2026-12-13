@@ -6,7 +6,7 @@ import {
   getClinicalServices,
   getClinicalServiceCategories,
 } from '@/services/api';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   Sparkles,
   Check,
@@ -21,12 +21,15 @@ import {
   AlertCircle,
   Tag,
 } from 'lucide-react';
-import ServiceDetailModal from '@/components/services/ServiceDetailModal';
-import ServiceFormModal from '@/components/services/ServiceFormModal';
-import CategoryManagerModal from '@/components/services/CategoryManagerModal';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const ServiceDetailModal = dynamic(() => import('@/components/services/ServiceDetailModal'), { ssr: false, loading: () => null });
+const ServiceFormModal = dynamic(() => import('@/components/services/ServiceFormModal'), { ssr: false, loading: () => null });
+const CategoryManagerModal = dynamic(() => import('@/components/services/CategoryManagerModal'), { ssr: false, loading: () => null });
 
 export default function ServicesPage() {
-  const { user: currentUser } = useApp() || {};
+  const { user: currentUser } = useAuth();
   const isSuperAdmin =
     currentUser?.is_super_admin ||
     currentUser?.role === 'super_admin' ||

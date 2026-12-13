@@ -13,10 +13,6 @@ import MonthScheduleView from '@/components/appointments/MonthScheduleView';
 import MiniCalendar from '@/components/appointments/MiniCalendar';
 import DoctorFilterPanel from '@/components/appointments/DoctorFilterPanel';
 import TodayAvailableDoctors from '@/components/appointments/TodayAvailableDoctors';
-import AppointmentDetailsDrawer from '@/components/appointments/AppointmentDetailsDrawer';
-import DoctorAvailabilityDrawer from '@/components/appointments/DoctorAvailabilityDrawer';
-import NewAppointmentModal from '@/components/appointments/NewAppointmentModal';
-import RescheduleAppointmentModal from '@/components/appointments/RescheduleAppointmentModal';
 import CancelAppointmentDialog from '@/components/appointments/CancelAppointmentDialog';
 import WelcomeEmptyState from '@/components/appointments/WelcomeEmptyState';
 
@@ -29,6 +25,16 @@ import {
   getCachedData,
 } from '@/services/api';
 
+import { onClinicDataChange } from '@/services/realtime';
+import { useAuth } from '@/context/AppContext';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const AppointmentDetailsDrawer = dynamic(() => import('@/components/appointments/AppointmentDetailsDrawer'), { ssr: false, loading: () => null });
+const DoctorAvailabilityDrawer = dynamic(() => import('@/components/appointments/DoctorAvailabilityDrawer'), { ssr: false, loading: () => null });
+const NewAppointmentModal = dynamic(() => import('@/components/appointments/NewAppointmentModal'), { ssr: false, loading: () => null });
+const EditAppointmentModal = dynamic(() => import('@/components/appointments/EditAppointmentModal'), { ssr: false, loading: () => null });
+const RescheduleAppointmentModal = dynamic(() => import('@/components/appointments/RescheduleAppointmentModal'), { ssr: false, loading: () => null });
 export function getLocalTodayDate() {
   const d = new Date();
   const y = d.getFullYear();
@@ -105,31 +111,18 @@ function AppointmentsContent() {
   useEffect(() => {
     refreshAppointmentsFromDb();
 
-    const handleRealtime = () => {
-      refreshAppointmentsFromDb(true);
-    };
+    // Pushed on every change anywhere: no polling needed.
+    const unsubscribe = onClinicDataChange(() => refreshAppointmentsFromDb(true));
 
-    window.addEventListener('clinic:appointment_created', handleRealtime);
-    window.addEventListener('clinic:appointment_updated', handleRealtime);
-    window.addEventListener('clinic:appointment_deleted', handleRealtime);
-
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') refreshAppointmentsFromDb();
-    }, 30000);
-
-    const handleFocus = () => {
+    // Returning to the tab: cheap check (served from cache unless something changed).
+    const handleVisible = () => {
       if (document.visibilityState === 'visible') refreshAppointmentsFromDb();
     };
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleFocus);
+    document.addEventListener('visibilitychange', handleVisible);
 
     return () => {
-      window.removeEventListener('clinic:appointment_created', handleRealtime);
-      window.removeEventListener('clinic:appointment_updated', handleRealtime);
-      window.removeEventListener('clinic:appointment_deleted', handleRealtime);
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleFocus);
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisible);
     };
   }, [refreshAppointmentsFromDb]);
 
@@ -141,6 +134,10 @@ function AppointmentsContent() {
 
   const [selectedAppointmentForDetails, setSelectedAppointmentForDetails] = useState(null);
   const [selectedAppointmentForReschedule, setSelectedAppointmentForReschedule] = useState(null);
+  const [selectedAppointmentForEdit, setSelectedAppointmentForEdit] = useState(null);
+  const { hasPermission } = useAuth();
+  // Edit actions show only for users who may edit appointments (the server enforces it too).
+  const openEdit = hasPermission('appointments:edit') ? setSelectedAppointmentForEdit : undefined;
   const [selectedAppointmentForCancel, setSelectedAppointmentForCancel] = useState(null);
   const [doctorForAvailability, setDoctorForAvailability] = useState(null);
 
@@ -263,6 +260,14 @@ function AppointmentsContent() {
     } catch (err) {
       console.error('Failed to reschedule in database:', err);
     }
+  };
+
+  // Edit dialog: waits for the server so a refused change (slot taken, doctor off) is shown in the dialog.
+  const handleSaveEdit = async (id, updates) => {
+    const updated = await updateAppointment(id, updates);
+    setAppointments((prev) => prev.map((a) => (a.id === id ? { ...a, ...updated } : a)));
+    showToast(`Appointment ${id} updated.`);
+    return updated;
   };
 
   const handleConfirmCancel = async (id) => {
@@ -470,6 +475,7 @@ function AppointmentsContent() {
                 setDoctorFilter={setDoctorFilter}
                 onSelectAppointment={setSelectedAppointmentForDetails}
                 onReschedule={(apt) => setSelectedAppointmentForReschedule(apt)}
+                onEdit={openEdit}
                 onCancel={(apt) => setSelectedAppointmentForCancel(apt)}
                 onOpenNewAppointment={handleOpenGeneralNew}
                 onMarkCompleted={handleMarkCompleted}
@@ -490,6 +496,7 @@ function AppointmentsContent() {
                       onBookSlot={handleBookSlot}
                       onManageAvailability={setDoctorForAvailability}
                       onReschedule={(apt) => setSelectedAppointmentForReschedule(apt)}
+                      onEdit={openEdit}
                       onMarkCompleted={handleMarkCompleted}
                     />
                   )}
@@ -540,7 +547,7 @@ function AppointmentsContent() {
         <AppointmentDetailsDrawer
           appointment={selectedAppointmentForDetails}
           onClose={() => setSelectedAppointmentForDetails(null)}
-          onEdit={() => {}}
+          onEdit={openEdit}
           onReschedule={(apt) => setSelectedAppointmentForReschedule(apt)}
           onCancel={(apt) => setSelectedAppointmentForCancel(apt)}
           onMarkCompleted={handleMarkCompleted}
@@ -569,6 +576,14 @@ function AppointmentsContent() {
           isOpen={!!selectedAppointmentForReschedule}
           onClose={() => setSelectedAppointmentForReschedule(null)}
           onSaveReschedule={handleSaveReschedule}
+          doctors={doctors}
+        />
+
+        <EditAppointmentModal
+          appointment={selectedAppointmentForEdit}
+          isOpen={!!selectedAppointmentForEdit}
+          onClose={() => setSelectedAppointmentForEdit(null)}
+          onSave={handleSaveEdit}
           doctors={doctors}
         />
 

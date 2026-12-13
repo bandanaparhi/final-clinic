@@ -6,7 +6,7 @@ from app.db.base import Base
 class Patient(Base):
     __tablename__ = "patients"
 
-    id = Column(String, primary_key=True, index=True)  # e.g., 'UHID-2026-0049'
+    id = Column(String, primary_key=True)  # e.g., 'UHID-2026-0049'
     name = Column(String, nullable=False, index=True)
     avatar = Column(String, default="PT")
     avatar_bg = Column(String, default="bg-teal-600")

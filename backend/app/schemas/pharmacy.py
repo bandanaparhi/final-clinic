@@ -6,6 +6,21 @@ from datetime import datetime, date
 # -------------------------------------------------------------
 # Batch Schemas
 # -------------------------------------------------------------
+# Fields shared by every way stock enters the shelf (new medicine, new batch, stock-in).
+# A purchase bill is optional: without `invoice_no` the entry is recorded as a Manual Entry.
+_TXN_ID = dict(default=None, max_length=64, pattern=r"^[A-Za-z0-9_.:-]+$")
+
+
+class StockEntryFields(BaseModel):
+    # Quantity as whole packs + loose units; stored as units = packs * pack_size + loose.
+    pack_quantity: Optional[int] = Field(None, ge=0)
+    unit_quantity: Optional[int] = Field(None, ge=0)
+    supplier_name: Optional[str] = Field(None, max_length=200)
+    invoice_no: Optional[str] = Field(None, max_length=100, description="Purchase bill number (optional)")
+    remarks: Optional[str] = Field(None, max_length=1000)
+    # Random id made once per entry form; a repeated submit returns the first entry.
+    client_txn_id: Optional[str] = Field(**_TXN_ID)
+
 class MedicineBatchBase(BaseModel):
     batch_number: str = Field(..., example="BAT-2026-001")
     hsn_code: Optional[str] = None
@@ -30,9 +45,12 @@ class MedicineBatchBase(BaseModel):
     gst_rate: Optional[float] = 0.0
 
 
-class MedicineBatchCreate(MedicineBatchBase):
+class MedicineBatchCreate(StockEntryFields, MedicineBatchBase):
     id: Optional[str] = None
     medicine_id: Optional[str] = None
+    # Omitted -> the medicine's pack size / GST (the base defaults would invent them).
+    pack_size: Optional[int] = Field(None, ge=1)
+    gst_rate: Optional[float] = Field(None, ge=0, le=100)
 
 
 class MedicineBatchUpdate(BaseModel):
@@ -68,6 +86,8 @@ class MedicineBatchResponse(MedicineBatchBase):
     retail_value: Optional[float] = 0.0
     gross_margin: Optional[float] = 0.0
     margin_percent: Optional[float] = 0.0
+    # Potential profit at MRP of the stock on hand (app/core/inventory_valuation.py)
+    potential: Optional[Dict[str, Any]] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -118,13 +138,23 @@ class MedicineBase(BaseModel):
     margin_percent: Optional[float] = 0.0
 
 
-class MedicineCreate(MedicineBase):
+class MedicineCreate(StockEntryFields, MedicineBase):
     id: Optional[str] = None
     # Optional inline batch creation when adding a new medicine
     batch_number: Optional[str] = None
-    quantity: Optional[int] = None
-    free_quantity: Optional[int] = None
+    quantity: Optional[int] = Field(None, ge=0)
+    free_quantity: Optional[int] = Field(None, ge=0)
     batches: Optional[List[MedicineBatchCreate]] = None
+    # A medicine with the same name/strength/form already exists: 409 unless this is set.
+    allow_duplicate: bool = False
+    # No made-up defaults on entry.
+    manufacturer: Optional[str] = None
+    rack_location: Optional[str] = None
+    gst_percent: Optional[float] = Field(None, ge=0, le=100)
+    gst_rate: Optional[float] = Field(None, ge=0, le=100)
+    mrp: Optional[float] = Field(0.0, ge=0)
+    selling_price: Optional[float] = Field(0.0, ge=0)
+    purchase_price: Optional[float] = Field(0.0, ge=0)
 
 
 class MedicineUpdate(BaseModel):
@@ -209,6 +239,8 @@ class MedicineResponse(MedicineBase):
     retail_value: Optional[float] = 0.0
     gross_margin: Optional[float] = 0.0
     margin_percent: Optional[float] = 0.0
+    # Potential profit at MRP of the stock on hand (app/core/inventory_valuation.py)
+    potential: Optional[Dict[str, Any]] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -219,23 +251,25 @@ class MedicineResponse(MedicineBase):
 # -------------------------------------------------------------
 # Stock Movement & Dispensing Schemas
 # -------------------------------------------------------------
-class StockInRequest(BaseModel):
+class StockInRequest(StockEntryFields):
     medicine_id: str
-    quantity: int = Field(..., gt=0, description="Quantity to receive")
+    # Units received. Omit when pack_quantity / unit_quantity are sent instead.
+    quantity: Optional[int] = Field(None, ge=0, description="Units to receive")
     free_quantity: Optional[int] = Field(default=0, ge=0)
     batch_no: Optional[str] = None
     expiry_date: Optional[str] = None
     manufacturing_date: Optional[str] = None
-    cost_price: Optional[float] = None
-    purchase_price: Optional[float] = None
-    selling_price: Optional[float] = None
-    mrp: Optional[float] = None
+    # All prices are per pack (strip) of the medicine's pack_size units.
+    cost_price: Optional[float] = Field(None, ge=0)
+    purchase_price: Optional[float] = Field(None, ge=0)
+    selling_price: Optional[float] = Field(None, ge=0)
+    mrp: Optional[float] = Field(None, ge=0)
+    gst_rate: Optional[float] = Field(None, ge=0, le=100)
     hsn_code: Optional[str] = None
-    pack_size: Optional[int] = 10
-    supplier_name: Optional[str] = None
-    invoice_no: Optional[str] = None
-    notes: Optional[str] = "Goods Received (Stock In)"
-    performed_by: Optional[str] = "Pharmacist"
+    # Must match the medicine's pack size when sent (sales are priced per pack of that size).
+    pack_size: Optional[int] = Field(None, ge=1)
+    notes: Optional[str] = None
+    performed_by: Optional[str] = None  # ignored: the signed-in user is recorded
 
 
 class StockAdjustmentRequest(BaseModel):
@@ -251,12 +285,19 @@ class StockAdjustmentRequest(BaseModel):
 
 class DispenseItem(BaseModel):
     medicine_id: str
-    quantity: float = Field(..., gt=0)
+    # Either whole packs + loose units (preferred), or the legacy quantity + unit_type.
+    # Total units = pack_quantity * pack_size + unit_quantity (see pharmacy_pricing).
+    pack_quantity: Optional[int] = Field(None, ge=0)
+    unit_quantity: Optional[int] = Field(None, ge=0)
+    quantity: Optional[float] = Field(None, gt=0)
     batch_id: Optional[str] = None
     batch_no: Optional[str] = None
-    unit_price: Optional[float] = None
-    unit_type: Optional[str] = "unit"  # "strip" | "unit"
-    units_to_deduct: Optional[int] = None
+    unit_price: Optional[float] = None  # legacy: price per strip for strip lines
+    # Price per pack (strip) charged at the counter. Omit to use the batch selling price;
+    # a different price is accepted only up to the batch MRP.
+    pack_price: Optional[float] = None
+    unit_type: Optional[str] = "unit"  # "strip" (quantity in packs) | "unit" (loose units)
+    units_to_deduct: Optional[int] = None  # ignored: the server derives units from quantity
 
 
 class DispenseRequest(BaseModel):
@@ -264,9 +305,11 @@ class DispenseRequest(BaseModel):
     patient_name: Optional[str] = "Walk-in Customer"
     doctor_name: Optional[str] = "OTC / Walk-in"
     items: List[DispenseItem]
-    discount_amount: Optional[float] = 0.0
+    discount_amount: Optional[float] = Field(0.0, allow_inf_nan=False)
     payment_mode: Optional[str] = "Cash"
     notes: Optional[str] = None
+    # Random id made once per sale screen; a repeated submit returns the first sale.
+    client_txn_id: Optional[str] = Field(None, max_length=64)
 
 
 class StockMovementResponse(BaseModel):
@@ -299,6 +342,7 @@ class DispensingRecordResponse(BaseModel):
     payment_mode: str
     notes: Optional[str] = None
     created_at: Optional[datetime] = None
+    gst_included: Optional[float] = None  # GST contained in net_paid (set on new sales)
 
     class Config:
         from_attributes = True
@@ -313,4 +357,5 @@ class PharmacyAnalyticsResponse(BaseModel):
     total_inventory_units: int
     total_stock_value: float
     total_purchase_value: Optional[float] = 0.0
-    projected_gross_margin: Optional[float] = 0.0
+    projected_gross_margin: Optional[float] = 0.0  # potential profit at MRP of sellable stock
+    inventory_valuation: Optional[Dict[str, Any]] = None

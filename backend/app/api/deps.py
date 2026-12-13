@@ -1,7 +1,8 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer, make_transient_to_detached
 from typing import Generator, List, Union, Optional
+import threading
 import time
 
 from app.core.config import settings
@@ -22,6 +23,45 @@ def invalidate_deps_cache():
     global _perms_cache, _all_perms_cache
     _perms_cache.clear()
     _all_perms_cache = None
+
+
+# The signed-in user, looked up once and reused for a short time instead of costing a
+# database round trip on every request. Cleared after every successful write (see
+# SyncOnWriteMiddleware in app/main.py), so a deactivated account, a new role or a
+# changed password takes effect on the next request; changes made outside the API
+# (SQL console, scripts) take effect within USER_CACHE_TTL_SECONDS.
+USER_CACHE_TTL_SECONDS = 30.0
+_user_cache = {}
+_user_cache_lock = threading.Lock()
+
+
+def invalidate_user_cache() -> None:
+    with _user_cache_lock:
+        _user_cache.clear()
+
+
+def _load_user(db: Session, user_id: str) -> Optional[User]:
+    now = time.monotonic()
+    with _user_cache_lock:
+        entry = _user_cache.get(user_id)
+    if entry and now - entry[0] < USER_CACHE_TTL_SECONDS:
+        # Attach a copy to this request's session without querying. It behaves like a
+        # freshly loaded user: changes to it are saved on commit, and the deferred photo
+        # still loads on first access.
+        return db.merge(entry[1], load=False)
+
+    # The photo (base64, up to ~0.5 MB) is loaded only if a response actually reads it.
+    user = db.query(User).options(defer(User.profile_photo)).filter(User.id == user_id).first()
+    if user is not None:
+        snapshot = User()
+        for column in User.__table__.columns:
+            if column.key != "profile_photo":
+                setattr(snapshot, column.key, getattr(user, column.key))
+        # Mark the snapshot as an unchanged copy of the stored row, so merge(load=False) accepts it.
+        make_transient_to_detached(snapshot)
+        with _user_cache_lock:
+            _user_cache[user_id] = (now, snapshot)
+    return user
 
 
 def get_current_user(
@@ -59,7 +99,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user = db.query(User).filter(User.id == user_id).first()
+    user = _load_user(db, user_id)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -169,6 +209,18 @@ def require_role(roles: Union[str, List[str]]):
         return current_user
 
     return dependency
+
+
+# Roles that may see medicine purchase costs and profit. The same group may open the
+# pharmacy and financial reports (enforce_rbac in reports.py); everyone else gets the
+# sales figures without cost or profit. The sale screen mirrors it (EstimatedProfit.jsx).
+COST_VIEW_ROLES = ("super_admin", "clinic_admin", "pharmacist", "billing_staff")
+
+
+def can_view_medicine_costs(user: Optional[User]) -> bool:
+    if user is None:
+        return False
+    return bool(user.is_super_admin) or (user.role or "").lower() in COST_VIEW_ROLES
 
 
 def require_super_admin(current_user: User = Depends(get_current_user)) -> User:

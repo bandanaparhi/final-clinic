@@ -46,16 +46,20 @@ import {
   getLocalTodayDate,
 } from '@/services/api';
 import { WEEK_DAYS, getDoctorSlotsForDay, getDayKeyFromDate } from '@/data/doctorSlots';
-import DoctorFormModal from '@/components/doctors/DoctorFormModal';
-import NewAppointmentModal from '@/components/appointments/NewAppointmentModal';
-import RescheduleAppointmentModal from '@/components/appointments/RescheduleAppointmentModal';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const DoctorFormModal = dynamic(() => import('@/components/doctors/DoctorFormModal'), { ssr: false, loading: () => null });
+const NewAppointmentModal = dynamic(() => import('@/components/appointments/NewAppointmentModal'), { ssr: false, loading: () => null });
+const EditAppointmentModal = dynamic(() => import('@/components/appointments/EditAppointmentModal'), { ssr: false, loading: () => null });
+const RescheduleAppointmentModal = dynamic(() => import('@/components/appointments/RescheduleAppointmentModal'), { ssr: false, loading: () => null });
 
 export default function DoctorProfilePage() {
   const params = useParams();
   const router = useRouter();
   const doctorId = params?.id ? decodeURIComponent(params.id) : '';
-  const { user, hasPermission } = useApp() || {};
+  const { user, hasPermission } = useAuth();
   const roleSlug = (user?.role || '').toLowerCase();
   const canEditDoctor = Boolean(hasPermission && hasPermission('staff:edit') && roleSlug !== 'receptionist');
 
@@ -70,6 +74,7 @@ export default function DoctorProfilePage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isBookModalOpen, setIsBookModalOpen] = useState(false);
   const [rescheduleAppointment, setRescheduleAppointment] = useState(null);
+  const [editAppointment, setEditAppointment] = useState(null);
 
   // Appointments filter in Tab 3
   const [aptSearch, setAptSearch] = useState('');
@@ -156,6 +161,14 @@ export default function DoctorProfilePage() {
       console.error('Failed to save appointment:', err);
       showToast(err.message || 'Failed to save appointment to database.');
     }
+  };
+
+  // Edit dialog: waits for the server so a refused change is shown in the dialog.
+  const handleSaveEdit = async (aptId, updates) => {
+    const updated = await updateAppointment(aptId, updates);
+    setAppointments((prev) => prev.map((a) => (a.id === aptId ? { ...a, ...updated } : a)));
+    showToast(`Appointment ${aptId} updated.`);
+    return updated;
   };
 
   // Handle reschedule
@@ -1058,6 +1071,16 @@ export default function DoctorProfilePage() {
                                   </button>
                                 </>
                               )}
+                              {hasPermission && hasPermission('appointments:edit') && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEditAppointment(apt)}
+                                  className="px-2 py-1 rounded text-[11px] font-semibold text-[#087E80] hover:bg-teal-50 transition-colors"
+                                  title="Edit appointment details"
+                                >
+                                  Edit
+                                </button>
+                              )}
                               <Link
                                 href={`/appointments?date=${encodeURIComponent(apt.date || todayStr)}`}
                                 className="p-1 text-slate-400 hover:text-[#087E80] transition-colors"
@@ -1093,6 +1116,16 @@ export default function DoctorProfilePage() {
           prefilledDoctor={doctor}
           doctors={allDoctors.length > 0 ? allDoctors : [doctor]}
         />
+
+        {editAppointment && (
+          <EditAppointmentModal
+            isOpen={Boolean(editAppointment)}
+            onClose={() => setEditAppointment(null)}
+            appointment={editAppointment}
+            onSave={handleSaveEdit}
+            doctors={allDoctors.length > 0 ? allDoctors : [doctor]}
+          />
+        )}
 
         {/* Reschedule Modal */}
         {rescheduleAppointment && (

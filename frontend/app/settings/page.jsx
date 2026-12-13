@@ -3,11 +3,12 @@
 import React, { useState } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import { Settings, Save, Shield, Bell, MapPin, Receipt, Sliders } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useUI } from '@/context/AppContext';
 import InvoiceLayoutConfigForm from '@/components/billing/InvoiceLayoutConfigForm';
 
 export default function SettingsPage() {
-  const { activeBranch, setActiveBranch, user } = useApp();
+  const { user } = useAuth();
+  const { activeBranch, setActiveBranch } = useUI();
   const [activeTab, setActiveTab] = useState('invoice_layout'); // default to invoice_layout or allow switching
   const [companyName, setCompanyName] = useState('New Life Clinic');
   const [emailAlerts, setEmailAlerts] = useState(true);

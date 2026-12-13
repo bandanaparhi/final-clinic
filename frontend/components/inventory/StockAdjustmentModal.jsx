@@ -11,6 +11,8 @@ import {
   Minus,
   CheckCircle2,
 } from 'lucide-react';
+import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import { packUnitsText, quantityLabel } from '@/services/pharmacyPricing';
 import { recordStockAdjustment } from '@/services/api';
 
 const REASONS = [
@@ -53,6 +55,8 @@ export default function StockAdjustmentModal({
 
   if (!isOpen || !medicine) return null;
 
+  const pack = Math.max(1, Number(medicine.packSize ?? medicine.pack_size) || 1);
+  const dosageForm = medicine.dosageForm || medicine.dosage_form || '';
   const currentStock = Number(medicine.stockQuantity ?? medicine.stock_qty ?? 0);
   const qtyDelta = adjustmentType === 'add' ? Number(quantity) : -Number(quantity);
   const newStock = Math.max(0, currentStock + qtyDelta);
@@ -67,7 +71,7 @@ export default function StockAdjustmentModal({
     }
 
     if (adjustmentType === 'subtract' && Number(quantity) > currentStock) {
-      setError(`Cannot deduct ${quantity} units. Only ${currentStock} units are currently available.`);
+      setError(`Cannot deduct ${quantityLabel(Number(quantity), pack, dosageForm)}. Only ${quantityLabel(currentStock, pack, dosageForm)} available.`);
       return;
     }
 
@@ -140,7 +144,7 @@ export default function StockAdjustmentModal({
           <div className="grid grid-cols-3 gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 text-center">
             <div>
               <span className="text-[10px] text-slate-400 block">Current Stock</span>
-              <span className="font-mono font-bold text-slate-800 text-sm">{currentStock}</span>
+              <span className="font-mono font-bold text-slate-800 text-xs">{packUnitsText(currentStock, pack, dosageForm)}</span>
             </div>
             <div>
               <span className="text-[10px] text-slate-400 block">Adjustment</span>
@@ -150,7 +154,7 @@ export default function StockAdjustmentModal({
             </div>
             <div>
               <span className="text-[10px] text-slate-400 block">New Level</span>
-              <span className="font-mono font-bold text-[#087E80] text-sm">{newStock}</span>
+              <span className="font-mono font-bold text-[#087E80] text-xs">{packUnitsText(newStock, pack, dosageForm)}</span>
             </div>
           </div>
 
@@ -186,19 +190,14 @@ export default function StockAdjustmentModal({
           </div>
 
           {/* Quantity */}
-          <div>
-            <label className="block text-slate-600 font-semibold mb-1">
-              Quantity to {adjustmentType === 'add' ? 'Add' : 'Deduct'} (units) *
-            </label>
-            <input
-              type="number"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              min="1"
-              required
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono font-bold text-sm focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-            />
-          </div>
+          <PackUnitQuantityInput
+            label={`Quantity to ${adjustmentType === 'add' ? 'Add' : 'Deduct'} *`}
+            packSize={pack}
+            dosageForm={dosageForm}
+            units={quantity === '' ? null : Number(quantity)}
+            onChange={(units) => setQuantity(units === null ? '' : units)}
+            max={adjustmentType === 'subtract' ? currentStock : undefined}
+          />
 
           {/* Batch Selector if multiple */}
           {batches.length > 1 && (

@@ -26,7 +26,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   getUsersList,
   createUserAccount,
@@ -40,7 +40,7 @@ import {
 } from '@/services/api';
 
 export default function UserManagementPage() {
-  const { user: currentUser, hasPermission } = useApp();
+  const { user: currentUser, hasPermission } = useAuth();
 
   const [users, setUsers] = useState(() => (typeof window !== 'undefined' ? getCachedData('users:{}') : null) || []);
   const [roles, setRoles] = useState(() => (typeof window !== 'undefined' ? getCachedData('roles:list') : null) || []);

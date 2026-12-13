@@ -1,16 +1,23 @@
 from typing import List, Optional, Dict, Any
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
+import threading
+import time
 from decimal import Decimal
 import io
 import csv
 import uuid
 import re
 import openpyxl
-from fastapi import APIRouter, Depends, HTTPException, Query, status, UploadFile, File
-from sqlalchemy.orm import Session, joinedload
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status, UploadFile, File
+from pydantic import TypeAdapter
+from sqlalchemy.orm import Session, joinedload, contains_eager
+from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 from sqlalchemy import or_, func
+from sqlalchemy.exc import IntegrityError
 
 from app.db.session import get_db
+from app.db.parallel import submit_read
+from app.core.date_ranges import ist_today
 from app.models.pharmacy import Medicine, MedicineBatch, StockMovement, DispensingRecord
 from app.models.auth import User, AuditLog
 from app.api.deps import require_permission
@@ -30,6 +37,31 @@ from app.schemas.pharmacy import (
     InventoryAuditResponse,
 )
 from app.core.cache import fast_cache
+from app.core import stock_entry as entry
+from app.core.audit import field_changes, record_edit
+from app.core.medicine_sales import _allocate
+from app.core.inventory_valuation import (
+    batch_potential_out,
+    inventory_summary,
+    medicine_potential,
+    today_ist,
+)
+from app.core.pharmacy_pricing import (
+    to_paise,
+    to_rupees,
+    line_amount_paise,
+    gst_rate_percent,
+    included_gst_paise,
+    bill_totals,
+    units_for_quantity,
+    units_from_parts,
+    split_units,
+    unit_price_paise,
+    pack_unit_nouns,
+    quantity_label,
+    batch_list_price_paise,
+    batch_price_ceiling_paise,
+)
 
 router = APIRouter()
 
@@ -54,12 +86,38 @@ def _calculate_strips_multiplier(packaging_breakdown: Optional[str], qty: float,
     return float(qty)
 
 
+_COLUMN_KEYS = {
+    Medicine: frozenset(Medicine.__table__.columns.keys()),
+    MedicineBatch: frozenset(MedicineBatch.__table__.columns.keys()),
+}
+_NUMBER = (int, float, Decimal)
+
+
+def _put(obj, attr: str, value) -> None:
+    """
+    Set an attribute, but leave a database column alone when the value is unchanged.
+    Floats computed here never compare equal to the stored Decimals, so a plain setattr
+    made every enrich (inside a write) rewrite every batch of the medicine: one extra
+    UPDATE round trip per batch. Numbers equal to the paisa count as unchanged.
+    """
+    if attr in _COLUMN_KEYS.get(type(obj), ()):
+        current = getattr(obj, attr, None)
+        if isinstance(value, _NUMBER) and isinstance(current, _NUMBER) and not isinstance(value, bool):
+            if abs(float(value) - float(current)) < 0.005:
+                return
+        elif current == value:
+            return
+    setattr(obj, attr, value)
+
+
 def _enrich_medicine(med: Medicine) -> Medicine:
     """
     Computes real-time batch aggregations, total units, valuation, and dynamic status.
+    Column values are written only when they change (see _put), so calling this inside
+    a write transaction updates just the rows whose figures really moved.
     """
     batches = med.batches or []
-    today = date.today()
+    today = ist_today()
 
     if batches:
         total_units = 0
@@ -92,12 +150,12 @@ def _enrich_medicine(med: Medicine) -> Medicine:
             b_margin = round(max(0.0, b_mrp - b_cost), 2)
             b_pct = round((b_margin / b_mrp * 100), 2) if b_mrp > 0 else 0.0
 
-            b.purchase_value = b_cost
-            b.retail_value = b_mrp
-            b.gross_margin = b_margin
-            b.margin_percent = b_pct
-            b.total_cost = b_cost
-            b.total_mrp = b_mrp
+            _put(b, "purchase_value", b_cost)
+            _put(b, "retail_value", b_mrp)
+            _put(b, "gross_margin", b_margin)
+            _put(b, "margin_percent", b_pct)
+            _put(b, "total_cost", b_cost)
+            _put(b, "total_mrp", b_mrp)
 
             total_purchase_val += b_cost
             total_retail_val += b_mrp
@@ -113,49 +171,49 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         if not active_batch and batches:
             active_batch = batches[-1]
 
-        med.stock_qty = total_units
-        med.free_qty = total_free
-        med.total_stock = total_units
-        med.purchase_value = round(total_purchase_val, 2)
-        med.retail_value = round(total_retail_val, 2)
-        med.gross_margin = round(max(0.0, total_retail_val - total_purchase_val), 2)
-        med.margin_percent = round((med.gross_margin / total_retail_val * 100), 2) if total_retail_val > 0 else 0.0
+        _put(med, "stock_qty", total_units)
+        _put(med, "free_qty", total_free)
+        _put(med, "total_stock", total_units)
+        _put(med, "purchase_value", round(total_purchase_val, 2))
+        _put(med, "retail_value", round(total_retail_val, 2))
+        _put(med, "gross_margin", round(max(0.0, total_retail_val - total_purchase_val), 2))
+        _put(med, "margin_percent", round((med.gross_margin / total_retail_val * 100), 2) if total_retail_val > 0 else 0.0)
 
         ps_med = int(getattr(med, "pack_size", 1) or 1)
         pkg_med = str(med.packaging_breakdown or "").lower()
         if ps_med > 1 or "strip" in pkg_med:
             strips_val = total_units // ps_med
             loose_val = total_units % ps_med
-            med.packaging_breakdown = f"{strips_val} strips + {loose_val}"
+            _put(med, "packaging_breakdown", f"{strips_val} strips + {loose_val}")
 
         if active_batch:
-            med.batch_no = active_batch.batch_number
+            _put(med, "batch_no", active_batch.batch_number)
             if active_batch.expiry_date:
-                med.expiry_date = active_batch.expiry_date.strftime("%Y-%m-%d")
-            med.cost_price = float(active_batch.purchase_price or 0.0)
-            med.purchase_price = active_batch.purchase_price
-            med.unit_price = float(active_batch.selling_price or active_batch.mrp or 0.0)
-            med.selling_price = active_batch.selling_price
-            med.mrp = active_batch.mrp
-            med.hsn_code = active_batch.hsn_code or med.hsn_code
-            med.packaging_breakdown = active_batch.packaging_breakdown or med.packaging_breakdown
-            med.s_no = active_batch.s_no or med.s_no
-            med.cgst_percent = active_batch.cgst_percent
-            med.sgst_percent = active_batch.sgst_percent
-            med.igst_percent = active_batch.igst_percent
-            med.gst_rate = active_batch.gst_rate or med.gst_rate
-            med.total_cost = round(total_purchase_val, 2)
-            med.total_mrp = round(total_retail_val, 2)
+                _put(med, "expiry_date", active_batch.expiry_date.strftime("%Y-%m-%d"))
+            _put(med, "cost_price", float(active_batch.purchase_price or 0.0))
+            _put(med, "purchase_price", active_batch.purchase_price)
+            _put(med, "unit_price", float(active_batch.selling_price or active_batch.mrp or 0.0))
+            _put(med, "selling_price", active_batch.selling_price)
+            _put(med, "mrp", active_batch.mrp)
+            _put(med, "hsn_code", active_batch.hsn_code or med.hsn_code)
+            _put(med, "packaging_breakdown", active_batch.packaging_breakdown or med.packaging_breakdown)
+            _put(med, "s_no", active_batch.s_no or med.s_no)
+            _put(med, "cgst_percent", active_batch.cgst_percent)
+            _put(med, "sgst_percent", active_batch.sgst_percent)
+            _put(med, "igst_percent", active_batch.igst_percent)
+            _put(med, "gst_rate", active_batch.gst_rate or med.gst_rate)
+            _put(med, "total_cost", round(total_purchase_val, 2))
+            _put(med, "total_mrp", round(total_retail_val, 2))
 
         min_lvl = med.min_stock_level or med.reorder_level or 20
         if all_expired and batches:
-            med.status = "Expired"
+            _put(med, "status", "Expired")
         elif total_units <= 0:
-            med.status = "Out of Stock"
+            _put(med, "status", "Out of Stock")
         elif total_units <= min_lvl:
-            med.status = "Low Stock"
+            _put(med, "status", "Low Stock")
         else:
-            med.status = "In Stock"
+            _put(med, "status", "In Stock")
     else:
         stock = med.stock_qty or 0
         min_lvl = med.min_stock_level or med.reorder_level or 20
@@ -172,25 +230,42 @@ def _enrich_medicine(med: Medicine) -> Medicine:
         margin_val = round(max(0.0, sell_val - cost_val), 2)
         pct_val = round((margin_val / sell_val * 100), 2) if sell_val > 0 else 0.0
 
-        med.total_stock = stock
-        med.purchase_value = cost_val
-        med.retail_value = sell_val
-        med.gross_margin = margin_val
-        med.margin_percent = pct_val
-        med.total_cost = cost_val
-        med.total_mrp = sell_val
+        _put(med, "total_stock", stock)
+        _put(med, "purchase_value", cost_val)
+        _put(med, "retail_value", sell_val)
+        _put(med, "gross_margin", margin_val)
+        _put(med, "margin_percent", pct_val)
+        _put(med, "total_cost", cost_val)
+        _put(med, "total_mrp", sell_val)
 
         today_str = today.strftime("%Y-%m-%d")
         if med.expiry_date and med.expiry_date < today_str:
-            med.status = "Expired"
+            _put(med, "status", "Expired")
         elif stock <= 0:
-            med.status = "Out of Stock"
+            _put(med, "status", "Out of Stock")
         elif stock <= min_lvl:
-            med.status = "Low Stock"
+            _put(med, "status", "Low Stock")
         else:
-            med.status = "In Stock"
+            _put(med, "status", "In Stock")
 
+    _attach_potential(med)
     return med
+
+
+def _attach_potential(med: Medicine) -> None:
+    """
+    Potential profit at MRP of the stock on hand, per batch and for the medicine
+    (app/core/inventory_valuation.py). Plain attributes, not columns: nothing is written.
+    """
+    mp = medicine_potential(med, today_ist())
+    for b in med.batches or []:
+        bp = mp["batches"].get(b.id)
+        if bp is not None:
+            b.potential = batch_potential_out(bp)
+    med.potential = mp["summary"]
+
+
+_MEDICINE_LIST = TypeAdapter(List[MedicineResponse])
 
 
 @router.get("/medicines", response_model=List[MedicineResponse])
@@ -209,10 +284,11 @@ def get_medicines(
     List all pharmacy stock items from PostgreSQL with search, category, and status filters.
     Includes batch-wise stock aggregations and valuation metrics.
     """
-    cache_key = f"pharmacy:medicines:{category}:{search}:{status_filter}:{low_stock}:{limit}:{offset}"
+    # The IST date is in the key: expiry (and so potential profit) changes at IST midnight.
+    cache_key = f"pharmacy:medicines:{today_ist()}:{category}:{search}:{status_filter}:{low_stock}:{limit}:{offset}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
-        return cached
+        return Response(content=cached, media_type="application/json")
 
     query = db.query(Medicine).options(joinedload(Medicine.batches))
 
@@ -253,7 +329,7 @@ def get_medicines(
         if status_filter and status_filter.upper() not in ["ALL", ""]:
             sf = status_filter.strip().upper()
             curr_status = (med.status or "").upper()
-            today = date.today()
+            today = ist_today()
             thresh = today + timedelta(days=90)
 
             if sf in ["LOW_STOCK", "LOW STOCK"] and curr_status != "LOW STOCK":
@@ -284,8 +360,11 @@ def get_medicines(
 
         results.append(med)
 
-    fast_cache.set(cache_key, results, ttl=60.0)
-    return results
+    # The cache holds the encoded JSON, not the ORM objects: re-validating and encoding
+    # the list on every hit cost 27 ms for 131 medicines and 133 ms for 500.
+    body = _MEDICINE_LIST.dump_json(_MEDICINE_LIST.validate_python(results, from_attributes=True))
+    fast_cache.set(cache_key, body)
+    return Response(content=body, media_type="application/json")
 
 
 @router.get("/analytics", response_model=PharmacyAnalyticsResponse)
@@ -296,13 +375,13 @@ def get_pharmacy_analytics(
     """
     Real-time inventory KPIs computed directly from PostgreSQL batch & catalog tables.
     """
-    cache_key = "pharmacy:analytics"
+    cache_key = f"pharmacy:analytics:{today_ist()}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
         return cached
 
     medicines = db.query(Medicine).options(joinedload(Medicine.batches)).all()
-    today = date.today()
+    today = ist_today()
     expiring_threshold = today + timedelta(days=90)
 
     total_drugs = len(medicines)
@@ -347,7 +426,10 @@ def get_pharmacy_analytics(
         else:
             in_stock_count += 1
 
-    projected_margin = max(0.0, total_retail_value - total_purchase_value)
+    # Potential profit at MRP of the sellable stock (GST excluded on both sides, expired and
+    # uncosted batches left out, negative margins kept). Never part of revenue or earnings.
+    valuation = inventory_summary(medicines, today_ist())
+    projected_margin = valuation["potential_profit"] or 0.0
 
     res = PharmacyAnalyticsResponse(
         total_drugs=total_drugs,
@@ -359,8 +441,9 @@ def get_pharmacy_analytics(
         total_stock_value=round(total_retail_value, 2),
         total_purchase_value=round(total_purchase_value, 2),
         projected_gross_margin=round(projected_margin, 2),
+        inventory_valuation=valuation,
     )
-    fast_cache.set(cache_key, res, ttl=60.0)
+    fast_cache.set(cache_key, res)
     return res
 
 
@@ -407,6 +490,115 @@ def get_medicine_by_id(
     return med
 
 
+def _commit_entry(db: Session, txn_id: Optional[str], print_: str, replayed):
+    """Commit one stock entry. A second process saving the same form loses on the audit
+    row's primary key, rolls back and returns the first entry through ``replayed``."""
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        done = entry.replay(db, txn_id, print_)
+        if done:
+            return replayed(done)
+        raise entry.bad("The stock entry clashed with another save. Check the stock, then retry.", 409)
+    fast_cache.invalidate_prefix("pharmacy")
+    fast_cache.invalidate_prefix("dashboard")
+    return None
+
+
+def _entry_note(med: Medicine, units: int, free: int, source: str, cost: float, supplier: str, remarks: str) -> str:
+    pack = int(med.pack_size or 1)
+    note = f"{source}: received {quantity_label(units, pack, med.dosage_form)}"
+    if free:
+        note += f" + {quantity_label(free, pack, med.dosage_form)} free"
+    note += f". Cost per pack: {f'₹{cost:.2f}' if cost > 0 else 'not recorded'}."
+    if supplier:
+        note += f" Supplier: {supplier}."
+    if remarks:
+        note += f" {remarks}"
+    return note
+
+
+def _entry_details(payload, med: Medicine, batch: MedicineBatch, units: int, free: int, previous: int, **extra) -> dict:
+    return {
+        "source": entry.entry_source(payload.invoice_no),
+        "batch_number": batch.batch_number,
+        "batch_id": batch.id,
+        "units": units,
+        "free_units": free,
+        "pack_size": int(med.pack_size or 1),
+        "previous_stock": previous,
+        "updated_stock": previous + units + free,
+        "purchase_price": float(batch.purchase_price or 0) or None,
+        "mrp": float(batch.mrp or 0),
+        "selling_price": float(batch.selling_price or 0),
+        "gst_percent": gst_rate_percent(batch),
+        "manufacturing_date": batch.manufacturing_date,
+        "expiry_date": batch.expiry_date,
+        "supplier_name": entry.clean(payload.supplier_name) or None,
+        "invoice_no": entry.clean(payload.invoice_no) or None,
+        "remarks": entry.clean(payload.remarks) or None,
+        "reason": f"{entry.entry_source(payload.invoice_no)}: +{units + free} units, batch {batch.batch_number}",
+        **extra,
+    }
+
+
+def _stock_movement(db: Session, user: User, med: Medicine, batch: MedicineBatch, payload,
+                    units: int, free: int, previous: int) -> StockMovement:
+    source = entry.entry_source(payload.invoice_no)
+    movement = StockMovement(
+        id=_movement_id(med.id),
+        medicine_id=med.id,
+        medicine_name=med.name,
+        movement_type=entry.movement_type(source),
+        quantity_change=units + free,
+        previous_stock=previous,
+        new_stock=previous + units + free,
+        batch_no=batch.batch_number,
+        reference_no=entry.clean(payload.invoice_no) or "MANUAL-ENTRY",
+        notes=_entry_note(med, units, free, source, float(batch.purchase_price or 0),
+                          entry.clean(payload.supplier_name),
+                          entry.clean(payload.remarks or getattr(payload, "notes", None))),
+        performed_by=entry.user_name(user),
+    )
+    db.add(movement)
+    return movement
+
+
+def _build_batch(med: Medicine, payload, batch_number: str, units: int, free: int, *,
+                 expiry, manufactured, purchase, mrp, selling, gst: dict, hsn: Optional[str],
+                 batch_id: Optional[str] = None) -> MedicineBatch:
+    return MedicineBatch(
+        id=batch_id or entry.new_batch_id(med.id),
+        medicine_id=med.id,
+        batch_number=batch_number,
+        hsn_code=hsn or med.hsn_code,
+        batch_quantity=units,
+        free_quantity=free,
+        pack_size=int(med.pack_size or 1),
+        purchase_price=float(purchase or 0),
+        mrp=mrp,
+        selling_price=selling,
+        manufacturing_date=manufactured,
+        expiry_date=expiry,
+        minimum_stock_level=med.min_stock_level or 20,
+        stock_status="Active",
+        **gst,
+    )
+
+
+def _usual_gst(med: Medicine) -> float:
+    """The medicine's current GST rate, for an entry that doesn't state one."""
+    return float(med.gst_rate or 0) or (gst_rate_percent(med.batches[-1]) if med.batches else 0.0)
+
+
+def _required_batch_number(value: Optional[str]) -> str:
+    number = entry.clean(value)
+    if not number:
+        raise entry.bad("Batch number is required.")
+    return number
+
+
 @router.post("/medicines", response_model=MedicineResponse, status_code=status.HTTP_201_CREATED)
 def create_medicine(
     payload: MedicineCreate,
@@ -414,117 +606,126 @@ def create_medicine(
     current_user: User = Depends(require_permission("pharmacy:create")),
 ):
     """
-    Add a new medicine to inventory and optionally create its initial batch atomically.
-    Logs initial stock in the audit trail.
+    Add a new medicine and, when stock is given, its first batch, in one transaction.
+    No purchase bill is needed (see app/core/stock_entry.py).
     """
-    med_id = payload.id
-    if not med_id or db.query(Medicine).filter(Medicine.id == med_id).first():
-        import re
-        max_num = 100
-        existing_ids = db.query(Medicine.id).all()
-        for (eid,) in existing_ids:
-            match = re.search(r"MED-(\d+)", str(eid))
-            if match:
-                max_num = max(max_num, int(match.group(1)))
-        med_id = f"MED-{max_num + 1}"
+    print_ = entry.fingerprint("medicine", payload)
 
-    # Extract batch creation fields
-    batch_num = payload.batch_number or payload.batch_no or f"BAT-{datetime.utcnow().strftime('%Y%m%d%H%M')}"
-    batch_qty = payload.quantity if payload.quantity is not None else (payload.stock_qty or 0)
-    free_qty = payload.free_quantity if payload.free_quantity is not None else (payload.free_qty or 0)
-    p_price = payload.purchase_price or payload.cost_price or 0.0
-    s_price = payload.selling_price or payload.unit_price or 0.0
-    mrp_val = payload.mrp or s_price
+    def replayed(done: dict):
+        med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == done["medicine_id"]).first()
+        if not med:
+            raise entry.bad("This entry was saved before and the medicine has since been deleted.", 409)
+        return _enrich_medicine(med)
 
-    med = Medicine(
-        id=med_id,
-        name=payload.name,
-        generic_name=payload.generic_name,
-        category=payload.category,
-        item_code=payload.item_code,
-        hsn_code=payload.hsn_code,
-        dosage_form=payload.dosage_form or "Tablet",
-        strength=payload.strength or "",
-        pack_size=payload.pack_size or 10,
-        min_stock_level=payload.min_stock_level or payload.reorder_level or 20,
-        reorder_level=payload.reorder_level or payload.min_stock_level or 20,
-        unit_price=float(s_price),
-        selling_price=s_price,
-        cost_price=float(p_price),
-        purchase_price=p_price,
-        mrp=mrp_val,
-        cgst_percent=payload.cgst_percent or 0.0,
-        sgst_percent=payload.sgst_percent or 0.0,
-        igst_percent=payload.igst_percent or 0.0,
-        gst_percent=payload.gst_percent or 12.0,
-        batch_no=batch_num,
-        expiry_date=payload.expiry_date or "",
-        manufacturing_date=payload.manufacturing_date,
-        manufacturer=payload.manufacturer or "Standard Pharma",
-        rack_location=payload.rack_location or "Shelf A-1",
-        sku=payload.sku,
-        status="In Stock",
-    )
-    db.add(med)
-    db.flush()
+    with _dispense_lock:
+        done = entry.replay(db, payload.client_txn_id, print_)
+        if done:
+            return replayed(done)
 
-    # Create associated batch
-    batch_id = f"BAT-{med.id}-{int(datetime.utcnow().timestamp()) % 10000}"
-    exp_d = None
-    if payload.expiry_date:
-        try:
-            exp_d = datetime.strptime(payload.expiry_date[:10], "%Y-%m-%d").date()
-        except Exception:
-            exp_d = None
+        name = entry.clean(payload.name)
+        if not name:
+            raise entry.bad("Medicine name is required.")
+        existing = db.query(Medicine.id, Medicine.name, Medicine.strength, Medicine.dosage_form, Medicine.status).all()
+        key = entry.medicine_key(name, payload.strength, payload.dosage_form or "Tablet")
+        match = next((m for m in existing if entry.medicine_key(m.name, m.strength, m.dosage_form) == key), None)
+        if match and not payload.allow_duplicate:
+            archived = " (archived: restore it)" if match.status == "Archived" else ""
+            raise entry.bad(
+                f"'{match.name}' already exists as {match.id}{archived}. Add the stock to it with Stock In "
+                "instead, or choose to create a separate record.",
+                409,
+            )
 
-    batch = MedicineBatch(
-        id=batch_id,
-        medicine_id=med.id,
-        batch_number=batch_num,
-        hsn_code=payload.hsn_code,
-        batch_quantity=batch_qty,
-        free_quantity=free_qty,
-        pack_size=payload.pack_size or 10,
-        purchase_price=p_price,
-        mrp=mrp_val,
-        selling_price=s_price,
-        cgst_percent=payload.cgst_percent or 0.0,
-        sgst_percent=payload.sgst_percent or 0.0,
-        igst_percent=payload.igst_percent or 0.0,
-        manufacturing_date=payload.manufacturing_date,
-        expiry_date=exp_d,
-        minimum_stock_level=payload.min_stock_level or 20,
-        stock_status="Active",
-    )
-    db.add(batch)
-    db.flush()
+        med_id = payload.id
+        if not med_id or any(m.id == med_id for m in existing):
+            numbers = [int(x.group(1)) for x in (re.search(r"MED-(\d+)", str(m.id)) for m in existing) if x]
+            med_id = f"MED-{max(numbers, default=100) + 1}"
 
-    # Recalculate medicine stock and status
-    med.batches = [batch]
-    med.recalculate_stock_and_status()
-
-    # Log initial stock movement if quantity > 0
-    total_initial = batch_qty + free_qty
-    if total_initial > 0:
-        mov = StockMovement(
-            id=f"MOV-{int(datetime.utcnow().timestamp())}-{med.id}",
-            medicine_id=med.id,
-            medicine_name=med.name,
-            movement_type="Initial Stock Entry",
-            quantity_change=total_initial,
-            previous_stock=0,
-            new_stock=total_initial,
-            batch_no=batch_num,
-            reference_no="INITIAL-SETUP",
-            notes=f"New medicine catalogue initial balance (Qty: {batch_qty}, Free: {free_qty})",
-            performed_by=current_user.full_name or "Pharmacist",
+        pack = int(payload.pack_size or 10)
+        if pack < 1:
+            raise entry.bad("Pack size must be at least 1.")
+        units = entry.entry_units(
+            payload.pack_quantity, payload.unit_quantity,
+            payload.quantity if payload.quantity is not None else payload.stock_qty, pack,
         )
-        db.add(mov)
+        free = payload.free_quantity if payload.free_quantity is not None else (payload.free_qty or 0)
+        if units < 0 or free < 0:
+            raise entry.bad("Quantities can't be negative.")
+        batch_number = entry.clean(payload.batch_number or payload.batch_no)
+        has_batch = bool(units + free) or bool(batch_number)
 
-    db.commit()
+        purchase = float(payload.purchase_price or payload.cost_price or 0)
+        gst = entry.gst_split(
+            payload.gst_rate if payload.gst_rate is not None else payload.gst_percent,
+            payload.cgst_percent, payload.sgst_percent, payload.igst_percent,
+        )
+        mrp = float(payload.mrp or 0)
+        selling = float(payload.selling_price or payload.unit_price or 0)
+        expiry = manufactured = None
+        if has_batch:
+            batch_number = _required_batch_number(batch_number)
+            expiry = entry.parse_date(payload.expiry_date, "Expiry date")
+            if not expiry:
+                raise entry.bad("Expiry date is required.")
+            manufactured = payload.manufacturing_date
+            entry.check_dates(expiry, manufactured)
+            mrp, selling = entry.check_prices(mrp, selling)
+
+        minimum = payload.min_stock_level if payload.min_stock_level is not None else (payload.reorder_level or 20)
+        med = Medicine(
+            id=med_id,
+            name=name,
+            generic_name=entry.clean(payload.generic_name) or None,
+            category=entry.clean(payload.category) or "General",
+            item_code=payload.item_code,
+            hsn_code=payload.hsn_code,
+            dosage_form=payload.dosage_form or "Tablet",
+            strength=entry.clean(payload.strength),
+            pack_size=pack,
+            stock_qty=0,
+            min_stock_level=minimum,
+            reorder_level=minimum,
+            unit_price=selling,
+            selling_price=selling,
+            cost_price=purchase,
+            purchase_price=purchase,
+            mrp=mrp,
+            gst_percent=gst["gst_rate"],
+            # "" rather than None: None would fall back to the column's placeholder text.
+            manufacturer=entry.clean(payload.manufacturer),
+            rack_location=entry.clean(payload.rack_location),
+            expiry_date=expiry.isoformat() if expiry else "",
+            manufacturing_date=manufactured,
+            batch_no=batch_number,
+            sku=entry.clean(payload.sku) or None,
+            status="Out of Stock",
+            **gst,
+        )
+        db.add(med)
+        db.flush()
+        set_committed_value(med, "batches", [])
+
+        batch = None
+        if has_batch:
+            batch = _build_batch(
+                med, payload, batch_number, units, free, expiry=expiry, manufactured=manufactured,
+                purchase=purchase, mrp=mrp, selling=selling, gst=gst, hsn=payload.hsn_code,
+            )
+            med.batches.append(batch)
+        _enrich_medicine(med)
+        if batch and units + free > 0:
+            movement = _stock_movement(db, current_user, med, batch, payload, units, free, 0)
+            details = _entry_details(payload, med, batch, units, free, 0,
+                                     new_medicine=True, movement_id=movement.id)
+        else:
+            details = {"source": entry.entry_source(payload.invoice_no), "new_medicine": True,
+                       "reason": "Medicine added to the catalogue without stock"}
+        entry.log_entry(db, current_user, med, payload.client_txn_id, print_, details)
+
+        again = _commit_entry(db, payload.client_txn_id, print_, replayed)
+        if again is not None:
+            return again
     db.refresh(med)
-    fast_cache.invalidate_prefix("pharmacy")
-    fast_cache.invalidate_prefix("dashboard")
     return _enrich_medicine(med)
 
 
@@ -636,15 +837,18 @@ def update_medicine(
         if target_batch:
             target_batch.purchase_price = Decimal(str(cost_val))
 
-    sell_val = payload.mrp if payload.mrp is not None else (payload.unit_price if payload.unit_price is not None else (payload.selling_price if payload.selling_price is not None else payload.unitPrice))
-    if sell_val is not None:
-        if sell_val < 0:
-            raise HTTPException(status_code=400, detail="Retail MRP price cannot be negative")
-        med.mrp = Decimal(str(sell_val))
+    # MRP and selling price are separate: saving an edit must not raise the selling price to MRP.
+    sell_val = next((v for v in (payload.selling_price, payload.unit_price, payload.unitPrice) if v is not None), None)
+    mrp_val = payload.mrp if payload.mrp is not None else sell_val
+    sell_val = sell_val if sell_val is not None else mrp_val
+    if mrp_val is not None:
+        if mrp_val < 0 or sell_val < 0:
+            raise HTTPException(status_code=400, detail="Prices cannot be negative")
+        med.mrp = Decimal(str(mrp_val))
         med.unit_price = float(sell_val)
         med.selling_price = Decimal(str(sell_val))
         if target_batch:
-            target_batch.mrp = Decimal(str(sell_val))
+            target_batch.mrp = Decimal(str(mrp_val))
             target_batch.selling_price = Decimal(str(sell_val))
 
     gst_val = payload.gst_rate if payload.gst_rate is not None else (payload.gstRate if payload.gstRate is not None else payload.gst_percent)
@@ -762,7 +966,7 @@ def update_medicine(
     total_delta = stock_delta + free_delta
     if total_delta != 0:
         mov = StockMovement(
-            id=f"MOV-{int(datetime.utcnow().timestamp())}-{med.id[:6]}-{uuid.uuid4().hex[:4]}",
+            id=_movement_id(med.id),
             medicine_id=med.id,
             medicine_name=med.name,
             movement_type="Super Admin Inventory Adjustment",
@@ -1039,63 +1243,55 @@ def add_medicine_batch(
     current_user: User = Depends(require_permission("pharmacy:create")),
 ):
     """
-    Add a new batch for an existing medicine without overwriting existing batches.
-    Recalculates total medicine stock and updates the audit trail.
+    Add a new batch to an existing medicine; other batches keep their stock and prices.
+    A batch number the medicine already has is refused (use Stock In to add to it).
     """
-    med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == medicine_id).first()
-    if not med:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{medicine_id}' not found")
+    print_ = entry.fingerprint("batch", payload, medicine_id)
 
-    batch_id = payload.id or f"BAT-{med.id}-{int(datetime.utcnow().timestamp()) % 10000}"
-    new_batch = MedicineBatch(
-        id=batch_id,
-        medicine_id=med.id,
-        batch_number=payload.batch_number,
-        hsn_code=payload.hsn_code or med.hsn_code,
-        batch_quantity=payload.batch_quantity,
-        free_quantity=payload.free_quantity,
-        pack_size=payload.pack_size or med.pack_size or 10,
-        purchase_price=payload.purchase_price,
-        mrp=payload.mrp or payload.selling_price,
-        selling_price=payload.selling_price,
-        cgst_percent=payload.cgst_percent,
-        sgst_percent=payload.sgst_percent,
-        igst_percent=payload.igst_percent,
-        manufacturing_date=payload.manufacturing_date,
-        expiry_date=payload.expiry_date,
-        minimum_stock_level=payload.minimum_stock_level or med.min_stock_level or 20,
-        stock_status=payload.stock_status or "Active",
-    )
-    db.add(new_batch)
-    db.flush()
+    def replayed(done: dict):
+        batch = db.query(MedicineBatch).filter(MedicineBatch.id == done.get("batch_id")).first()
+        if not batch:
+            raise entry.bad("This entry was saved before and the batch has since been deleted.", 409)
+        return MedicineBatchResponse.model_validate(batch)
 
-    # Recalculate medicine stock and status
-    med.batches.append(new_batch)
-    med.recalculate_stock_and_status()
+    with _dispense_lock:
+        done = entry.replay(db, payload.client_txn_id, print_)
+        if done:
+            return replayed(done)
 
-    # Log movement
-    units_added = payload.batch_quantity + payload.free_quantity
-    if units_added > 0:
-        mov = StockMovement(
-            id=f"MOV-{int(datetime.utcnow().timestamp())}-{med.id}",
-            medicine_id=med.id,
-            medicine_name=med.name,
-            movement_type="New Batch Stock In",
-            quantity_change=units_added,
-            previous_stock=med.stock_qty - units_added,
-            new_stock=med.stock_qty,
-            batch_no=payload.batch_number,
-            reference_no=f"BATCH-{payload.batch_number}",
-            notes=f"New batch received (Purchased: {payload.batch_quantity}, Free: {payload.free_quantity})",
-            performed_by=current_user.full_name or "Pharmacist",
+        med = entry.load_for_entry(db, medicine_id)
+        pack = entry.check_pack_size(med, payload.pack_size)
+        batch_number = _required_batch_number(payload.batch_number)
+        if entry.find_batch(med, batch_number):
+            raise entry.bad(
+                f"'{med.name}' already has batch '{batch_number}'. Use Stock In to add to that batch.", 409
+            )
+        units = entry.entry_units(payload.pack_quantity, payload.unit_quantity, payload.batch_quantity, pack)
+        free = payload.free_quantity or 0
+        if units + free <= 0:
+            raise entry.bad("Enter the quantity received.")
+        if not payload.expiry_date:
+            raise entry.bad("Expiry date is required.")
+        entry.check_dates(payload.expiry_date, payload.manufacturing_date)
+        mrp, selling = entry.check_prices(payload.mrp, payload.selling_price)
+        rate = payload.gst_rate if payload.gst_rate is not None else _usual_gst(med)
+        gst = entry.gst_split(rate, payload.cgst_percent, payload.sgst_percent, payload.igst_percent)
+
+        previous = _on_hand_units(med)
+        batch = _build_batch(
+            med, payload, batch_number, units, free,
+            expiry=payload.expiry_date, manufactured=payload.manufacturing_date,
+            purchase=payload.purchase_price, mrp=mrp, selling=selling, gst=gst, hsn=payload.hsn_code,
         )
-        db.add(mov)
-
-    db.commit()
-    db.refresh(new_batch)
-    fast_cache.invalidate_prefix("pharmacy")
-    fast_cache.invalidate_prefix("dashboard")
-    return new_batch
+        med.batches.append(batch)
+        _enrich_medicine(med)
+        movement = _stock_movement(db, current_user, med, batch, payload, units, free, previous)
+        entry.log_entry(db, current_user, med, payload.client_txn_id, print_,
+                        _entry_details(payload, med, batch, units, free, previous, movement_id=movement.id))
+        db.flush()
+        response = MedicineBatchResponse.model_validate(batch)
+        again = _commit_entry(db, payload.client_txn_id, print_, replayed)
+    return again if again is not None else response
 
 
 @router.put("/medicines/{medicine_id}/batches/{batch_id}", response_model=MedicineBatchResponse)
@@ -1118,10 +1314,27 @@ def update_medicine_batch(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch '{batch_id}' not found for medicine '{medicine_id}'")
 
     old_units = (batch.batch_quantity or 0) + (batch.free_quantity or 0)
-    update_data = payload.dict(exclude_unset=True)
+    previous_on_hand = _on_hand_units(med)
+    update_data = {k: v for k, v in payload.dict(exclude_unset=True).items() if v is not None and hasattr(batch, k)}
+    if "pack_size" in update_data and update_data["pack_size"] != batch.pack_size:
+        entry.check_pack_size(med, update_data["pack_size"])
+    if "batch_number" in update_data:
+        other = entry.find_batch(med, update_data["batch_number"])
+        if other is not None and other.id != batch.id:
+            raise entry.bad(f"'{med.name}' already has batch '{update_data['batch_number']}'.", 409)
+    if "mrp" in update_data or "selling_price" in update_data:
+        entry.check_prices(update_data.get("mrp", batch.mrp), update_data.get("selling_price", batch.selling_price))
+    before = {k: getattr(batch, k) for k in update_data}
     for field, val in update_data.items():
-        if hasattr(batch, field) and val is not None:
-            setattr(batch, field, val)
+        setattr(batch, field, val)
+    # Money and dates come back as Decimal/date: compare as plain values.
+    plain = lambda v: float(v) if isinstance(v, Decimal) else v
+    changes = field_changes(
+        {k: plain(v) for k, v in before.items()}, {k: plain(v) for k, v in update_data.items()}, update_data
+    )
+    if changes:
+        record_edit(db, current_user, "BATCH_EDIT", "pharmacy", med.id, changes, None,
+                    {"batch_number": batch.batch_number, "batch_id": batch.id, "action_performed": "Batch Edit"})
 
     new_units = (batch.batch_quantity or 0) + (batch.free_quantity or 0)
     diff = new_units - old_units
@@ -1130,13 +1343,13 @@ def update_medicine_batch(
 
     if diff != 0:
         mov = StockMovement(
-            id=f"MOV-{int(datetime.utcnow().timestamp())}-{med.id}",
+            id=_movement_id(med.id),
             medicine_id=med.id,
             medicine_name=med.name,
             movement_type="Batch Stock Adjustment",
             quantity_change=diff,
-            previous_stock=old_units,
-            new_stock=new_units,
+            previous_stock=previous_on_hand,
+            new_stock=previous_on_hand + diff,
             batch_no=batch.batch_number,
             reference_no=f"BATCH-EDIT-{batch.batch_number}",
             notes=f"Updated batch stock from {old_units} to {new_units}",
@@ -1144,16 +1357,49 @@ def update_medicine_batch(
         )
         db.add(mov)
 
+    db.flush()
+    response = MedicineBatchResponse.model_validate(batch)
     db.commit()
-    db.refresh(batch)
     fast_cache.invalidate_prefix("pharmacy")
     fast_cache.invalidate_prefix("dashboard")
-    return batch
+    return response
 
 
 # -------------------------------------------------------------
 # Operations: Stock In, Adjustment, Dispensing
 # -------------------------------------------------------------
+def _add_to_batch(batch: MedicineBatch, payload: StockInRequest, expiry, manufactured) -> dict:
+    """
+    Check a stock-in against the batch it joins. A batch has one expiry, cost and price, so
+    a different value is refused rather than overwriting the stock already there. Values the
+    batch never had are filled in and returned for the audit row.
+    """
+    purchase = payload.purchase_price or payload.cost_price
+    checks = [
+        ("purchase_price", "purchase price", purchase, float(batch.purchase_price or 0), to_paise),
+        ("mrp", "MRP", payload.mrp, float(batch.mrp or 0), to_paise),
+        ("selling_price", "selling price", payload.selling_price, float(batch.selling_price or 0), to_paise),
+        ("gst_rate", "GST rate", payload.gst_rate, gst_rate_percent(batch), float),
+        ("expiry_date", "expiry date", expiry, batch.expiry_date, None),
+        ("manufacturing_date", "manufacturing date", manufactured, batch.manufacturing_date, None),
+    ]
+    filled = {}
+    for field, label, new, old, normal in checks:
+        if not new:
+            continue
+        if old:
+            if (normal(new) if normal else new) != (normal(old) if normal else old):
+                raise entry.bad(
+                    f"Batch '{batch.batch_number}' already has {label} {old}. Use a new batch number "
+                    f"for stock with a different {label}.",
+                    409,
+                )
+        elif field != "gst_rate":
+            setattr(batch, field, new)
+            filled[field] = new
+    return filled
+
+
 @router.post("/stock-in", response_model=StockMovementResponse)
 def receive_stock(
     payload: StockInRequest,
@@ -1161,101 +1407,64 @@ def receive_stock(
     current_user: User = Depends(require_permission("pharmacy:create")),
 ):
     """
-    Real-world GRN / Purchase Receiving:
-    Increases inventory stock quantity in associated batch and creates an immutable audit record.
+    Add stock to a medicine: into the batch with this number, or as a new batch.
+    The purchase bill number is optional.
     """
-    med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == payload.medicine_id).first()
-    if not med:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{payload.medicine_id}' not found")
+    print_ = entry.fingerprint("stock-in", payload)
 
-    prev_qty = med.stock_qty or 0
-    added_qty = payload.quantity
-    free_qty = payload.free_quantity or 0
-    total_added = added_qty + free_qty
+    def replayed(done: dict):
+        movement = db.query(StockMovement).filter(StockMovement.id == done.get("movement_id")).first()
+        if not movement:
+            raise entry.bad("This entry was saved before. Check the stock movements.", 409)
+        return StockMovementResponse.model_validate(movement)
 
-    batch_no = payload.batch_no or med.batch_no or f"BAT-{datetime.utcnow().strftime('%Y%m%d%H%M')}"
-    exp_d = None
-    if payload.expiry_date:
-        try:
-            exp_d = datetime.strptime(payload.expiry_date[:10], "%Y-%m-%d").date()
-        except Exception:
-            exp_d = None
+    with _dispense_lock:
+        done = entry.replay(db, payload.client_txn_id, print_)
+        if done:
+            return replayed(done)
 
-    mfg_d = None
-    if payload.manufacturing_date:
-        try:
-            mfg_d = datetime.strptime(payload.manufacturing_date[:10], "%Y-%m-%d").date()
-        except Exception:
-            mfg_d = None
+        med = entry.load_for_entry(db, payload.medicine_id)
+        pack = entry.check_pack_size(med, payload.pack_size)
+        units = entry.entry_units(payload.pack_quantity, payload.unit_quantity, payload.quantity, pack)
+        free = payload.free_quantity or 0
+        if units + free <= 0:
+            raise entry.bad("Enter the quantity received.")
+        batch_number = _required_batch_number(payload.batch_no)
+        expiry = entry.parse_date(payload.expiry_date, "Expiry date")
+        manufactured = entry.parse_date(payload.manufacturing_date, "Manufacturing date")
 
-    # Check if batch exists
-    existing_batch = None
-    for b in (med.batches or []):
-        if b.batch_number == batch_no:
-            existing_batch = b
-            break
+        previous = _on_hand_units(med) if med.batches else int(med.stock_qty or 0)
+        batch = entry.find_batch(med, batch_number)
+        filled = {}
+        if batch:
+            entry.check_dates(expiry or batch.expiry_date, manufactured)
+            filled = _add_to_batch(batch, payload, expiry, manufactured)
+            batch.batch_quantity = int(batch.batch_quantity or 0) + units
+            batch.free_quantity = int(batch.free_quantity or 0) + free
+            batch.stock_status = "Active"
+        else:
+            if not expiry:
+                raise entry.bad("Expiry date is required for a new batch.")
+            entry.check_dates(expiry, manufactured)
+            mrp, selling = entry.check_prices(payload.mrp, payload.selling_price)
+            rate = payload.gst_rate if payload.gst_rate is not None else _usual_gst(med)
+            batch = _build_batch(
+                med, payload, batch_number, units, free, expiry=expiry, manufactured=manufactured,
+                purchase=payload.purchase_price or payload.cost_price, mrp=mrp, selling=selling,
+                gst=entry.gst_split(rate), hsn=payload.hsn_code,
+            )
+            med.batches.append(batch)
 
-    p_price = payload.purchase_price or payload.cost_price or med.cost_price or 0.0
-    s_price = payload.selling_price or med.unit_price or 0.0
-    mrp_val = payload.mrp or s_price
-
-    if existing_batch:
-        existing_batch.batch_quantity += added_qty
-        existing_batch.free_quantity += free_qty
-        if payload.cost_price or payload.purchase_price:
-            existing_batch.purchase_price = p_price
-        if payload.selling_price:
-            existing_batch.selling_price = s_price
-        if exp_d:
-            existing_batch.expiry_date = exp_d
-    else:
-        new_batch = MedicineBatch(
-            id=f"BAT-{med.id}-{int(datetime.utcnow().timestamp()) % 10000}",
-            medicine_id=med.id,
-            batch_number=batch_no,
-            hsn_code=payload.hsn_code or med.hsn_code,
-            batch_quantity=added_qty,
-            free_quantity=free_qty,
-            pack_size=payload.pack_size or med.pack_size or 10,
-            purchase_price=p_price,
-            mrp=mrp_val,
-            selling_price=s_price,
-            manufacturing_date=mfg_d,
-            expiry_date=exp_d,
-            minimum_stock_level=med.min_stock_level or 20,
-            stock_status="Active",
-        )
-        db.add(new_batch)
-        if med.batches is None:
-            med.batches = []
-        med.batches.append(new_batch)
-
-    med.recalculate_stock_and_status()
-
-    # Log movement
-    mov_id = f"MOV-{int(datetime.utcnow().timestamp())}-{med.id}"
-    ref = payload.invoice_no or f"GRN-{datetime.utcnow().strftime('%Y%m%d%H%M')}"
-    note_text = f"Supplier: {payload.supplier_name or 'Main Distributor'}. {payload.notes or ''}"
-
-    movement = StockMovement(
-        id=mov_id,
-        medicine_id=med.id,
-        medicine_name=med.name,
-        movement_type="Stock In / GRN",
-        quantity_change=total_added,
-        previous_stock=prev_qty,
-        new_stock=med.stock_qty,
-        batch_no=batch_no,
-        reference_no=ref,
-        notes=note_text.strip(),
-        performed_by=payload.performed_by or current_user.full_name or "Pharmacist",
-    )
-    db.add(movement)
-    db.commit()
-    db.refresh(movement)
-    fast_cache.invalidate_prefix("pharmacy")
-    fast_cache.invalidate_prefix("dashboard")
-    return movement
+        _enrich_medicine(med)
+        movement = _stock_movement(db, current_user, med, batch, payload, units, free, previous)
+        entry.log_entry(db, current_user, med, payload.client_txn_id, print_,
+                        _entry_details(payload, med, batch, units, free, previous,
+                                       movement_id=movement.id, filled_in=filled or None))
+        # Serialise before COMMIT: a refresh afterwards costs BEGIN + SELECT for data we have.
+        db.flush()
+        response = StockMovementResponse.model_validate(movement)
+        again = _commit_entry(db, payload.client_txn_id, print_, replayed)
+    return again if again is not None else response
 
 
 @router.post("/stock-adjustment", response_model=StockMovementResponse)
@@ -1272,7 +1481,9 @@ def adjust_stock(
     if not med:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{payload.medicine_id}' not found")
 
-    prev_qty = med.stock_qty or 0
+    if payload.quantity_change == 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Enter a quantity to add or remove.")
+    prev_qty = _on_hand_units(med) if med.batches else int(med.stock_qty or 0)
     new_qty = prev_qty + payload.quantity_change
     if new_qty < 0:
         raise HTTPException(
@@ -1288,6 +1499,20 @@ def adjust_stock(
         target_batch = next((b for b in (med.batches or []) if b.batch_number == payload.batch_no), None)
     elif med.batches:
         target_batch = med.batches[-1]
+    if (payload.batch_id or payload.batch_no) and not target_batch:
+        # Logging a change that no batch received would put the ledger out of step.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Batch '{payload.batch_id or payload.batch_no}' not found for medicine '{med.name}'",
+        )
+
+    if target_batch and payload.quantity_change < 0 and target_batch.total_quantity < abs(payload.quantity_change):
+        # Checking only the medicine total let a batch be "reduced" below zero (clamped),
+        # so the ledger recorded more than was removed.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Batch '{target_batch.batch_number}' has only {target_batch.total_quantity} units; it can't be reduced by {abs(payload.quantity_change)}.",
+        )
 
     if target_batch:
         if payload.quantity_change < 0:
@@ -1300,10 +1525,13 @@ def adjust_stock(
                 target_batch.batch_quantity = max(0, target_batch.batch_quantity - rem)
         else:
             target_batch.batch_quantity += payload.quantity_change
+    else:
+        # No batch at all (legacy medicine): the medicine's own count is the stock.
+        med.stock_qty = new_qty
 
     med.recalculate_stock_and_status()
 
-    mov_id = f"MOV-{int(datetime.utcnow().timestamp())}-{med.id}"
+    mov_id = _movement_id(med.id)
     movement = StockMovement(
         id=mov_id,
         medicine_id=med.id,
@@ -1311,18 +1539,338 @@ def adjust_stock(
         movement_type=f"Adjustment: {payload.reason}",
         quantity_change=payload.quantity_change,
         previous_stock=prev_qty,
-        new_stock=med.stock_qty,
+        new_stock=new_qty,
         batch_no=target_batch.batch_number if target_batch else med.batch_no,
         reference_no=payload.reference_no or "AUDIT-ADJUST",
-        notes=payload.notes or f"Reason: {payload.reason}",
-        performed_by=payload.performed_by or current_user.full_name or "Pharmacist",
+        notes=(
+            f"{'Added' if payload.quantity_change > 0 else 'Removed'} "
+            f"{quantity_label(abs(payload.quantity_change), int(med.pack_size or 1), med.dosage_form)}. "
+            f"{payload.notes or f'Reason: {payload.reason}'}"
+        ),
+        performed_by=entry.user_name(current_user),
     )
     db.add(movement)
+    # Serialise before COMMIT: a refresh afterwards costs BEGIN + SELECT for data we have.
+    db.flush()
+    response = StockMovementResponse.model_validate(movement)
     db.commit()
-    db.refresh(movement)
     fast_cache.invalidate_prefix("pharmacy")
     fast_cache.invalidate_prefix("dashboard")
-    return movement
+    return response
+
+
+IST = timezone(timedelta(hours=5, minutes=30))
+# Columns a sale changes on each sold batch, and the denormalised medicine columns
+# _enrich_medicine keeps in step with the batches. Flagging the same set on every touched
+# row lets the flush group the rows into one batched UPDATE per table.
+_SALE_BATCH_COLUMNS = ("batch_quantity", "packaging_breakdown", "total_cost", "total_mrp", "margin_percent", "stock_status")
+_SYNCED_MEDICINE_COLUMNS = (
+    "stock_qty", "free_qty", "status", "packaging_breakdown", "batch_no", "expiry_date",
+    "cost_price", "purchase_price", "unit_price", "selling_price", "mrp", "hsn_code", "s_no",
+    "cgst_percent", "sgst_percent", "igst_percent", "gst_rate", "total_cost", "total_mrp", "margin_percent",
+)
+# One sale at a time per server process: keeps DSP numbers sequential and stock checks exact.
+# (Postgres row locks on the batches also protect stock across processes.)
+_dispense_lock = threading.Lock()
+# client_txn_id -> (monotonic time, dispense id): a repeated submit returns the first sale.
+_recent_dispense_txns: Dict[str, tuple] = {}
+_DISPENSE_TXN_TTL_SECONDS = 1800
+
+
+def _on_hand_units(med: Medicine) -> int:
+    """Units on the shelf across a medicine's batches (paid + free), the basis of the
+    stock ledger's previous/new figures, so previous + change = new on every row."""
+    return sum(int(b.batch_quantity or 0) + int(b.free_quantity or 0) for b in (med.batches or []))
+
+
+def _movement_id(medicine_id: str) -> str:
+    return f"MOV-{int(datetime.utcnow().timestamp())}-{medicine_id}-{uuid.uuid4().hex[:6]}"
+
+
+def _next_dispense_id(db: Session) -> str:
+    """DSP-YYYYMMDD-NNNN (IST date), numbered from the highest sale or pharmacy invoice that day."""
+    from app.models.billing import Invoice
+
+    prefix = f"DSP-{datetime.now(IST).strftime('%Y%m%d')}-"
+    ids = db.query(DispensingRecord.id).filter(DispensingRecord.id.like(prefix + "%")).union(
+        db.query(Invoice.id).filter(Invoice.id.like(prefix + "%"))
+    ).all()
+    numbers = [int(row[0][len(prefix):]) for row in ids if row[0][len(prefix):].isdigit()]
+    return f"{prefix}{(max(numbers) + 1) if numbers else 1:04d}"
+
+
+def _load_sale_medicines(db: Session, med_ids: List[str], lock: bool) -> Dict[str, Medicine]:
+    """
+    The sale's medicines with all their batches, in one round trip.
+
+    Batches are read together with their medicine (inner join) and, with lock=True,
+    row-locked (FOR UPDATE OF medicine_batches) before any stock is read. They are
+    ordered like the Medicine.batches relationship (expiry date ascending) and attached
+    as each medicine's loaded batch list, so nothing is lazy-loaded later. Previously
+    this was two queries: lock the batches, then load the medicines and the same
+    batches again. A medicine with no batch at all costs a second query (it can't be
+    sold anyway, the caller reports it).
+    """
+    query = (
+        db.query(MedicineBatch)
+        .join(MedicineBatch.medicine)
+        .options(contains_eager(MedicineBatch.medicine))
+        .filter(MedicineBatch.medicine_id.in_(med_ids))
+        .order_by(MedicineBatch.medicine_id, MedicineBatch.expiry_date.asc())
+    )
+    if lock:
+        query = query.with_for_update(of=MedicineBatch)
+    meds: Dict[str, Medicine] = {}
+    grouped: Dict[str, list] = {}
+    for batch in query.all():
+        meds[batch.medicine_id] = batch.medicine
+        grouped.setdefault(batch.medicine_id, []).append(batch)
+    missing = [mid for mid in med_ids if mid not in meds]
+    if missing:
+        for med in db.query(Medicine).filter(Medicine.id.in_(missing)).all():
+            meds[med.id] = med
+    for mid, med in meds.items():
+        set_committed_value(med, "batches", grouped.get(mid, []))
+    return meds
+
+
+def _price_sale(db: Session, payload: DispenseRequest, lock: bool) -> dict:
+    """
+    Validate and price a sale without changing anything. Batch prices come from the
+    database; a price typed at the counter is accepted only up to the batch MRP.
+    Raises 400/404 for unknown medicines, expired or short batches, bad quantities,
+    out-of-range prices or discounts. One query, whatever the number of items.
+    """
+    if not payload.items:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You must add at least one medicine to dispense/sell.")
+
+    med_ids = list({item.medicine_id for item in payload.items})
+    meds = _load_sale_medicines(db, med_ids, lock)
+
+    today = datetime.now(IST).date()
+    remaining: Dict[str, int] = {}
+    for med in meds.values():
+        for b in med.batches or []:
+            remaining[b.id] = int(b.batch_quantity or 0)
+
+    lines = []
+    for item in payload.items:
+        med = meds.get(item.medicine_id)
+        if not med:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{item.medicine_id}' not found")
+        pack = max(1, int(med.pack_size or 1))
+        if item.pack_quantity is not None or item.unit_quantity is not None:
+            # Packs + loose units: total units = packs * pack_size + loose.
+            units = units_from_parts(item.pack_quantity, item.unit_quantity, pack)
+            if units is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Enter at least one pack or unit of '{med.name}'.",
+                )
+            unit_type = "strip" if (pack > 1 and units % pack == 0) else "unit"
+        else:
+            if item.quantity is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Enter a quantity for '{med.name}'.",
+                )
+            unit_type = "strip" if (item.unit_type == "strip" and pack > 1) else "unit"
+            units = units_for_quantity(item.quantity, unit_type, pack)
+            if units is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Quantity for '{med.name}' must be a whole number of units (1 strip = {pack}).",
+                )
+            if unit_type == "strip" and units % pack:
+                unit_type = "unit"  # e.g. 1.5 strips: recorded as 15 loose units
+
+        med_batches = med.batches or []
+        if item.batch_id or item.batch_no:
+            if item.batch_id:
+                batch = next((x for x in med_batches if x.id == str(item.batch_id)), None)
+            else:
+                batch = next((x for x in med_batches if x.batch_number == str(item.batch_no).strip()), None)
+            if not batch:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Batch '{item.batch_id or item.batch_no}' not found for medicine '{med.name}'",
+                )
+            if batch.expiry_date and batch.expiry_date < today:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Batch '{batch.batch_number}' of '{med.name}' expired on {batch.expiry_date}. It cannot be sold.",
+                )
+            if remaining[batch.id] < units:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock for '{med.name}' in batch '{batch.batch_number}'. Available: {remaining[batch.id]} units, Requested: {units}",
+                )
+            allocations = [(batch, units)]
+        else:
+            # FEFO across unexpired batches only: expired stock is never sold.
+            usable = sorted(
+                (x for x in med_batches if remaining[x.id] > 0 and not (x.expiry_date and x.expiry_date < today)),
+                key=lambda x: (x.expiry_date is None, x.expiry_date or date.max),
+            )
+            available = sum(remaining[x.id] for x in usable)
+            if available < units:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock for '{med.name}'. Required: {units} units, Available (unexpired): {available}",
+                )
+            allocations, left = [], units
+            for x in usable:
+                take = min(left, remaining[x.id])
+                allocations.append((x, take))
+                left -= take
+                if left == 0:
+                    break
+
+        # A typed price is per pack (strip); legacy clients send unit_price per strip.
+        typed_paise = None
+        if item.pack_price is not None:
+            typed_paise = to_paise(item.pack_price)
+        elif item.unit_price is not None and (item.unit_type == "strip" or pack == 1):
+            typed_paise = to_paise(item.unit_price)
+
+        parts, line_amount, line_gst = [], 0, 0
+        for batch, take in allocations:
+            remaining[batch.id] -= take
+            # Never above MRP: a selling price entered above MRP is capped to it.
+            list_paise = batch_list_price_paise(batch)
+            ceiling = batch_price_ceiling_paise(batch)
+            price = list_paise
+            if typed_paise is not None and typed_paise != list_paise:
+                if typed_paise <= 0 or typed_paise > ceiling:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Price for '{med.name}' (batch {batch.batch_number}) must be between ₹0.01 and the MRP ₹{to_rupees(ceiling):.2f} per {'strip' if pack > 1 else 'unit'}.",
+                    )
+                price = typed_paise
+            if price <= 0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Batch '{batch.batch_number}' of '{med.name}' has no selling price. Set it in inventory first.",
+                )
+            amount = line_amount_paise(take, pack, price)
+            rate = gst_rate_percent(batch)
+            gst = included_gst_paise(amount, rate)
+            parts.append({
+                "batch": batch, "units": take, "pack_price": price, "list_pack_price": list_paise,
+                "amount": amount, "gst_percent": rate, "gst": gst,
+            })
+            line_amount += amount
+            line_gst += gst
+
+        lines.append({
+            "medicine": med, "item": item, "pack_size": pack, "unit_type": unit_type,
+            "units": units, "amount": line_amount, "gst": line_gst, "parts": parts,
+        })
+
+    discount_paise = to_paise(payload.discount_amount or 0)
+    subtotal = sum(line["amount"] for line in lines)
+    if discount_paise < 0 or discount_paise > subtotal:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Discount must be between ₹0 and the subtotal ₹{to_rupees(subtotal):.2f}.",
+        )
+    totals = bill_totals([l["amount"] for l in lines], [l["gst"] for l in lines], discount_paise)
+    return {"meds": meds, "lines": lines, "totals": totals}
+
+
+def _recorded_pack_cost(batch) -> Optional[float]:
+    """A batch's purchase price per pack, or None when it was never entered."""
+    price = float(batch.purchase_price or 0.0)
+    return price if price > 0 else None
+
+
+def _line_detail(line: dict) -> dict:
+    """
+    The sale line as stored on the dispensing record and the pharmacy invoice.
+
+    The quantity is kept three ways, frozen at the time of sale so a later pack-size
+    change can't alter history: `pack_quantity` whole packs + `unit_quantity` loose units
+    = `units` (with the `pack_size` used). `quantity`/`unit_type` stay for older readers:
+    whole packs are recorded as strips, anything else as loose units.
+    """
+    med, parts, pack = line["medicine"], line["parts"], line["pack_size"]
+    units = line["units"]
+    packs, loose = split_units(units, pack)
+    first_price = parts[0]["pack_price"]
+    is_strip = line["unit_type"] == "strip"
+    unit_price = to_rupees(first_price if (is_strip or pack == 1) else unit_price_paise(first_price, pack))
+    pack_noun, unit_noun = pack_unit_nouns(med.dosage_form, pack)
+    return {
+        "medicine_id": med.id,
+        "name": med.name,
+        "strength": med.strength,
+        "dosage_form": med.dosage_form,
+        "batch_no": ", ".join(p["batch"].batch_number for p in parts),
+        "batch_id": parts[0]["batch"].id,
+        "quantity": (units // pack) if is_strip else units,
+        "unit_type": line["unit_type"],
+        "unit_label": (pack_noun if is_strip else unit_noun).capitalize(),
+        "pack_size": pack,
+        "pack_quantity": packs,
+        "unit_quantity": loose,
+        "units": units,
+        "quantity_label": quantity_label(units, pack, med.dosage_form),
+        "unit_price": unit_price,
+        "pack_price": to_rupees(first_price),
+        "loose_unit_price": to_rupees(unit_price_paise(first_price, pack)),
+        "list_pack_price": to_rupees(parts[0]["list_pack_price"]),
+        "total_price": to_rupees(line["amount"]),
+        "gst_percent": parts[0]["gst_percent"],
+        "gst_amount": to_rupees(line["gst"]),
+        "deducted_batches": [
+            {
+                "batch_id": p["batch"].id,
+                "batch_number": p["batch"].batch_number,
+                "quantity": p["units"],
+                "medicine_id": med.id,
+                # Purchase cost frozen at the time of sale (per pack, and for these units).
+                # None when the batch has no purchase price: reports flag it, never assume it.
+                "unit_cost": _recorded_pack_cost(p["batch"]),
+                "gst_percent": p["gst_percent"],  # to take input GST out of the cost in reports
+                "pack_size": pack,
+                "cost": (
+                    to_rupees(line_amount_paise(p["units"], pack, to_paise(p["batch"].purchase_price)))
+                    if _recorded_pack_cost(p["batch"]) is not None else None
+                ),
+                "mrp": float(p["batch"].mrp) if p["batch"].mrp else None,  # printed MRP per pack
+                "unit_mrp": to_rupees(p["pack_price"]),  # price charged per pack
+                "amount": to_rupees(p["amount"]),
+            }
+            for p in parts
+        ],
+    }
+
+
+def _quote_response(priced: dict) -> dict:
+    totals = priced["totals"]
+    return {
+        "items": [_line_detail(line) for line in priced["lines"]],
+        "subtotal": to_rupees(totals["subtotal"]),
+        "discount_amount": to_rupees(totals["discount"]),
+        "net_payable": to_rupees(totals["net"]),
+        "gst_included": to_rupees(totals["gst"]),
+    }
+
+
+@router.post("/dispense/quote")
+def quote_dispense(
+    payload: DispenseRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("pharmacy:create")),
+):
+    """
+    Price a sale exactly as POST /dispense would, without saving or changing stock.
+    Call it with ?preview_only=true so the write middleware doesn't clear caches.
+    """
+    try:
+        return _quote_response(_price_sale(db, payload, lock=False))
+    finally:
+        db.rollback()
 
 
 @router.post("/dispense", response_model=DispensingRecordResponse)
@@ -1332,268 +1880,209 @@ def dispense_medicines(
     current_user: User = Depends(require_permission("pharmacy:create")),
 ):
     """
-    Real-world POS / Prescription Dispensing with FEFO (First Expiry First Out) batch deduction:
-    Validates stock availability, deducts inventory across batches, records dispensing ticket and movement audit.
-    Allows counter sales to walk-in customers without personal details.
+    Counter / prescription sale with batch-wise prices and FEFO deduction.
+
+    Prices, GST (included in MRP), discount and the payable amount are computed here from
+    the batch records (see app/core/pharmacy_pricing.py), never taken from the client
+    totals. Nothing is saved unless every line has enough unexpired stock. One request
+    writes the batches, a stock movement per line, the dispensing record, a Paid
+    `invoice_type="Pharmacy"` invoice and its payment row, in one transaction. A repeated
+    request with the same `client_txn_id` returns the first sale instead of selling twice.
     """
-    if not payload.items or len(payload.items) == 0:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You must add at least one medicine to dispense/sell.",
+    txn_id = (payload.client_txn_id or "").strip() or None
+    with _dispense_lock:
+        now_mono = time.monotonic()
+        for key, (stamp, _) in list(_recent_dispense_txns.items()):
+            if now_mono - stamp > _DISPENSE_TXN_TTL_SECONDS:
+                _recent_dispense_txns.pop(key, None)
+        if txn_id and txn_id in _recent_dispense_txns:
+            existing = db.query(DispensingRecord).filter(DispensingRecord.id == _recent_dispense_txns[txn_id][1]).first()
+            if existing:
+                return existing
+
+        # The sale number is read on a separate (autocommit) connection while this one
+        # locks and prices the batches: two round trips at once instead of one after the
+        # other. It is still exact: every earlier sale of this process committed before
+        # releasing _dispense_lock, which we hold.
+        dispense_id_future = submit_read(_next_dispense_id)
+        priced = _price_sale(db, payload, lock=True)
+        totals = priced["totals"]
+        pat_name = (payload.patient_name or "").strip() or "Walk-in Customer"
+        pat_id = (payload.patient_id or "").strip() or "WALK-IN"
+        doc_name = (payload.doctor_name or "").strip() or "OTC / Walk-in"
+        staff_name = current_user.full_name or current_user.username
+        dispense_id = dispense_id_future.result()
+
+        details = []
+        for line in priced["lines"]:
+            med = line["medicine"]
+            prev_qty = _on_hand_units(med)
+            pack = line["pack_size"]
+            for part in line["parts"]:
+                b = part["batch"]
+                b.batch_quantity = int(b.batch_quantity or 0) - part["units"]  # validated: never below 0
+                if pack > 1:
+                    b.packaging_breakdown = f"{b.batch_quantity // pack} strips + {b.batch_quantity % pack}"
+                p_cost = float(b.purchase_price or 0.0)
+                p_mrp = float(b.selling_price or b.mrp or 0.0)
+                mult = _calculate_strips_multiplier(b.packaging_breakdown or med.packaging_breakdown, b.batch_quantity, b.pack_size or med.pack_size or 1)
+                b.total_cost = round(mult * p_cost, 2)
+                b.total_mrp = round(mult * p_mrp, 2)
+                b.margin_percent = round(((b.total_mrp - b.total_cost) / b.total_mrp * 100), 2) if b.total_mrp > 0 else 0.0
+                if b.total_quantity <= 0:
+                    b.stock_status = "Out of Stock"
+                elif b.total_quantity <= (b.minimum_stock_level or 20):
+                    b.stock_status = "Low Stock"
+                else:
+                    b.stock_status = "Active"
+                # Same SET columns on every sold batch, so the flush sends them as one
+                # batched UPDATE (see executemany_mode in app/db/session.py).
+                for col in _SALE_BATCH_COLUMNS:
+                    flag_modified(b, col)
+            _enrich_medicine(med)
+            for col in _SYNCED_MEDICINE_COLUMNS:
+                flag_modified(med, col)
+
+            detail = _line_detail(line)
+            details.append(detail)
+            db.add(StockMovement(
+                id=_movement_id(med.id),
+                medicine_id=med.id,
+                medicine_name=med.name,
+                movement_type="Dispensed / Sale",
+                quantity_change=-line["units"],  # stock is counted in units
+                previous_stock=prev_qty,
+                new_stock=prev_qty - line["units"],
+                batch_no=detail["batch_no"],
+                reference_no=dispense_id,
+                notes=f"Dispensed / Sold to: {pat_name} ({detail['quantity_label']})",
+                performed_by=staff_name or "Pharmacist",
+            ))
+
+        subtotal, discount, net, gst = (to_rupees(totals[k]) for k in ("subtotal", "discount", "net", "gst"))
+        payment_mode = payload.payment_mode or "Cash"
+        record = DispensingRecord(
+            id=dispense_id,
+            patient_id=pat_id,
+            patient_name=pat_name,
+            doctor_name=doc_name,
+            items=details,
+            total_amount=subtotal,
+            discount_amount=discount,
+            net_paid=net,
+            payment_mode=payment_mode,
+            notes=payload.notes or "Prescription / Counter sale dispensed at OPD pharmacy counter",
         )
+        db.add(record)
 
-    pat_name = (payload.patient_name or "").strip() or "Walk-in Customer"
-    pat_id = (payload.patient_id or "").strip() or "WALK-IN"
-    doc_name = (payload.doctor_name or "").strip() or "OTC / Walk-in"
+        # Matching Paid pharmacy invoice (+ its payment row) for billing and revenue.
+        from app.models.billing import Invoice, Payment
 
-    dispensed_items_detail = []
-    total_bill = 0.0
+        now_ist = datetime.now(IST)
+        date_str = now_ist.strftime("%Y-%m-%d")
+        time_str = now_ist.strftime("%I:%M %p")
+        # Each invoice line carries its share of the bill discount (and of the included
+        # GST), so the line totals add up to net_payable like every other invoice.
+        line_discounts = _allocate(totals["discount"], [line["amount"] for line in priced["lines"]])
+        line_gst = _allocate(totals["gst"], [line["gst"] for line in priced["lines"]])
+        invoice_line_items = [
+            {
+                "id": idx + 1,
+                "description": f"{it['name']} {it.get('strength') or ''} ({it.get('batch_no', '')})".replace("  ", " ").strip(),
+                "category": "Pharmacy",
+                "quantity": it["quantity"],
+                "unit_type": it["unit_type"],
+                "units": it["units"],
+                "pack_size": it["pack_size"],
+                "pack_quantity": it["pack_quantity"],
+                "unit_quantity": it["unit_quantity"],
+                "quantity_label": it["quantity_label"],
+                "pack_price": it["pack_price"],
+                "unitPrice": it["unit_price"],
+                "gross_total": it["total_price"],
+                "discount": to_rupees(line_discounts[idx]),
+                "total": to_rupees(priced["lines"][idx]["amount"] - line_discounts[idx]),
+                "gst_percent": it["gst_percent"],
+                "gst_amount": to_rupees(line_gst[idx]),
+                "gst_included": True,
+                "medicine_id": it["medicine_id"],
+                "batch_number": it.get("batch_no"),
+                "batch_id": it.get("batch_id"),
+                "deducted_batches": it.get("deducted_batches", []),
+            }
+            for idx, it in enumerate(details)
+        ]
+        summary_meds = ", ".join(f"{it['name']} ({it['quantity_label']})" for it in details)
+        db.add(Invoice(
+            id=dispense_id,
+            invoice_number=dispense_id,
+            date=date_str,
+            time=time_str,
+            due_date=date_str,
+            invoice_type="Pharmacy",
+            stock_deducted=True,
+            patient_id=pat_id,
+            patient_name=pat_name,
+            items=invoice_line_items,
+            services=["Pharmacy Dispense / Medicines"],
+            medicines=details,
+            subtotal=subtotal,
+            discount=discount,
+            gross_total=subtotal,
+            # GST is included in MRP-based prices (see gst_amount on each line); keeping
+            # tax at 0 stops revenue reports from adding it a second time.
+            net_payable=net,
+            total=net,
+            amount_paid=net,
+            balance_due=0.0,
+            payment_mode=payment_mode,
+            payment_method=payment_mode,
+            payment_status="Paid",
+            summary_service=f"Pharmacy Dispense: {summary_meds}",
+            created_by_id=str(current_user.id),
+            created_by_name=staff_name,
+            created_by_role=current_user.role or "pharmacist",
+            received_by=staff_name,
+            notes=payload.notes or f"Prescription dispensed at OPD pharmacy counter. GST included: ₹{gst:.2f}",
+        ))
+        if net > 0:
+            db.add(Payment(
+                id=f"PAY-{dispense_id}",
+                invoice_id=dispense_id,
+                invoice_number=dispense_id,
+                patient_id=pat_id,
+                patient_name=pat_name,
+                amount=net,
+                method=payment_mode,
+                transaction_reference=f"REC-{dispense_id}",
+                date=date_str,
+                time=time_str,
+                status="Completed",
+                notes=f"Pharmacy sale {dispense_id}",
+                created_by_id=str(current_user.id),
+                created_by_name=staff_name,
+                created_by_role=current_user.role,
+                received_by=staff_name,
+            ))
 
-    # 1. Validate all items have sufficient stock
-    for item in payload.items:
-        med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == item.medicine_id).first()
-        if not med:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Medicine '{item.medicine_id}' not found")
-        _enrich_medicine(med)
+        # Build the response before COMMIT: reading the record after it would cost a
+        # new transaction (BEGIN + SELECT) just to get back what we already have.
+        db.flush()
+        response = DispensingRecordResponse.model_validate(record)
+        response.gst_included = gst
+        db.commit()
+        if txn_id:
+            _recent_dispense_txns[txn_id] = (time.monotonic(), dispense_id)
 
-        pack_sz = getattr(med, "pack_size", 1) or 1
-        unit_t = getattr(item, "unit_type", None) or "unit"
-        if item.units_to_deduct is not None and item.units_to_deduct > 0:
-            units_req = int(item.units_to_deduct)
-        elif unit_t == "strip":
-            units_req = int(float(item.quantity) * pack_sz)
-        else:
-            units_req = int(float(item.quantity))
-
-        if (med.stock_qty or 0) < units_req:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Insufficient stock for '{med.name}'. Required: {units_req} units, Available: {med.stock_qty}",
-            )
-
-    # 2. Perform deductions and build dispensing item list
-    dispense_id = f"DSP-{datetime.utcnow().strftime('%Y%m%d')}-{int(datetime.utcnow().timestamp()) % 10000:04d}"
-
-    for item in payload.items:
-        med = db.query(Medicine).options(joinedload(Medicine.batches)).filter(Medicine.id == item.medicine_id).first()
-        prev_qty = med.stock_qty or 0
-        pack_sz = int(getattr(med, "pack_size", 1) or 1)
-        unit_t = getattr(item, "unit_type", None) or "unit"
-        pkg_desc = str(med.packaging_breakdown or "").lower()
-        is_strip = (pack_sz > 1) or ("strip" in pkg_desc) or (unit_t == "strip")
-
-        if is_strip and unit_t != "loose_unit":
-            rem_to_deduct = int(round(float(item.quantity) * pack_sz))
-        elif item.units_to_deduct is not None and item.units_to_deduct > 0:
-            rem_to_deduct = int(item.units_to_deduct)
-        else:
-            rem_to_deduct = int(round(float(item.quantity)))
-
-        allocated_batches = []
-
-        if item.batch_id:
-            b = db.query(MedicineBatch).filter(MedicineBatch.id == str(item.batch_id)).with_for_update().first()
-            if not b:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch ID '{item.batch_id}' not found for medicine '{med.name}'")
-            if (b.batch_quantity or 0) < rem_to_deduct:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient stock for '{med.name}' in batch '{b.batch_number}'. Available: {b.batch_quantity}, Requested: {rem_to_deduct}")
-            allocated_batches.append((b, rem_to_deduct))
-        elif item.batch_no:
-            b = db.query(MedicineBatch).filter(MedicineBatch.medicine_id == med.id, MedicineBatch.batch_number == str(item.batch_no).strip()).with_for_update().first()
-            if not b:
-                b = db.query(MedicineBatch).filter(MedicineBatch.batch_number == str(item.batch_no).strip()).with_for_update().first()
-            if not b:
-                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch '{item.batch_no}' not found for medicine '{med.name}'")
-            if (b.batch_quantity or 0) < rem_to_deduct:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient stock for '{med.name}' in batch '{b.batch_number}'. Available: {b.batch_quantity}, Requested: {rem_to_deduct}")
-            allocated_batches.append((b, rem_to_deduct))
-        else:
-            # FEFO among active unexpired batches
-            today = date.today()
-            candidate_batches = db.query(MedicineBatch).filter(
-                MedicineBatch.medicine_id == med.id,
-                MedicineBatch.batch_quantity > 0,
-            ).order_by(MedicineBatch.expiry_date.asc().nullslast()).with_for_update().all()
-
-            non_expired = [b for b in candidate_batches if not b.expiry_date or b.expiry_date >= today]
-            batches_to_use = non_expired if non_expired else candidate_batches
-            total_avail = sum(b.batch_quantity or 0 for b in batches_to_use)
-            if total_avail < rem_to_deduct:
-                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Insufficient stock for '{med.name}'. Required: {rem_to_deduct}, Available: {total_avail}")
-
-            for b in batches_to_use:
-                if rem_to_deduct <= 0:
-                    break
-                avail = b.batch_quantity or 0
-                if avail <= 0:
-                    continue
-                take = min(rem_to_deduct, avail)
-                allocated_batches.append((b, take))
-                rem_to_deduct -= take
-
-        dispensed_batch_nos = []
-        deducted_meta = []
-        for b, take in allocated_batches:
-            b.batch_quantity = max(0, (b.batch_quantity or 0) - take)
-            if is_strip and pack_sz > 1:
-                b_strips = b.batch_quantity // pack_sz
-                b_loose = b.batch_quantity % pack_sz
-                b.packaging_breakdown = f"{b_strips} strips + {b_loose}"
-
-            p_cost = float(b.purchase_price or 0.0)
-            p_mrp = float(b.selling_price or b.mrp or 0.0)
-            mult = _calculate_strips_multiplier(
-                b.packaging_breakdown or med.packaging_breakdown,
-                b.batch_quantity,
-                b.pack_size or med.pack_size or 1,
-            )
-            b.total_cost = round(mult * p_cost, 2)
-            b.total_mrp = round(mult * p_mrp, 2)
-            b.margin_percent = round(((b.total_mrp - b.total_cost) / b.total_mrp * 100), 2) if b.total_mrp > 0 else 0.0
-            if b.total_quantity <= 0:
-                b.stock_status = "Out of Stock"
-            elif b.total_quantity <= (b.minimum_stock_level or 20):
-                b.stock_status = "Low Stock"
-            else:
-                b.stock_status = "Active"
-
-            dispensed_batch_nos.append(b.batch_number)
-            deducted_meta.append({
-                "batch_id": b.id,
-                "batch_number": b.batch_number,
-                "quantity": take,
-                "medicine_id": med.id,
-                "unit_cost": p_cost,
-                "unit_mrp": p_mrp,
-            })
-
-        _enrich_medicine(med)
-
-        u_price = item.unit_price if item.unit_price is not None else (med.unit_price or 0.0)
-        # Strip rule: for strip items, if billed by strip multiply quantity with unit_price; if billed by units multiply (qty/pack_size) with unit_price
-        if unit_t == "strip":
-            item_total = round(float(item.quantity) * u_price, 2)
-        elif is_strip and pack_sz > 1:
-            item_total = round((float(item.quantity) / pack_sz) * u_price, 2)
-        else:
-            item_total = round(float(item.quantity) * u_price, 2)
-
-        total_bill += item_total
-
-        batch_str = ", ".join(dispensed_batch_nos) if dispensed_batch_nos else (med.batch_no or "BAT-001")
-        dispensed_items_detail.append({
-            "medicine_id": med.id,
-            "name": med.name,
-            "strength": med.strength,
-            "dosage_form": med.dosage_form,
-            "batch_no": batch_str,
-            "batch_id": allocated_batches[0][0].id if allocated_batches else None,
-            "quantity": item.quantity,
-            "unit_price": u_price,
-            "total_price": item_total,
-            "deducted_batches": deducted_meta,
-        })
-
-        # Log movement
-        mov = StockMovement(
-            id=f"MOV-{int(datetime.utcnow().timestamp())}-{med.id}",
-            medicine_id=med.id,
-            medicine_name=med.name,
-            movement_type="Dispensed / Sale",
-            quantity_change=-item.quantity,
-            previous_stock=prev_qty,
-            new_stock=med.stock_qty,
-            batch_no=batch_str,
-            reference_no=dispense_id,
-            notes=f"Dispensed / Sold to: {pat_name}",
-            performed_by=current_user.full_name or "Pharmacist",
-        )
-        db.add(mov)
-
-    discount = payload.discount_amount or 0.0
-    net_paid = max(0.0, total_bill - discount)
-
-    record = DispensingRecord(
-        id=dispense_id,
-        patient_id=pat_id,
-        patient_name=pat_name,
-        doctor_name=doc_name,
-        items=dispensed_items_detail,
-        total_amount=round(total_bill, 2),
-        discount_amount=round(discount, 2),
-        net_paid=round(net_paid, 2),
-        payment_mode=payload.payment_mode or "Cash",
-        notes=payload.notes or "Prescription / Counter sale dispensed at OPD pharmacy counter",
-    )
-    db.add(record)
-
-    # Automatically create a matching Pharmacy Invoice for Billing & Payment history
-    from app.models.billing import Invoice
-    from datetime import timezone
-    ist = timezone(timedelta(hours=5, minutes=30))
-    now_ist = datetime.now(ist)
-    date_str = now_ist.strftime("%Y-%m-%d")
-    time_str = now_ist.strftime("%I:%M %p")
-
-    invoice_line_items = [
-        {
-            "id": idx + 1,
-            "description": f"{it['name']} {it.get('strength', '')} ({it.get('batch_no', '')})".strip(),
-            "category": "Pharmacy",
-            "quantity": it["quantity"],
-            "unitPrice": it["unit_price"],
-            "discount": 0,
-            "total": it["total_price"],
-            "medicine_id": it["medicine_id"],
-            "batch_number": it.get("batch_no"),
-            "batch_id": it.get("batch_id"),
-            "deducted_batches": it.get("deducted_batches", []),
-        }
-        for idx, it in enumerate(dispensed_items_detail)
-    ]
-    summary_meds = ", ".join([f"{it['name']} ({it['quantity']})" for it in dispensed_items_detail])
-
-    inv = Invoice(
-        id=dispense_id,
-        invoice_number=dispense_id,
-        date=date_str,
-        time=time_str,
-        due_date=date_str,
-        invoice_type="Pharmacy",
-        stock_deducted=True,
-        patient_id=pat_id,
-        patient_name=pat_name,
-        items=invoice_line_items,
-        services=["Pharmacy Dispense / Medicines"],
-        medicines=dispensed_items_detail,
-        subtotal=round(total_bill, 2),
-        discount=round(discount, 2),
-        gross_total=round(total_bill, 2),
-        net_payable=round(net_paid, 2),
-        total=round(net_paid, 2),
-        amount_paid=round(net_paid, 2),
-        balance_due=0.0,
-        payment_mode=payload.payment_mode or "Cash",
-        payment_method=payload.payment_mode or "Cash",
-        payment_status="Paid",
-        summary_service=f"Pharmacy Dispense: {summary_meds}",
-        created_by_role="pharmacist",
-        received_by="Staff Pharmacist",
-        notes=payload.notes or "Prescription dispensed at OPD pharmacy counter",
-    )
-    db.add(inv)
-
-    db.commit()
-    db.refresh(record)
     fast_cache.invalidate_prefix("pharmacy")
     fast_cache.invalidate_prefix("dashboard")
     fast_cache.invalidate_prefix("billing")
-    return record
+    return response
 
 
 @router.post("/import")
 @router.post("/medicines/import")
-async def import_medicines(
+def import_medicines(
     file: UploadFile = File(...),
     preview_only: bool = Query(False),
     db: Session = Depends(get_db),
@@ -1604,7 +2093,9 @@ async def import_medicines(
     Supports preview mode, validation, duplicate prevention, and idempotent batch reconciliation.
     """
     filename = (file.filename or "").lower()
-    contents = await file.read()
+    # A plain `def` endpoint runs in the thread pool, so the database work below
+    # (hundreds of round trips for a big file) no longer blocks other requests.
+    contents = file.file.read()
     
     parsed_rows = []
     
@@ -2091,8 +2582,9 @@ async def import_medicines(
                 created_at=datetime.utcnow(),
                 updated_at=datetime.utcnow(),
             )
+            # No flush per row: the new medicines and batches go out together at commit
+            # as a few multi-row INSERTs instead of one round trip per row.
             db.add(med)
-            db.flush()
             med_lookup[c_k] = med
             med_lookup[r["name"].strip().upper()] = med
             if r.get("code"):

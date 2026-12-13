@@ -44,7 +44,7 @@ import {
   UserX,
 } from 'lucide-react';
 
-import { useApp } from '@/context/AppContext';
+import { useAuth, useUI, useClinicData } from '@/context/AppContext';
 import {
   getAppointments,
   getPatients,
@@ -53,6 +53,7 @@ import {
   getMedicines,
   getLabTests,
   createConsultation,
+  updateConsultation,
   getConsultations,
   getPatientConsultationHistory,
   changeConsultationPatient,
@@ -61,10 +62,16 @@ import {
   calculateDaysLeft,
 } from '@/services/api';
 
-import PrescriptionPrintModal from '@/components/consultation/PrescriptionPrintModal';
-import ConsultationHistoryDrawer from '@/components/consultation/ConsultationHistoryDrawer';
-import ChangePatientModal from '@/components/consultation/ChangePatientModal';
 
+import { onClinicDataChange } from '@/services/realtime';
+import { dosageError } from '@/services/dosage';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const PrescriptionPrintModal = dynamic(() => import('@/components/consultation/PrescriptionPrintModal'), { ssr: false, loading: () => null });
+const ConsultationHistoryDrawer = dynamic(() => import('@/components/consultation/ConsultationHistoryDrawer'), { ssr: false, loading: () => null });
+const CompletedConsultationActions = dynamic(() => import('@/components/consultation/CompletedConsultationActions'), { ssr: false, loading: () => null });
+const ChangePatientModal = dynamic(() => import('@/components/consultation/ChangePatientModal'), { ssr: false, loading: () => null });
 // Common quick complaint suggestions for OPD speed
 const COMMON_COMPLAINTS = [
   'Fever with chills (3 days)',
@@ -139,12 +146,9 @@ function ConsultationContent() {
   const patientIdParam = searchParams?.get('patient_id') || searchParams?.get('patient');
   const consultationIdParam = searchParams?.get('id');
 
-  const {
-    user: currentUser,
-    refreshDashboardData,
-    scheduleFollowUp,
-    latestFollowUp,
-  } = useApp() || {};
+  const { user: currentUser, hasPermission } = useAuth();
+  const { scheduleFollowUp, latestFollowUp } = useUI();
+  const { refreshDashboardData } = useClinicData();
 
   // Primary State
   const [appointment, setAppointment] = useState(null);
@@ -205,6 +209,10 @@ function ConsultationContent() {
   // Consultation Form Fields
   const [consultationId, setConsultationId] = useState(null);
   const [consultationStatus, setConsultationStatus] = useState('draft'); // 'draft' | 'completed'
+  // A completed consultation is read-only until the doctor chooses Edit Consultation.
+  const [isEditingCompleted, setIsEditingCompleted] = useState(false);
+  const isCompletedConsultation = consultationStatus === 'completed' && Boolean(consultationId);
+  const clinicalLocked = isCompletedConsultation && !isEditingCompleted;
 
   // B. Chief Complaints
   const [complaints, setComplaints] = useState('');
@@ -254,6 +262,18 @@ function ConsultationContent() {
 
   // F. Treatment & E-Prescription
   const [prescriptions, setPrescriptions] = useState([]);
+  // Doses already saved on the open record; like the server, only new or changed ones are checked.
+  const savedDosagesRef = useRef(new Set());
+  useEffect(() => {
+    savedDosagesRef.current = new Set(prescriptions.map((p) => String(p.dosage)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consultationId]);
+  const doseProblem = (med) => (savedDosagesRef.current.has(String(med.dosage)) ? null : dosageError(med.dosage));
+  const reportDoseProblem = () => {
+    const bad = prescriptions.find((p) => doseProblem(p));
+    if (bad) showToast(`Dosage "${bad.dosage}" for ${bad.medicine_name}: ${doseProblem(bad)}.`, 'error');
+    return Boolean(bad);
+  };
 
   // Medicine Autocomplete / Search
   const [medSearchQuery, setMedSearchQuery] = useState('');
@@ -446,6 +466,7 @@ function ConsultationContent() {
     }
 
     setConsultationId(null);
+    setIsEditingCompleted(false);
     setConsultationStatus(targetApt.status === 'Completed' ? 'completed' : 'draft');
     const rawComplaint = targetApt.chief_complaint || targetApt.notes || '';
     const isInvoiceMetadata = (
@@ -781,6 +802,7 @@ function ConsultationContent() {
           setPatient(firstPt);
           setAppointment(null);
           setConsultationId(null);
+          setIsEditingCompleted(false);
           setConsultationStatus('draft');
           setComplaints('');
           setDiagnosisPrimary(firstPt.diagnosis || '');
@@ -831,6 +853,15 @@ function ConsultationContent() {
       }
     };
 
+    // Reload the queue on any change anywhere (debounced; replaces 30s polling).
+    const unsubscribeChanges = onClinicDataChange(() => {
+      if (!isSubscribed) return;
+      const targetDocId = consultingDoctor?.id || selectedDoctorId;
+      if (targetDocId) loadTodayQueueForDoctor(targetDocId, true);
+      refreshAllConsultations(true);
+    });
+
+    // New-patient toast for this doctor (data reload is handled above).
     const handleRealtimeUpdate = (e) => {
       if (!isSubscribed) return;
       const detail = e.detail || {};
@@ -843,11 +874,6 @@ function ConsultationContent() {
         detail.doctor_id === targetDocId;
 
       if (isForDoctor) {
-        if (targetDocId) {
-          loadTodayQueueForDoctor(targetDocId, true);
-        }
-        refreshAllConsultations(true);
-
         if (e.type === 'clinic:appointment_created') {
           const ptName = detail?.patient_name || 'Patient';
           const tok = detail?.token || '#' + (detail?.serial_no || '');
@@ -858,19 +884,6 @@ function ConsultationContent() {
 
     window.addEventListener('clinic:doctor_updated', handleDoctorUpdated);
     window.addEventListener('clinic:appointment_created', handleRealtimeUpdate);
-    window.addEventListener('clinic:appointment_updated', handleRealtimeUpdate);
-    window.addEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
-    window.addEventListener('clinic:consultation_saved', handleRealtimeUpdate);
-
-    // SSE handles normal updates; use a low-frequency foreground fallback.
-    const pollInterval = setInterval(() => {
-      if (!isSubscribed || document.visibilityState !== 'visible') return;
-      const targetDocId = consultingDoctor?.id || selectedDoctorId;
-      if (targetDocId) {
-        loadTodayQueueForDoctor(targetDocId);
-      }
-      refreshAllConsultations();
-    }, 30000);
 
     // Immediate sync on tab focus or visibility change
     const handleVisibilityOrFocus = async () => {
@@ -888,18 +901,13 @@ function ConsultationContent() {
       refreshAllConsultations();
     };
 
-    window.addEventListener('focus', handleVisibilityOrFocus);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
 
     return () => {
       isSubscribed = false;
+      unsubscribeChanges();
       window.removeEventListener('clinic:doctor_updated', handleDoctorUpdated);
       window.removeEventListener('clinic:appointment_created', handleRealtimeUpdate);
-      window.removeEventListener('clinic:appointment_updated', handleRealtimeUpdate);
-      window.removeEventListener('clinic:appointment_deleted', handleRealtimeUpdate);
-      window.removeEventListener('clinic:consultation_saved', handleRealtimeUpdate);
-      clearInterval(pollInterval);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [consultingDoctor?.id, selectedDoctorId, loadTodayQueueForDoctor, refreshAllConsultations]);
@@ -1140,6 +1148,7 @@ function ConsultationContent() {
       showToast('Cannot save consultation: No patient is selected.', 'error');
       return;
     }
+    if (reportDoseProblem()) return;
 
     setIsSaving(true);
     try {
@@ -1248,6 +1257,76 @@ function ConsultationContent() {
     }
   };
 
+  // Doctors may edit only their own completed consultations; admins any (the server enforces both).
+  const canEditCompletedConsultation = useMemo(() => {
+    if (!hasPermission || !hasPermission('consultations:edit')) return false;
+    const isDoctorUser =
+      (currentUser?.role || '').toLowerCase() === 'doctor' ||
+      (currentUser?.role_name || '').toLowerCase() === 'doctor';
+    if (!isDoctorUser || currentUser?.is_super_admin) return true;
+    // The consultation belongs to its appointment's doctor (kept in sync on every edit),
+    // not to whoever's console is open.
+    const ownerDoctorId = appointment?.doctor_id || appointment?.doctorId || consultingDoctor?.id;
+    return !currentUser?.doctor_id || !ownerDoctorId || currentUser.doctor_id === ownerDoctorId;
+  }, [hasPermission, currentUser, appointment, consultingDoctor]);
+
+  // Correct a completed consultation without reopening it. Only the clinical fields are sent;
+  // the server keeps it completed and records each changed field with the reason.
+  // Invoices, payments, dispensed stock and booked follow-up appointments are not touched.
+  const handleSaveCompletedEdit = async (reason) => {
+    if (!consultationId || reportDoseProblem()) return false;
+    setIsSaving(true);
+    try {
+      const secondaryList = (typeof diagnosisSecondary === 'string'
+        ? diagnosisSecondary.split(',')
+        : Array.isArray(diagnosisSecondary)
+        ? diagnosisSecondary
+        : []
+      )
+        .map((s) => String(s).trim())
+        .filter(Boolean);
+      const saved = await updateConsultation(consultationId, {
+        chief_complaints: complaints,
+        vitals,
+        examination,
+        investigations,
+        diagnosis: { primary: diagnosisPrimary, secondary: secondaryList, notes: diagnosisNotes },
+        prescriptions,
+        advice,
+        follow_up: {
+          enabled: followUpEnabled,
+          period_days: Number(followUpDays),
+          date: followUpEnabled ? followUpDate : null,
+          instructions: followUpNotes,
+        },
+        edit_reason: reason,
+      });
+      setIsEditingCompleted(false);
+      setConsultationStatus(saved?.status || 'completed');
+      showToast(`Consultation #${consultationId} updated. The change is saved in its edit history.`, 'success');
+      if (patient?.id) {
+        getPatientConsultationHistory(patient.id)
+          .then((hist) => setHistoryList(hist || []))
+          .catch(() => {});
+      }
+      refreshAllConsultations(true);
+      return true;
+    } catch (err) {
+      showToast(err.message || 'Failed to save the changes.', 'error');
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  // Discard unsaved corrections by reloading the saved consultation.
+  const handleCancelCompletedEdit = async () => {
+    setIsEditingCompleted(false);
+    if (appointment?.id) {
+      await selectAppointmentFromQueue(appointment);
+    }
+  };
+
   // Close Prescription Print Modal & Finish/Close Consultation
   const handleClosePrintModal = async () => {
     setIsPrintModalOpen(false);
@@ -1287,7 +1366,7 @@ function ConsultationContent() {
       await refreshAllConsultations();
       if (typeof refreshDashboardData === 'function') {
         try {
-          await refreshDashboardData();
+          refreshDashboardData();
         } catch (_) {}
       }
 
@@ -1310,6 +1389,7 @@ function ConsultationContent() {
         setAppointment(null);
         setPatient(null);
         setConsultationId(null);
+        setIsEditingCompleted(false);
         setConsultationStatus('draft');
         setComplaints('');
         setDiagnosisPrimary('');
@@ -1405,6 +1485,7 @@ function ConsultationContent() {
       setSelectedLabTests([]);
       setInvestigationNotes('');
       setConsultationId(null);
+      setIsEditingCompleted(false);
       setConsultationStatus('draft');
 
       // Sync vitals from new patient if available, else standard baseline
@@ -1450,6 +1531,7 @@ function ConsultationContent() {
     setPatient(null);
     setAppointment(null);
     setConsultationId(null);
+    setIsEditingCompleted(false);
     setConsultationStatus('draft');
     setComplaints('');
     setDiagnosisPrimary('');
@@ -1474,7 +1556,8 @@ function ConsultationContent() {
       patient_age: patient?.age,
       patient_gender: patient?.gender,
       patient_phone: patient?.mobile,
-      doctor_name: consultingDoctor?.name || currentUser?.full_name || 'Dr. Abhishek Anand',
+      doctor_id: consultingDoctor?.id || appointment?.doctor_id || appointment?.doctorId || null,
+      doctor_name: consultingDoctor?.name || appointment?.doctor_name || appointment?.doctorName || '',
       chief_complaints: complaints,
       vitals,
       examination,
@@ -1489,6 +1572,7 @@ function ConsultationContent() {
         )
           .map((s) => String(s).trim())
           .filter(Boolean),
+        notes: diagnosisNotes,
       },
       prescriptions,
       advice,
@@ -1503,13 +1587,14 @@ function ConsultationContent() {
     consultationId,
     patient,
     consultingDoctor,
-    currentUser,
+    appointment,
     complaints,
     vitals,
     examination,
     investigations,
     diagnosisPrimary,
     diagnosisSecondary,
+    diagnosisNotes,
     prescriptions,
     advice,
     followUpEnabled,
@@ -1676,7 +1761,8 @@ function ConsultationContent() {
       setConsultationId(row.consultationObj.id);
       setTablePrintConsultation(row.consultationObj);
       const matchedDoc = (allDoctors || []).find((d) => d.id === row.doctorId || d.name === row.doctorName);
-      setTablePrintDoctor(matchedDoc || { id: row.doctorId, name: row.doctorName || 'Dr. Abhishek Anand', specialization: row.doctorSpecialty || 'Pediatric Surgery' });
+      // The print dialog reads the doctor (letterhead, qualifications) by the record's doctor_id itself.
+      setTablePrintDoctor(matchedDoc || { id: row.doctorId, name: row.doctorName });
       const matchedPt = (patientsDb || []).find((p) => p.id === row.patientId || p.name === row.patientName);
       setTablePrintPatient(matchedPt || { id: row.patientId, name: row.patientName, mobile: row.patientPhone });
       setIsPrintModalOpen(true);
@@ -2623,6 +2709,31 @@ function ConsultationContent() {
             )}
           </div>
 
+          {isCompletedConsultation && (
+            <div
+              className={`rounded-xl border px-4 py-2.5 text-xs font-bold flex items-center gap-2 ${
+                isEditingCompleted
+                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                  : 'bg-emerald-50 border-emerald-300 text-emerald-950'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              {isEditingCompleted ? (
+                <span>
+                  Editing a completed consultation. It stays completed; invoices, payments, dispensed stock and
+                  already-booked follow-up appointments are not changed. Give a reason and press Save Changes.
+                </span>
+              ) : (
+                <span>
+                  This consultation is finalized and read-only.
+                  {canEditCompletedConsultation ? ' Use Edit Consultation to correct it.' : ''}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Clinical sections: read-only while a completed consultation is not being edited. */}
+          <fieldset disabled={clinicalLocked} className="space-y-4 min-w-0 m-0 p-0 border-0">
           {/* ========================================================================= */}
           {/* SECTION B – PATIENT COMPLAINTS                                            */}
           {/* ========================================================================= */}
@@ -3314,8 +3425,15 @@ function ConsultationContent() {
                             type="text"
                             value={med.dosage}
                             onChange={(e) => handleUpdateMedicine(idx, 'dosage', e.target.value)}
-                            className="w-full px-2 py-1 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                            placeholder="e.g. 0.5 tablet"
+                            aria-invalid={Boolean(doseProblem(med))}
+                            className={`w-full px-2 py-1 text-xs font-bold text-black border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] ${
+                              doseProblem(med) ? 'border-rose-500' : 'border-slate-300'
+                            }`}
                           />
+                          {doseProblem(med) && (
+                            <p className="text-[10px] font-bold text-rose-600 mt-0.5">{doseProblem(med)}</p>
+                          )}
                         </td>
 
                         {/* Frequency */}
@@ -3603,6 +3721,8 @@ function ConsultationContent() {
             )}
           </div>
 
+          </fieldset>
+
           {/* ========================================================================= */}
           {/* BOTTOM ACTIONS BAR (STICKY FOOTER)                                        */}
           {/* ========================================================================= */}
@@ -3622,54 +3742,69 @@ function ConsultationContent() {
                 </span>
               </div>
 
-              <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto">
-                {/* Save Draft */}
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={() => handleSaveConsultation('draft')}
-                  className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <Save className="w-4 h-4 stroke-[2.5]" />
-                  <span>{isSaving ? 'Saving...' : 'Save Draft'}</span>
-                </button>
-
-                {/* Print E-Prescription */}
-                <button
-                  type="button"
-                  onClick={() => setIsPrintModalOpen(true)}
-                  className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
-                  title="Print prescription"
-                >
-                  <Printer className="w-4 h-4 stroke-[2.5]" />
-                  <span className="hidden xs:inline">Print Prescription</span>
-                  <span className="xs:hidden">Print Rx</span>
-                </button>
-
-                {/* Complete Consultation */}
-                <button
-                  type="button"
-                  disabled={isSaving}
-                  onClick={handleCompleteAndPrint}
-                  className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                  <span className="hidden xs:inline">{isSaving ? 'Finalizing...' : 'Complete & Generate Rx'}</span>
-                  <span className="xs:hidden">{isSaving ? 'Saving...' : 'Complete Rx'}</span>
-                </button>
-
-                {/* Finish Consultation Button if already completed */}
-                {consultationStatus === 'completed' && (
+              {isCompletedConsultation ? (
+                <CompletedConsultationActions
+                  consultationId={consultationId}
+                  isEditing={isEditingCompleted}
+                  canEdit={canEditCompletedConsultation}
+                  canViewHistory={Boolean(hasPermission && hasPermission('consultations:view'))}
+                  isSaving={isSaving}
+                  onStartEdit={() => setIsEditingCompleted(true)}
+                  onCancelEdit={handleCancelCompletedEdit}
+                  onSaveEdit={handleSaveCompletedEdit}
+                  onPrint={() => setIsPrintModalOpen(true)}
+                  onFinish={handleClosePrintModal}
+                />
+              ) : (
+                <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap sm:flex-nowrap w-full sm:w-auto">
+                  {/* Save Draft */}
                   <button
                     type="button"
-                    onClick={handleClosePrintModal}
-                    className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-black shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                    disabled={isSaving}
+                    onClick={() => handleSaveConsultation('draft')}
+                    className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs font-bold transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                  >
+                    <Save className="w-4 h-4 stroke-[2.5]" />
+                    <span>{isSaving ? 'Saving...' : 'Save Draft'}</span>
+                  </button>
+
+                  {/* Print E-Prescription */}
+                  <button
+                    type="button"
+                    onClick={() => setIsPrintModalOpen(true)}
+                    className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-[#087E80] text-xs font-black transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
+                    title="Print prescription"
+                  >
+                    <Printer className="w-4 h-4 stroke-[2.5]" />
+                    <span className="hidden xs:inline">Print Prescription</span>
+                    <span className="xs:hidden">Print Rx</span>
+                  </button>
+
+                  {/* Complete Consultation */}
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleCompleteAndPrint}
+                    className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 sm:gap-2 px-3.5 sm:px-5 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs sm:text-sm font-black shadow-sm transition-all cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-                    <span>Finish</span>
+                    <span className="hidden xs:inline">{isSaving ? 'Finalizing...' : 'Complete & Generate Rx'}</span>
+                    <span className="xs:hidden">{isSaving ? 'Saving...' : 'Complete Rx'}</span>
                   </button>
-                )}
-              </div>
+
+                  {/* Finish Consultation Button if already completed */}
+                  {consultationStatus === 'completed' && (
+                    <button
+                      type="button"
+                      onClick={handleClosePrintModal}
+                      className="flex-1 sm:flex-initial justify-center flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-black shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
+                      <span>Finish</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
             </div>
@@ -3682,6 +3817,14 @@ function ConsultationContent() {
         isOpen={isPrintModalOpen}
         onClose={handleClosePrintModal}
         consultation={tablePrintConsultation || consultationObjectForPrint}
+        // A completed consultation in the console prints its saved record, so saved edits show and
+        // unsaved ones don't. Drafts print what is on screen.
+        savedConsultationId={!tablePrintConsultation && isCompletedConsultation ? consultationId : null}
+        notice={
+          !tablePrintConsultation && isCompletedConsultation && isEditingCompleted
+            ? 'Printing the saved consultation. Unsaved edits are not included until you save them.'
+            : ''
+        }
         patient={tablePrintPatient || patient}
         doctor={tablePrintDoctor || consultingDoctor}
       />
@@ -3693,14 +3836,10 @@ function ConsultationContent() {
         patient={patient}
         onPrintPrescription={(record) => {
           setTablePrintConsultation(record);
-          const matchedDoc = (allDoctors || []).find((d) => d.id === record.doctor_id || d.name === record.doctor_name) || consultingDoctor;
-          setTablePrintDoctor({
-            name: record.doctor_name || matchedDoc?.name || consultingDoctor?.name || 'Dr. Abhishek Anand',
-            specialization: matchedDoc?.specialization || 'Pediatric Surgery',
-            qualifications: matchedDoc?.qualifications || 'MBBS, MD',
-            letterhead_image: matchedDoc?.letterhead_image || matchedDoc?.letterheadImage || '',
-            letterheadImage: matchedDoc?.letterhead_image || matchedDoc?.letterheadImage || '',
-          });
+          // The record's own doctor, never the console's: the print dialog loads its letterhead
+          // and qualifications with getDoctorById(record.doctor_id).
+          const matchedDoc = (allDoctors || []).find((d) => d.id === record.doctor_id);
+          setTablePrintDoctor(matchedDoc || { id: record.doctor_id, name: record.doctor_name });
           setTablePrintPatient(patient);
           setIsHistoryDrawerOpen(false);
           setIsPrintModalOpen(true);

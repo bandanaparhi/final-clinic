@@ -15,8 +15,7 @@ import {
   ShieldCheck,
   Scale,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
-import { mockDoctors } from '@/data/mockDoctors';
+import { useClinicData } from '@/context/AppContext';
 import { getDoctors } from '@/services/api';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
@@ -59,8 +58,8 @@ const calculateAgeFromDob = (dobStr) => {
 };
 
 export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
-  const { addClient } = useApp();
-  const [doctorsList, setDoctorsList] = useState(mockDoctors);
+  const { addClient } = useClinicData();
+  const [doctorsList, setDoctorsList] = useState([]);
 
   const [formData, setFormData] = useState({
     firstName: '',
@@ -77,8 +76,8 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
     address: '',
     city: '',
     pincode: '',
-    doctor: mockDoctors[0]?.name || 'Dr. jiyu',
-    department: mockDoctors[0]?.specialization || 'Dermatology',
+    doctor: '',
+    department: '',
     chiefComplaint: '',
     allergies: 'None reported',
     medicalHistory: '',

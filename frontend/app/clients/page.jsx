@@ -4,21 +4,24 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Download, CalendarPlus, UserPlus } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useUI, useClinicData } from '@/context/AppContext';
 import ClientStats from '@/components/clients/ClientStats';
 import ClientToolbar from '@/components/clients/ClientToolbar';
 import ClientsTable from '@/components/clients/ClientsTable';
-import ClientDetailsDrawer from '@/components/clients/ClientDetailsDrawer';
-import EditClientDrawer from '@/components/clients/EditClientDrawer';
 import DeleteClientDialog from '@/components/clients/DeleteClientDialog';
+import ClientsPagination from '@/components/clients/ClientsPagination';
+import usePatientsPage from '@/components/clients/usePatientsPage';
+import { getPatientsPage } from '@/services/api';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const ClientDetailsDrawer = dynamic(() => import('@/components/clients/ClientDetailsDrawer'), { ssr: false, loading: () => null });
+const EditClientDrawer = dynamic(() => import('@/components/clients/EditClientDrawer'), { ssr: false, loading: () => null });
 
 export default function ClientsPage() {
-  const {
-    clients,
-    searchQuery,
-    user: currentUser,
-    jobs,
-  } = useApp();
+  const { user: currentUser } = useAuth();
+  const { searchQuery } = useUI();
+  const { clients, jobs } = useClinicData();
 
   const [searchTerm, setSearchTerm] = useState('');
 
@@ -54,28 +57,34 @@ export default function ClientsPage() {
     });
   }, [clients, isDoctor, doctorId, cleanDocName, jobs]);
 
+  // Summary cards use the shared list; the table is paged and searched on the server
+  // (the server already limits a doctor to their own patients).
   const baseClients = isDoctor ? doctorPatients : clients;
 
-  // Combined search filtering
   const activeSearch = searchTerm || searchQuery || '';
-
-  const filteredClients = baseClients.filter((client) => {
-    if (!activeSearch.trim()) return true;
-    const q = activeSearch.toLowerCase();
-    return (
-      (client.name && client.name.toLowerCase().includes(q)) ||
-      (client.mobile && client.mobile.includes(q)) ||
-      (client.id && client.id.toLowerCase().includes(q)) ||
-      (client.department && client.department.toLowerCase().includes(q)) ||
-      (client.type && client.type.toLowerCase().includes(q)) ||
-      (client.doctor && client.doctor.toLowerCase().includes(q)) ||
-      (client.address && client.address.toLowerCase().includes(q))
-    );
-  });
+  const registry = usePatientsPage(activeSearch);
+  const [isExporting, setIsExporting] = useState(false);
 
   // Export Patients to CSV
-  const handleExportCSV = () => {
-    if (!filteredClients || filteredClients.length === 0) return;
+  // Exports every patient matching the search, not just the page on screen.
+  const handleExportCSV = async () => {
+    if (isExporting || registry.total === 0) return;
+    setIsExporting(true);
+    let filteredClients = [];
+    try {
+      for (let offset = 0; ; offset += 200) {
+        const { items } = await getPatientsPage({ search: activeSearch, limit: 200, offset });
+        filteredClients = filteredClients.concat(items);
+        if (items.length < 200) break;
+      }
+    } catch (err) {
+      console.error('Patient export failed:', err);
+      alert("Couldn't export patients. Please try again.");
+      return;
+    } finally {
+      setIsExporting(false);
+    }
+    if (filteredClients.length === 0) return;
     const headers = [
       'UHID',
       'Patient Name',
@@ -172,7 +181,27 @@ export default function ClientsPage() {
         />
 
         {/* Dense Clients Table */}
-        <ClientsTable clients={filteredClients} isDoctor={isDoctor} />
+        {registry.error ? (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
+            <span>Couldn&apos;t load patients · {registry.error}</span>
+            <button type="button" onClick={registry.reload} className="font-bold underline cursor-pointer">
+              Retry
+            </button>
+          </div>
+        ) : registry.isLoading && registry.items.length === 0 ? (
+          <div className="h-40 rounded-xl border border-slate-200 bg-white animate-pulse" />
+        ) : (
+          <ClientsTable clients={registry.items} isDoctor={isDoctor} />
+        )}
+        <ClientsPagination
+          page={registry.page}
+          pageCount={registry.pageCount}
+          pageSize={registry.pageSize}
+          total={registry.total}
+          itemsOnPage={registry.items.length}
+          onPageChange={registry.setPage}
+          isLoading={registry.isLoading}
+        />
 
         {/* Action Drawers and Dialogs */}
         <ClientDetailsDrawer />

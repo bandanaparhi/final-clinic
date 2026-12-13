@@ -2,11 +2,8 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Pen, Save, Calendar, Clock, Stethoscope } from 'lucide-react';
-import {
-  mockDoctorsList,
-  followUpTypesList,
-  followUpStatusesList,
-} from '@/data/mockFollowUps';
+import { followUpTypesList, followUpStatusesList } from '@/data/options';
+import { useClinicData } from '@/context/AppContext';
 
 export default function EditFollowUpModal({
   followUp,
@@ -14,6 +11,8 @@ export default function EditFollowUpModal({
   onClose,
   onSave,
 }) {
+  // Real doctors from the clinic database (no sample doctors).
+  const { doctors: doctorOptions = [] } = useClinicData();
   const [formData, setFormData] = useState(null);
 
   useEffect(() => {
@@ -44,7 +43,7 @@ export default function EditFollowUpModal({
 
   const handleDoctorChange = (e) => {
     const docId = e.target.value;
-    const doc = mockDoctorsList.find((d) => d.id === docId);
+    const doc = doctorOptions.find((d) => d.id === docId);
     if (doc) {
       setFormData((prev) => ({
         ...prev,
@@ -119,7 +118,7 @@ export default function EditFollowUpModal({
               onChange={handleDoctorChange}
               className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
             >
-              {mockDoctorsList.map((doc) => (
+              {doctorOptions.map((doc) => (
                 <option key={doc.id} value={doc.id}>
                   {doc.name} ({doc.specialization})
                 </option>

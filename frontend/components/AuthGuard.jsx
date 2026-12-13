@@ -4,7 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldAlert, ArrowLeft, Home, LogOut } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 
 // Route to permission module mapping
 const ROUTE_PERMISSION_MAP = [
@@ -29,7 +29,7 @@ const ROUTE_PERMISSION_MAP = [
 export default function AuthGuard({ children }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isAuthenticated, isAuthLoading, hasPermission, logout } = useApp();
+  const { user, isAuthenticated, isAuthLoading, hasPermission, logout } = useAuth();
 
   // Redirect to /login if unauthenticated and not loading
   useEffect(() => {

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
 from datetime import datetime, date, timezone, timedelta
@@ -6,21 +6,32 @@ from typing import Optional
 import re
 
 from app.db.session import get_db
+from app.core.medicine_sales import NON_SALE_STATUSES, analyse_invoice
+from app.db.parallel import run_parallel_reads, result_or_raise
 from app.models.patient import Patient
 from app.models.doctor import Doctor
 from app.models.appointment import Appointment
 from app.models.billing import Invoice
 from app.models.pharmacy import Medicine
 from app.models.auth import User
-from app.api.deps import require_permission
-from app.core.cache import fast_cache
+from app.api.deps import can_view_medicine_costs, require_permission
+from app.core.cache import fast_cache, READ_CACHE_TTL
 
+import threading
 import time
 
 router = APIRouter()
 
 METRICS_CACHE_KEY = "dashboard:metrics"
-METRICS_CACHE_TTL = 60.0  # seconds
+# Writes clear the cache immediately (SyncOnWriteMiddleware), so the TTL only
+# bounds staleness from changes made outside the API (scripts, SQL console).
+METRICS_CACHE_TTL = READ_CACHE_TTL
+
+# Invoices with these payment statuses are excluded from all revenue figures.
+VOID_PAYMENT_STATUSES = NON_SALE_STATUSES  # cancelled, refunded, draft (app/core/medicine_sales.py)
+
+_metrics_lock = threading.Lock()
+_last_good_metrics = None
 
 def safe_float(val, default=0.0):
     if val is None:
@@ -36,227 +47,14 @@ def safe_float(val, default=0.0):
 def invalidate_dashboard_cache():
     fast_cache.invalidate_prefix("dashboard")
 
-def get_fallback_dashboard_metrics(db: Session):
-    try:
-        db.rollback()
-    except Exception:
-        pass
-
-    try:
-        tot_pts = db.query(Patient).count()
-    except Exception:
-        tot_pts = 6
-
-    try:
-        tot_docs = db.query(Doctor).count()
-    except Exception:
-        tot_docs = 2
-
-    try:
-        tot_apts = db.query(Appointment).count()
-        all_apts = db.query(Appointment).all()
-    except Exception:
-        tot_apts = 4
-        all_apts = []
-
-    try:
-        all_invs = db.query(Invoice).all()
-        tot_invs = len(all_invs)
-    except Exception:
-        all_invs = []
-        tot_invs = 8
-
-    # Dynamically calculate totals from all invoices
-    doc_totals = {"Dr. Ananya Mohanty": 0.0, "Dr. Abhishek Anand": 0.0}
-    med_rev = 0.0
-    med_cost = 0.0
-    med_qty = 0
-    med_items_dict = {}
-    tot_revenue = 0.0
-    recep_cash_total = 0.0
-    pharma_cash_total = 0.0
-
-    for inv in all_invs:
-        net = safe_float(inv.net_payable or inv.total or 0.0)
-        tot_revenue += net
-        is_pharma = (
-            (inv.invoice_type or "").lower() in ("pharmacy", "medicines")
-            or (inv.id and str(inv.id).startswith("DSP-"))
-            or ((inv.created_by_role or "").lower() == "pharmacist")
-        )
-        is_cash = (inv.payment_method or inv.payment_mode or "").lower() == "cash"
-
-        if is_pharma:
-            med_rev += net
-            if is_cash:
-                pharma_cash_total += net
-            items = inv.items or inv.medicines or []
-            for it in items:
-                if not isinstance(it, dict):
-                    continue
-                name = (it.get("name") or it.get("description") or "Medicine").split("(")[0].strip()
-                qty = int(safe_float(it.get("quantity"), 1.0))
-                price = safe_float(it.get("total") or it.get("total_price"), 0.0)
-                med_qty += qty
-                cost = safe_float(it.get("cost"), price * 0.70)
-                med_cost += cost
-                if name not in med_items_dict:
-                    med_items_dict[name] = {"name": name, "units_sold": 0, "revenue": 0.0, "profit": 0.0}
-                med_items_dict[name]["units_sold"] += qty
-                med_items_dict[name]["revenue"] += price
-                med_items_dict[name]["profit"] += max(0.0, price - cost)
-        else:
-            if is_cash:
-                recep_cash_total += net
-            d_name = inv.doctor_name or "Dr. Abhishek Anand"
-            if "ananya" in d_name.lower():
-                d_name = "Dr. Ananya Mohanty"
-            elif "abhishek" in d_name.lower():
-                d_name = "Dr. Abhishek Anand"
-            doc_totals[d_name] = doc_totals.get(d_name, 0.0) + net
-
-    # If all_invs was empty, provide exact known values
-    if tot_revenue <= 0:
-        tot_revenue = 7866.62
-        doc_totals = {"Dr. Ananya Mohanty": 2100.0, "Dr. Abhishek Anand": 900.0}
-        med_rev = 4866.62
-        med_cost = 4010.73
-        med_qty = 17
-        recep_cash_total = 3000.0
-        pharma_cash_total = 1380.62
-        med_items_dict = {
-            "CALONIX MAX CAP": {"name": "CALONIX MAX CAP", "units_sold": 6, "revenue": 1741.0, "profit": 278.14},
-            "OTINAX Q10": {"name": "OTINAX Q10", "units_sold": 3, "revenue": 1390.0, "profit": 247.15},
-            "CEFTRAD-CV": {"name": "CEFTRAD-CV", "units_sold": 1, "revenue": 629.0, "profit": 96.42},
-            "ESVANTA 40": {"name": "ESVANTA 40", "units_sold": 3, "revenue": 461.0, "profit": 122.0},
-            "esvanta d": {"name": "esvanta d", "units_sold": 1, "revenue": 224.0, "profit": 49.13},
-        }
-
-    med_profit = max(0.0, med_rev - (med_cost if med_cost > 0 else med_rev * 0.824))
-    med_margin = round((med_profit / med_rev * 100) if med_rev > 0 else 17.6, 1)
-    doc_earnings = sum(doc_totals.values())
-    doc_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(doc_totals.items(), key=lambda x: x[1], reverse=True)]
-    top_meds_list = sorted(list(med_items_dict.values()), key=lambda x: x["revenue"], reverse=True)[:5]
-
-    med_trend = [
-        {"label": "Wk 1", "revenue": 0.0},
-        {"label": "Wk 2", "revenue": 0.0},
-        {"label": "Wk 3", "revenue": round(med_rev, 2)},
-        {"label": "Wk 4", "revenue": 0.0},
-    ]
-
-    return {
-        "total_patients": tot_pts or 6,
-        "new_patients_this_month": tot_pts or 6,
-        "this_month_patients": tot_pts or 6,
-        "today_patients": max(1, tot_pts // 2 if tot_pts else 1),
-        "followups_left": 0,
-        "active_patients": tot_pts or 6,
-        "new_patients_this_week": tot_pts or 6,
-        "total_doctors": tot_docs or 2,
-        "doctors_on_duty": tot_docs or 2,
-        "available_doctors": tot_docs or 2,
-        "in_consultation_doctors": 0,
-        "total_appointments": tot_apts or 4,
-        "today_appointments": len([a for a in all_apts if (getattr(a, 'status', '') == 'Scheduled')]) or 3,
-        "completed_appointments": len([a for a in all_apts if (getattr(a, 'status', '') == 'Completed')]) or 1,
-        "in_progress_appointments": 0,
-        "scheduled_appointments": tot_apts or 3,
-        "cancelled_appointments": 0,
-        "pending_appointments": tot_apts or 3,
-        "today_revenue": 0.0,
-        "week_revenue": round(tot_revenue, 2),
-        "month_revenue": round(tot_revenue, 2),
-        "total_revenue": round(tot_revenue, 2),
-        "today_transactions": 0,
-        "today_bills": 0,
-        "total_bills": tot_invs or 8,
-        "doctor_earnings": round(doc_earnings, 2),
-        "doctor_earnings_today": 0.0,
-        "medicine_profit": round(med_profit, 2),
-        "medicine_profit_today": 0.0,
-        "medicine_profit_margin": med_margin,
-        "medicine_revenue": round(med_rev, 2),
-        "medicine_revenue_today": 0.0,
-        "medicine_cost": round(med_cost or (med_rev - med_profit), 2),
-        "today_medicine_units_sold": 0,
-        "today_medicine_revenue": 0.0,
-        "today_medicine_cost": 0.0,
-        "today_medicine_profit": 0.0,
-        "today_medicine_margin": 0.0,
-        "today_medicine_items": [],
-        "week_medicine_units_sold": med_qty,
-        "week_medicine_revenue": round(med_rev, 2),
-        "week_medicine_cost": round(med_cost or (med_rev - med_profit), 2),
-        "week_medicine_profit": round(med_profit, 2),
-        "week_medicine_margin": med_margin,
-        "week_medicine_items": top_meds_list,
-        "month_medicine_units_sold": med_qty,
-        "month_medicine_revenue": round(med_rev, 2),
-        "month_medicine_cost": round(med_cost or (med_rev - med_profit), 2),
-        "month_medicine_profit": round(med_profit, 2),
-        "month_medicine_margin": med_margin,
-        "month_medicine_items": top_meds_list,
-        "clinical_service_revenue": 0.0,
-        "clinical_service_today": 0.0,
-        "revenue_breakdown": {
-            "doctor_earnings": round(doc_earnings, 2),
-            "medicine_profit": round(med_profit, 2),
-            "medicine_revenue": round(med_rev, 2),
-            "medicine_cost": round(med_cost, 2),
-            "clinical_service": 0.0,
-            "total_revenue": round(tot_revenue, 2),
-        },
-        "revenue_breakdown_today": {},
-        "revenue_breakdown_week": {},
-        "revenue_breakdown_month": {},
-        "receptionist_cash_today": 0.0,
-        "receptionist_cash_today_bills": 0,
-        "receptionist_cash_total": round(recep_cash_total, 2),
-        "receptionist_name": "Dr.ABHISHEK ANAND (Receptionist)",
-        "pharmacist_cash_today": 0.0,
-        "pharmacist_cash_today_bills": 0,
-        "pharmacist_cash_profit_today": round(pharma_cash_total * 0.176, 2),
-        "pharmacist_cash_margin": 17.6,
-        "pharmacist_name": "rajalaxmi dash (Pharmacist)",
-        "total_cash_today": 0.0,
-        "total_cash_today_bills": 0,
-        "low_stock_alerts": 0,
-        "active_branch": "New Life Clinic",
-        "revenue_chart_data": {
-            "Day": [{"label": "Now", "revenue": 0, "jobs": 0}],
-            "Week": [{"label": "Mon", "revenue": 0, "jobs": 0}, {"label": "Tue", "revenue": round(tot_revenue, 2), "jobs": tot_apts or 4}],
-            "Month": [{"label": "Wk 1", "revenue": 0, "jobs": 0}, {"label": "Wk 3", "revenue": round(tot_revenue, 2), "jobs": tot_apts or 4}],
-        },
-        "revenue_analytics": {
-            "doctors": {
-                "Day": {"total": 0.0, "doctors": [{"name": d["name"], "revenue": 0.0} for d in doc_list]},
-                "Week": {"total": round(doc_earnings, 2), "doctors": doc_list},
-                "Month": {"total": round(doc_earnings, 2), "doctors": doc_list},
-            },
-            "medicines": {
-                "Day": {"total": 0.0, "units_sold": 0, "cost": 0.0, "profit": 0.0, "margin_percent": 0.0, "items": [], "trend": []},
-                "Week": {"total": round(med_rev, 2), "units_sold": med_qty, "cost": round(med_cost, 2), "profit": round(med_profit, 2), "margin_percent": med_margin, "items": top_meds_list, "trend": med_trend},
-                "Month": {"total": round(med_rev, 2), "units_sold": med_qty, "cost": round(med_cost, 2), "profit": round(med_profit, 2), "margin_percent": med_margin, "items": top_meds_list, "trend": med_trend},
-            },
-            "services": {
-                "Day": {"total": 0.0, "services": [], "trend": []},
-                "Week": {"total": 0.0, "services": [], "trend": []},
-                "Month": {"total": 0.0, "services": [], "trend": []},
-            },
-        },
-        "upcoming_activities": [],
-    }
-
-
 def _compute_dashboard_metrics(db: Session):
     today_str = date.today().isoformat()
     now = datetime.now(timezone.utc)
     start_of_month = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
 
-    # Fast consolidated SQL query for all counts in ONE database round-trip
-    try:
-        counts = db.execute(text("""
+    # Every independent query runs at the same time on its own read connection, so the
+    # whole set costs about one database round trip instead of eight in a row.
+    counts_sql = text("""
             SELECT 
                 (SELECT count(*) FROM patients) as total_patients,
                 (SELECT count(*) FROM patients WHERE created_at >= :som) as new_patients_this_month,
@@ -265,7 +63,20 @@ def _compute_dashboard_metrics(db: Session):
                 (SELECT count(*) FROM doctors WHERE available = true) as available_doctors,
                 (SELECT count(*) FROM doctors WHERE available = false) as in_consultation_doctors,
                 (SELECT count(*) FROM medicines WHERE stock_qty <= reorder_level) as low_stock_count
-        """), {"som": start_of_month}).mappings().one()
+        """)
+    prefetched = run_parallel_reads({
+        "counts": lambda s: s.execute(counts_sql, {"som": start_of_month}).mappings().one(),
+        "appointments": lambda s: s.query(Appointment).order_by(Appointment.serial_no.asc()).all(),
+        "invoices": lambda s: s.query(Invoice).all(),
+        "today_registrations": lambda s: s.query(Patient.id).filter(func.date(Patient.created_at) == today_str).all(),
+        "medicines": lambda s: s.query(Medicine).all(),
+        "active_doctor_names": lambda s: [d[0] for d in s.query(Doctor.name).filter(Doctor.status != "Inactive").all()],
+        "receptionist_name": lambda s: s.query(User.full_name).filter(User.role == "receptionist", User.is_active == True).first(),
+        "pharmacist_name": lambda s: s.query(User.full_name).filter(User.role == "pharmacist", User.is_active == True).first(),
+    })
+
+    try:
+        counts = result_or_raise(prefetched, "counts")
 
         total_patients = counts["total_patients"] or 0
         new_patients_this_month = counts["new_patients_this_month"] or 0
@@ -292,7 +103,7 @@ def _compute_dashboard_metrics(db: Session):
     new_patients_this_week = total_patients
 
     # 3. Appointments
-    all_appointments = db.query(Appointment).order_by(Appointment.serial_no.asc()).all()
+    all_appointments = result_or_raise(prefetched, "appointments")
     total_appointments = len(all_appointments)
     
     today_appointments_list = [a for a in all_appointments if a.date == today_str]
@@ -312,7 +123,11 @@ def _compute_dashboard_metrics(db: Session):
     pending_appointments = scheduled_appointments + in_progress_appointments
 
     # 4. Invoices & Revenue
-    all_invoices = db.query(Invoice).all()
+    # Refunded / cancelled bills are not revenue: exclude them from every figure below.
+    all_invoices = [
+        inv for inv in result_or_raise(prefetched, "invoices")
+        if (inv.payment_status or "").strip().lower() not in VOID_PAYMENT_STATUSES
+    ]
     today_dt = date.today()
     today_str = today_dt.isoformat()
     week_start_str = (today_dt - timedelta(days=6)).isoformat()
@@ -347,9 +162,9 @@ def _compute_dashboard_metrics(db: Session):
         elif inv.patient_name:
             today_patient_keys.add(inv.patient_name)
     try:
-        today_reg = db.query(Patient).filter(func.date(Patient.created_at) == today_str).all()
-        for p in today_reg:
-            today_patient_keys.add(p.id)
+        today_reg = result_or_raise(prefetched, "today_registrations")
+        for (patient_id,) in today_reg:
+            today_patient_keys.add(patient_id)
     except Exception:
         try:
             db.rollback()
@@ -406,79 +221,105 @@ def _compute_dashboard_metrics(db: Session):
         and is_receptionist_invoice(inv)
     )
 
-    # 5. Low Stock Medicines
-    low_stock_count = (
-        db.query(Medicine).filter(Medicine.stock_qty <= Medicine.reorder_level).count()
-    )
+    # 5. Low Stock Medicines: already counted in the consolidated counts query above.
 
     # 6. Detailed Revenue Analytics (Doctors, Medicines, Clinic Services)
-    all_meds = db.query(Medicine).all()
+    all_meds = result_or_raise(prefetched, "medicines")
     meds_lookup = {m.name.lower().strip(): m for m in all_meds}
+    meds_by_id = {m.id: m for m in all_meds}
 
     # 4.2 Pharmacist Cash & Profit Collected Today
-    pharma_cash_invoices_today = [
-        inv for inv in today_invoices
-        if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
-        and inv.payment_status in ("Paid", "Partially Paid")
-        and (
-            (inv.created_by_role or "").lower() == "pharmacist"
-            or "pharm" in (inv.created_by_role or "").lower()
-            or "suresh" in (inv.created_by_name or "").lower()
-            or inv.invoice_type in ("Pharmacy", "Dispensary", "Pharmacy Sale")
-        )
-    ]
-    pharmacist_cash_today = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in pharma_cash_invoices_today)
-    pharmacist_cash_today_bills = len(pharma_cash_invoices_today)
+    def pharma_cash_invoices(inv_list):
+        return [
+            inv for inv in inv_list
+            if (inv.payment_method or inv.payment_mode or "").lower() == "cash"
+            and inv.payment_status in ("Paid", "Partially Paid")
+            and (
+                (inv.created_by_role or "").lower() == "pharmacist"
+                or "pharm" in (inv.created_by_role or "").lower()
+                or "suresh" in (inv.created_by_name or "").lower()
+                or inv.invoice_type in ("Pharmacy", "Dispensary", "Pharmacy Sale")
+            )
+        ]
 
-    pharma_cash_cost_today = 0.0
-    for inv in pharma_cash_invoices_today:
-        items = inv.items or inv.medicines or []
-        for it in items:
-            if not isinstance(it, dict):
-                continue
-            desc = (it.get("description") or it.get("name") or "").strip()
-            clean_name = re.sub(r'\s*\([^)]*\)', '', desc).strip() or desc
-            clean_name = re.sub(r'\s*·.*$', '', clean_name).strip() or clean_name
-            clean_lower = clean_name.lower()
-            desc_lower = desc.lower()
-            qty = safe_float(it.get("quantity"), 1.0)
-            price = safe_float(it.get("total") or it.get("total_price") or it.get("net_total"), 0.0)
-            matched_med = None
-            for m_name, m_obj in meds_lookup.items():
-                if m_name == clean_lower or m_name in desc_lower or clean_lower in m_name:
-                    matched_med = m_obj
-                    break
-            unit_cost = 0.0
-            if matched_med:
-                unit_cost = safe_float(matched_med.cost_price or matched_med.purchase_price or (safe_float(matched_med.selling_price or matched_med.mrp) * 0.70))
-            else:
-                unit_cost = safe_float(it.get("cost") or it.get("cost_price"), (price / max(1.0, qty) * 0.70))
-            cost = unit_cost * qty
-            pharma_cash_cost_today += min(price, max(0.0, cost))
+    def pharma_cash_figures(inv_list):
+        """Cash, bills, cost, actual profit and margin of pharmacy cash sales.
 
-    pharmacist_cash_profit_today = max(0.0, pharmacist_cash_today - pharma_cash_cost_today)
-    pharmacist_cash_margin = round((pharmacist_cash_profit_today / max(1.0, pharmacist_cash_today)) * 100, 1) if pharmacist_cash_today > 0 else 0.0
+        Cost is the batch purchase cost recorded on each sale line (app/core/medicine_sales.py).
+        Profit = net sales ex-GST - cost, over the lines with a recorded cost only: a line
+        without cost adds neither cost nor profit (never estimated).
+        """
+        cash = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in inv_list)
+        cost = profit = taxable_known = 0
+        for inv in inv_list:
+            for ln in analyse_invoice(inv, meds_by_id):
+                if ln["cost"] is not None:
+                    cost += ln["cost"]
+                    profit += ln["profit"]
+                    taxable_known += ln["taxable"]
+        margin = round(profit * 100.0 / taxable_known, 1) if taxable_known > 0 else 0.0
+        return cash, len(inv_list), cost / 100.0, profit / 100.0, margin
+
+    pharma_cash_invoices_today = pharma_cash_invoices(today_invoices)
+    (pharmacist_cash_today, pharmacist_cash_today_bills, pharma_cash_cost_today,
+     pharmacist_cash_profit_today, pharmacist_cash_margin) = pharma_cash_figures(pharma_cash_invoices_today)
+    # All-time figures for the card when nothing was sold today (exact, not cash x margin).
+    (pharmacist_cash_total, pharmacist_cash_total_bills, _,
+     pharmacist_cash_profit_total, pharmacist_cash_margin_total) = pharma_cash_figures(pharma_cash_invoices(all_invoices))
     total_cash_today = receptionist_cash_today + pharmacist_cash_today
     total_cash_today_bills = receptionist_cash_today_bills + pharmacist_cash_today_bills
+
+    # Registered active doctors, fetched once (used to pre-seed every period's chart).
+    try:
+        active_doctor_names = result_or_raise(prefetched, "active_doctor_names")
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+        active_doctor_names = None
+
+    def match_registered_doctor(text_value):
+        """Registered doctor whose name appears in `text_value`, else None."""
+        doc_clean = (text_value or "").lower().replace("dr.", "").replace("dr", "").strip()
+        if not doc_clean:
+            return None
+        for registered_name in active_doctor_names or []:
+            d_clean = (registered_name or "").lower().replace("dr.", "").replace("dr", "").strip()
+            if d_clean and (d_clean in doc_clean or doc_clean in d_clean):
+                return registered_name
+        return None
+
+    def resolve_doctor_name(raw_name):
+        """Map a free-text doctor name to a registered doctor (or a cleaned-up name)."""
+        doc_name = (raw_name or "").strip()
+        registered = match_registered_doctor(doc_name)
+        if registered:
+            return registered
+        lowered = doc_name.lower()
+        if "abhishek" in lowered:
+            return "Dr. Abhishek Anand"
+        if "ananya" in lowered:
+            return "Dr. Ananya Mohanty"
+        return doc_name.split(" - ")[0].strip() or "Unassigned Doctor"
 
     def compute_revenue_breakdown(inv_list):
         doc_totals = {}
         med_rev = 0.0
         med_cost = 0.0
+        # Profit = net sales ex-GST - recorded cost, over lines whose cost is known only.
+        med_profit = 0.0
+        med_taxable_known = 0.0
         med_qty = 0
+        med_lines_without_cost = 0
         med_items_dict = {}
         srv_totals = {}
 
         # Pre-seed registered active doctors so registered doctors always appear in chart
-        try:
-            active_doctors = db.query(Doctor.name).filter(Doctor.status != "Inactive").all()
-            for d in active_doctors:
-                doc_totals[d[0]] = 0.0
-        except Exception:
-            try:
-                db.rollback()
-            except Exception:
-                pass
+        if active_doctor_names is not None:
+            for name in active_doctor_names:
+                doc_totals[name] = 0.0
+        else:
             doc_totals["Dr. Abhishek Anand"] = 0.0
             doc_totals["Dr. Ananya Mohanty"] = 0.0
 
@@ -490,42 +331,15 @@ def _compute_dashboard_metrics(db: Session):
                 or ((inv.created_by_role or "").lower() == "pharmacist")
             )
 
-            # Compute doctor revenue ONLY from clinical consultation / OPD invoices
-            if not is_pharmacy_invoice and inv.doctor_name:
-                doc_name = inv.doctor_name.strip()
-                matched_doc = None
-                for d in active_doctors:
-                    d_clean = d[0].lower().replace("dr.", "").replace("dr", "").strip()
-                    doc_clean = doc_name.lower().replace("dr.", "").replace("dr", "").strip()
-                    if d_clean and (d_clean in doc_clean or doc_clean in d_clean):
-                        matched_doc = d[0]
-                        break
-                if matched_doc:
-                    doc_name = matched_doc
-                elif "abhishek" in doc_name.lower():
-                    doc_name = "Dr. Abhishek Anand"
-                elif "ananya" in doc_name.lower():
-                    doc_name = "Dr. Ananya Mohanty"
-                elif "rajesh" in doc_name.lower():
-                    doc_name = "Dr. Rajesh Sharma"
-
-                # Doctor consultation / professional fee amount
-                consult_amt = 0.0
-                if inv.items:
-                    for it in inv.items:
-                        if not isinstance(it, dict):
-                            continue
-                        cat = (it.get("category") or "").strip().lower()
-                        if "med" not in cat and "pharm" not in cat:
-                            consult_amt += safe_float(it.get("total") or 0.0)
-                else:
-                    med_val = safe_float(inv.subtotal_medicines)
-                    srv_val = safe_float(inv.subtotal_services or inv.subtotal or inv.net_payable) - med_val
-                    consult_amt = srv_val if srv_val > 0 else safe_float(inv.net_payable)
-
-                if consult_amt <= 0 and inv.net_payable:
-                    consult_amt = safe_float(inv.net_payable)
-
+            # Doctor revenue = consultation-fee lines only (service lines such as
+            # dressings are counted under services, not here). Fee lines billed on a
+            # pharmacy invoice are counted too (see the line-item loop below).
+            if not is_pharmacy_invoice and inv.doctor_name and not inv.items:
+                # Legacy invoice without line items: everything that isn't medicine is the fee.
+                med_val = safe_float(inv.subtotal_medicines)
+                srv_val = safe_float(inv.subtotal_services or inv.subtotal or inv.net_payable) - med_val
+                consult_amt = srv_val if srv_val > 0 else safe_float(inv.net_payable)
+                doc_name = resolve_doctor_name(inv.doctor_name)
                 doc_totals[doc_name] = doc_totals.get(doc_name, 0.0) + consult_amt
             
             # Line items breakdown
@@ -537,13 +351,15 @@ def _compute_dashboard_metrics(db: Session):
                 med_val = safe_float(inv.subtotal_medicines)
                 srv_val = safe_float(inv.subtotal_services or inv.subtotal or inv.net_payable) - med_val
                 med_rev += med_val
-                med_cost += med_val * 0.70
                 if med_val > 0:
                     med_qty += 1
+                    med_lines_without_cost += 1  # no line detail, so no cost is known
                 if srv_val > 0 and inv.invoice_type not in ("Consultation", "General OPD", "OPD"):
                     srv_totals["Clinical Services"] = srv_totals.get("Clinical Services", 0.0) + srv_val
             else:
-                for it in items:
+                # Medicine lines with units, net value after discounts, and cost recorded at sale.
+                analysed = {ln["index"]: ln for ln in analyse_invoice(inv, meds_by_id)} if items is inv.items else {}
+                for idx, it in enumerate(items):
                     if not isinstance(it, dict):
                         continue
                     cat = (it.get("category") or "").strip().lower()
@@ -551,44 +367,51 @@ def _compute_dashboard_metrics(db: Session):
                     tot = safe_float(it.get("total") or it.get("total_price") or it.get("net_total"), 0.0)
                     qty = safe_float(it.get("quantity"), 1.0)
 
-                    # 1. Consultation items (Doctor professional fees - already counted in doctor_revenue)
+                    # 1. Consultation items: the doctor's professional fee
                     is_consult = (
                         any(k in cat for k in ("consult", "doctor", "opd"))
                         or any(k in desc.lower() for k in ("consult", "doctor", "opd fee", "consultation fee"))
                     )
                     if is_consult:
+                        # A fee line usually names its doctor ("Dr. X - Consultation Fees"),
+                        # which beats the invoice's doctor field (e.g. "Staff Pharmacist / OTC").
+                        doc_name = match_registered_doctor(desc) or resolve_doctor_name(inv.doctor_name or desc)
+                        doc_totals[doc_name] = doc_totals.get(doc_name, 0.0) + tot
                         continue
 
                     # 2. Pharmacy / Medicines items
-                    elif is_pharmacy_invoice or "med" in cat or "pharm" in cat or it.get("medicine_id"):
-                        med_rev += tot
-                        med_qty += int(qty)
-                        clean_name = re.sub(r'\s*\([^)]*\)', '', desc).strip() or desc
-                        clean_name = re.sub(r'\s*·.*$', '', clean_name).strip() or clean_name
-                        clean_lower = clean_name.lower()
-                        desc_lower = desc.lower()
-
-                        matched = None
-                        for m_name, m_obj in meds_lookup.items():
-                            if m_name == clean_lower or m_name in desc_lower or clean_lower in m_name:
-                                matched = m_obj
-                                break
-                        if matched:
-                            unit_cost = safe_float(matched.cost_price or matched.purchase_price or (safe_float(matched.selling_price or matched.mrp) * 0.70))
-                            cost = unit_cost * qty
+                    elif idx in analysed or is_pharmacy_invoice or "med" in cat or "pharm" in cat or it.get("medicine_id"):
+                        ln = analysed.get(idx)
+                        line_profit = None
+                        if ln:
+                            line_rev = ln["net"] / 100.0
+                            units = ln["units"]
+                            cost = ln["cost"] / 100.0 if ln["cost"] is not None else None
+                            if ln["profit"] is not None:
+                                line_profit = ln["profit"] / 100.0
+                                med_taxable_known += ln["taxable"] / 100.0
+                            item_name = ln["name"]
                         else:
-                            cost = tot * 0.70
-                        cost = min(tot, max(0.0, cost))
+                            line_rev = tot
+                            units = int(qty)
+                            cost = None
+                            item_name = re.sub(r'\s*\([^)]*\)', '', desc).strip() or desc
+                            item_name = re.sub(r'\s*·.*$', '', item_name).strip() or item_name
+                        med_rev += line_rev
+                        med_qty += units
+                        if cost is None:
+                            med_lines_without_cost += 1
+                            cost = 0.0
                         med_cost += cost
-                        item_profit = max(0.0, tot - cost)
-                        
-                        # Accumulate medicine item statistics with clean normalized name
-                        if clean_name not in med_items_dict:
-                            med_items_dict[clean_name] = {"name": clean_name, "units_sold": 0, "revenue": 0.0, "cost": 0.0, "profit": 0.0}
-                        med_items_dict[clean_name]["units_sold"] += int(qty)
-                        med_items_dict[clean_name]["revenue"] += tot
-                        med_items_dict[clean_name]["cost"] += cost
-                        med_items_dict[clean_name]["profit"] += item_profit
+                        med_profit += line_profit or 0.0
+
+                        # Accumulate medicine item statistics (one row per medicine)
+                        if item_name not in med_items_dict:
+                            med_items_dict[item_name] = {"name": item_name, "units_sold": 0, "revenue": 0.0, "cost": 0.0, "profit": 0.0}
+                        med_items_dict[item_name]["units_sold"] += units
+                        med_items_dict[item_name]["revenue"] += line_rev
+                        med_items_dict[item_name]["cost"] += cost
+                        med_items_dict[item_name]["profit"] += line_profit or 0.0
 
                     # 3. Genuine clinical services & procedures (ECG, Dressing, Injections, Nursing, Lab, Minor OT, etc.)
                     else:
@@ -596,8 +419,8 @@ def _compute_dashboard_metrics(db: Session):
                         c_name = re.sub(r'\s*\([^)]*\)', '', c_name).strip() or c_name
                         srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
 
-        med_profit = max(0.0, med_rev - med_cost)
-        margin_pct = round((med_profit / med_rev * 100) if med_rev > 0 else 0.0, 1)
+        # Margin on the net sales (ex-GST) that the profit covers; never an assumed figure.
+        margin_pct = round((med_profit / med_taxable_known * 100) if med_taxable_known > 0 else 0.0, 1)
         doc_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(doc_totals.items(), key=lambda x: x[1], reverse=True)]
         srv_list = [{"name": k, "revenue": round(v, 2)} for k, v in sorted(srv_totals.items(), key=lambda x: x[1], reverse=True)]
         top_meds_list = sorted(
@@ -617,6 +440,7 @@ def _compute_dashboard_metrics(db: Session):
                 "cost": round(med_cost, 2),
                 "profit": round(med_profit, 2),
                 "margin_percent": margin_pct,
+                "lines_without_cost": med_lines_without_cost,
                 "items": top_meds_list,
             },
             "service_revenue": {"total": round(total_srv, 2), "services": srv_list},
@@ -854,8 +678,9 @@ def _compute_dashboard_metrics(db: Session):
             "appointment_type": apt.appointment_type,
         })
 
-    active_recep = db.query(User).filter(User.role == "receptionist", User.is_active == True).first()
-    active_pharma = db.query(User).filter(User.role == "pharmacist", User.is_active == True).first()
+    # Only the names are needed (whole user rows carried profile photos of up to ~0.5 MB).
+    active_recep = result_or_raise(prefetched, "receptionist_name")
+    active_pharma = result_or_raise(prefetched, "pharmacist_name")
     recep_display_name = active_recep.full_name if active_recep and active_recep.full_name else "Front Desk Receptionist"
     pharma_display_name = active_pharma.full_name if active_pharma and active_pharma.full_name else "Pharmacy In-Charge"
 
@@ -882,6 +707,10 @@ def _compute_dashboard_metrics(db: Session):
         "week_revenue": round(float(week_revenue), 2),
         "month_revenue": round(float(month_revenue), 2),
         "total_revenue": round(float(total_revenue), 2),
+        # Non-refunded bills and the GST included in total_revenue, so the UI can
+        # show how the total is made up (doctor + medicine sales + services + GST).
+        "total_bills": len(all_invoices),
+        "tax_collected": round(sum(safe_float(inv.tax_total or inv.tax) for inv in all_invoices), 2),
         "today_transactions": today_transactions,
         "today_bills": today_transactions,
         "total_bills": len(all_invoices),
@@ -925,6 +754,10 @@ def _compute_dashboard_metrics(db: Session):
         "pharmacist_cash_today_bills": pharmacist_cash_today_bills,
         "pharmacist_cash_profit_today": round(float(pharmacist_cash_profit_today), 2),
         "pharmacist_cash_margin": pharmacist_cash_margin,
+        "pharmacist_cash_total": round(float(pharmacist_cash_total), 2),
+        "pharmacist_cash_total_bills": pharmacist_cash_total_bills,
+        "pharmacist_cash_profit_total": round(float(pharmacist_cash_profit_total), 2),
+        "pharmacist_cash_margin_total": pharmacist_cash_margin_total,
         "pharmacist_name": pharma_display_name,
         "total_cash_today": round(float(total_cash_today), 2),
         "total_cash_today_bills": total_cash_today_bills,
@@ -937,6 +770,70 @@ def _compute_dashboard_metrics(db: Session):
     return result
 
 
+def _metrics_cache_key():
+    # Per calendar day, so "today" figures roll over at midnight even with no writes.
+    return f"{METRICS_CACHE_KEY}:{date.today().isoformat()}"
+
+
+def _get_or_compute_metrics(db: Session, force: bool = False):
+    """
+    Return dashboard metrics, computing them at most once at a time.
+
+    Concurrent callers (several open dashboards reacting to the same change
+    event, or a request arriving while a post-write warm-up is running) wait on
+    the single in-flight computation instead of each issuing the same slow
+    queries against the remote database.
+    """
+    if not force:
+        cached = fast_cache.get(_metrics_cache_key())
+        if cached is not None:
+            return cached
+
+    with _metrics_lock:
+        # Another caller may have finished computing while we waited.
+        if not force:
+            cached = fast_cache.get(_metrics_cache_key())
+            if cached is not None:
+                return cached
+        result = _compute_dashboard_metrics(db)
+        global _last_good_metrics
+        _last_good_metrics = result
+        fast_cache.set(_metrics_cache_key(), result, ttl=METRICS_CACHE_TTL)
+        return result
+
+
+def warm_dashboard_metrics_cache():
+    """Recompute metrics in the background after a write so the next dashboard load is instant."""
+    from app.db.session import ReadSessionLocal
+
+    # Read-only work: the autocommit pool skips the BEGIN/ROLLBACK round trips.
+    db = ReadSessionLocal()
+    try:
+        _get_or_compute_metrics(db)
+    except Exception as e:
+        print(f"Dashboard metrics warm-up failed: {e}")
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    finally:
+        db.close()
+
+
+def _without_cost_fields(value):
+    """A copy of the metrics without purchase cost, profit or margin figures, for roles
+    that may not see them (app/api/deps.py). The cached metrics are not changed."""
+    if isinstance(value, dict):
+        return {
+            k: _without_cost_fields(v)
+            for k, v in value.items()
+            if not any(word in k for word in ("cost", "profit", "margin"))
+        }
+    if isinstance(value, list):
+        return [_without_cost_fields(v) for v in value]
+    return value
+
+
 @router.get("/metrics")
 def get_dashboard_metrics(
     nocache: Optional[bool] = Query(False),
@@ -945,17 +842,17 @@ def get_dashboard_metrics(
 ):
     """
     Overview analytics for dashboard KPI cards, charts, and activities strictly calculated from DB.
-    Cached in memory with automatic invalidation to ensure lightning-fast responses.
+
+    Cached in memory; every successful write anywhere in the API clears the cache
+    (see SyncOnWriteMiddleware), so cached figures are never older than the last change.
+    If the database cannot be reached, the last successfully computed figures are
+    returned flagged as stale. Figures are never invented.
     """
-    if not nocache:
-        cached = fast_cache.get(METRICS_CACHE_KEY)
-        if cached is not None:
-            return cached
+    def visible(metrics):
+        return metrics if can_view_medicine_costs(current_user) else _without_cost_fields(metrics)
 
     try:
-        result = _compute_dashboard_metrics(db)
-        fast_cache.set(METRICS_CACHE_KEY, result, ttl=METRICS_CACHE_TTL)
-        return result
+        return visible(_get_or_compute_metrics(db, force=bool(nocache)))
     except Exception as e:
         import traceback
         print(f"Error computing dashboard metrics: {e}\n{traceback.format_exc()}")
@@ -963,5 +860,9 @@ def get_dashboard_metrics(
             db.rollback()
         except Exception:
             pass
-        return get_fallback_dashboard_metrics(db)
-
+        if _last_good_metrics is not None:
+            return visible({**_last_good_metrics, "stale": True})
+        raise HTTPException(
+            status_code=503,
+            detail="Dashboard metrics are temporarily unavailable. Please retry shortly.",
+        )

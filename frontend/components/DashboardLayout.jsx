@@ -3,8 +3,7 @@
 import React from 'react';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
-import NewJobDrawer from '@/components/jobs/NewJobDrawer';
-import { useApp } from '@/context/AppContext';
+import { useUI } from '@/context/AppContext';
 
 export default function DashboardLayout({
   children,
@@ -14,7 +13,7 @@ export default function DashboardLayout({
   actionButton,
   backUrl,
 }) {
-  const { isSidebarCollapsed } = useApp();
+  const { isSidebarCollapsed } = useUI();
 
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-slate-800 flex overflow-x-hidden">
@@ -37,13 +36,10 @@ export default function DashboardLayout({
         />
 
         {/* Page Content */}
-        <main className="flex-1 p-2.5 sm:p-3 lg:p-4 min-w-0 w-full flex flex-col">
+        <main className="flex-1 p-2.5 sm:p-3 lg:p-4 min-w-0 w-full flex flex-col [&>.mx-auto]:w-full">
           {children}
         </main>
       </div>
-
-      {/* Global New Appointment Slide-Over Drawer */}
-      <NewJobDrawer />
     </div>
   );
 }

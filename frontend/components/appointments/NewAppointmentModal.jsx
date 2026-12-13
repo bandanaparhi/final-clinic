@@ -31,8 +31,8 @@ import {
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import DoctorSelector from '@/components/appointments/DoctorSelector';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
-import { useApp } from '@/context/AppContext';
-import { getLocalTodayDate, getPatients } from '@/services/api';
+import { useAuth, useClinicData } from '@/context/AppContext';
+import { getLocalTodayDate, getPatients, isAbortError } from '@/services/api';
 
 export default function NewAppointmentModal({
   isOpen,
@@ -53,7 +53,8 @@ export default function NewAppointmentModal({
   const [remotePatients, setRemotePatients] = useState([]);
   const patientDropdownRef = useRef(null);
 
-  const { clients, user: currentUser } = useApp() || {};
+  const { user: currentUser } = useAuth();
+  const { clients } = useClinicData();
 
   // 2. Examination, Vitals & Clinical Findings State (Entered at Triage / Reception)
   const [vitals, setVitals] = useState({
@@ -105,18 +106,24 @@ export default function NewAppointmentModal({
       setRemotePatients([]);
       return;
     }
+    // Typing again cancels both the pending timer and any search still in flight,
+    // so an older, slower answer can never replace a newer one.
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         setIsSearchingPatients(true);
-        const results = await getPatients({ search: query, limit: 8 });
-        setRemotePatients(results || []);
+        const results = await getPatients({ search: query, limit: 8, signal: controller.signal });
+        if (!controller.signal.aborted) setRemotePatients(results || []);
       } catch (err) {
-        console.error('Error searching patients:', err);
+        if (!isAbortError(err)) console.error('Error searching patients:', err);
       } finally {
-        setIsSearchingPatients(false);
+        if (!controller.signal.aborted) setIsSearchingPatients(false);
       }
-    }, 200);
-    return () => clearTimeout(timer);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [patientName]);
 
   const matchedPatients = useMemo(() => {

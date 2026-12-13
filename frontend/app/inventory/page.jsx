@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef } from 'react';
+import { onClinicDataChange } from '@/services/realtime';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
 import {
@@ -24,16 +25,8 @@ import {
   History,
   Trash2,
 } from 'lucide-react';
-import StockInDrawer from '@/components/pharmacy/StockInDrawer';
-import ManageMedicinePriceModal from '@/components/inventory/ManageMedicinePriceModal';
-import InventoryItemDetailsDrawer from '@/components/inventory/InventoryItemDetailsDrawer';
-import ImportMedicineModal from '@/components/inventory/ImportMedicineModal';
-import EditMedicineModal from '@/components/inventory/EditMedicineModal';
-import AddBatchModal from '@/components/inventory/AddBatchModal';
-import StockAdjustmentModal from '@/components/inventory/StockAdjustmentModal';
-import InventoryAuditModal from '@/components/inventory/InventoryAuditModal';
+import { packUnitsText } from '@/services/pharmacyPricing';
 import DeleteMedicineDialog from '@/components/pharmacy/DeleteMedicineDialog';
-import AddMedicineDrawer from '@/components/pharmacy/AddMedicineDrawer';
 import {
   getMedicines,
   receiveStockIn,
@@ -43,10 +36,29 @@ import {
   restoreMedicine,
   getCachedData,
 } from '@/services/api';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
+import {
+  summarizeInventoryPotential,
+  formatSignedRupees,
+  formatPercent,
+  profitTone,
+} from '@/services/inventoryValuation';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const StockInDrawer = dynamic(() => import('@/components/pharmacy/StockInDrawer'), { ssr: false, loading: () => null });
+const ManageMedicinePriceModal = dynamic(() => import('@/components/inventory/ManageMedicinePriceModal'), { ssr: false, loading: () => null });
+const InventoryItemDetailsDrawer = dynamic(() => import('@/components/inventory/InventoryItemDetailsDrawer'), { ssr: false, loading: () => null });
+const ImportMedicineModal = dynamic(() => import('@/components/inventory/ImportMedicineModal'), { ssr: false, loading: () => null });
+const EditMedicineModal = dynamic(() => import('@/components/inventory/EditMedicineModal'), { ssr: false, loading: () => null });
+const AddBatchModal = dynamic(() => import('@/components/inventory/AddBatchModal'), { ssr: false, loading: () => null });
+const StockAdjustmentModal = dynamic(() => import('@/components/inventory/StockAdjustmentModal'), { ssr: false, loading: () => null });
+const InventoryAuditModal = dynamic(() => import('@/components/inventory/InventoryAuditModal'), { ssr: false, loading: () => null });
+const AddMedicineDrawer = dynamic(() => import('@/components/pharmacy/AddMedicineDrawer'), { ssr: false, loading: () => null });
 
 export default function InventoryPage() {
-  const { user } = useApp() || {};
+  const { user, hasPermission } = useAuth();
+  const canAddStock = hasPermission('pharmacy:create');
   const isSuperAdmin = Boolean(
     user?.is_super_admin ||
     ['super_admin', 'admin', 'clinic_admin'].includes((user?.role || '').toLowerCase())
@@ -55,6 +67,8 @@ export default function InventoryPage() {
   const [medicines, setMedicines] = useState(() => (typeof window !== 'undefined' ? getCachedData('medicines:{}') : null) || []);
   const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('medicines:{}') : true));
   const [search, setSearch] = useState('');
+  // Filtering may lag typing by a frame, so the input never stutters on long lists.
+  const deferredSearch = useDeferredValue(search);
   const [filterType, setFilterType] = useState('ALL');
   const [isStockInOpen, setIsStockInOpen] = useState(false);
   const [selectedMedId, setSelectedMedId] = useState(null);
@@ -83,14 +97,19 @@ export default function InventoryPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  // Read through a ref so loadInventory stays one stable function (subscribed once).
+  const detailsItemRef = useRef(detailsItem);
+  detailsItemRef.current = detailsItem;
+
   const loadInventory = useCallback(async () => {
     setIsLoading(true);
     try {
       const data = await getMedicines();
       setMedicines(data || []);
       // If details drawer is open, keep its item synced
-      if (detailsItem) {
-        const refreshedItem = (data || []).find((m) => m.id === detailsItem.id);
+      const openItem = detailsItemRef.current;
+      if (openItem) {
+        const refreshedItem = (data || []).find((m) => m.id === openItem.id);
         if (refreshedItem) setDetailsItem(refreshedItem);
       }
     } catch (err) {
@@ -98,23 +117,20 @@ export default function InventoryPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [detailsItem]);
+  }, []);
 
   useEffect(() => {
     loadInventory();
-  }, []);
+    // Stock changes made anywhere (a sale at the counter, another user's stock-in) show
+    // here without a manual reload; unrelated writes (bookings) don't refetch the list.
+    return onClinicDataChange(() => loadInventory(), 300, { resources: ['pharmacy', 'billing', 'invoices', 'patients'] });
+  }, [loadInventory]);
 
+  // Errors propagate to the drawer, which stays open and shows them.
   const handleConfirmStockIn = async (stockInData) => {
-    try {
-      await receiveStockIn(stockInData);
-      showToast(`Stock updated for ${stockInData.medicineName}. Stored in database.`);
-      setIsStockInOpen(false);
-      setSelectedMedId(null);
-      await loadInventory();
-    } catch (err) {
-      console.error('Error during stock in:', err);
-      alert(`Could not record stock: ${err.message}`);
-    }
+    await receiveStockIn(stockInData);
+    showToast(`Stock updated for ${stockInData.medicineName}. Stored in database.`);
+    loadInventory();
   };
 
   const handleSaveMedicinePrice = async (priceData) => {
@@ -126,7 +142,7 @@ export default function InventoryPage() {
         minimumStock: priceData.minimumStock,
       });
       showToast(`Prices updated for ${priceData.name}: Buy ₹${priceData.costPrice.toFixed(2)} • Sell ₹${priceData.unitPrice.toFixed(2)}`);
-      await loadInventory();
+      loadInventory(); // background refresh; the list stays on screen
     } catch (err) {
       console.error('Error updating price:', err);
       alert(`Could not update price: ${err.message}`);
@@ -139,7 +155,7 @@ export default function InventoryPage() {
       showToast(`Medicine '${medData.name}' updated successfully in PostgreSQL.`);
       setIsEditModalOpen(false);
       setEditTargetMedicine(null);
-      await loadInventory();
+      loadInventory(); // background refresh; the list stays on screen
     } catch (err) {
       console.error('Failed to update medicine:', err);
       alert(`Could not save medicine changes: ${err.message}`);
@@ -147,15 +163,9 @@ export default function InventoryPage() {
   };
 
   const handleCreateNewMedicine = async (medData) => {
-    try {
-      await createMedicine(medData);
-      showToast(`New medicine '${medData.name}' added to inventory.`);
-      setIsAddMedicineOpen(false);
-      await loadInventory();
-    } catch (err) {
-      console.error('Failed to create medicine:', err);
-      alert(`Could not add medicine: ${err.message}`);
-    }
+    await createMedicine(medData);
+    showToast(`New medicine '${medData.name}' added to inventory.`);
+    loadInventory();
   };
 
   const handleConfirmDeleteMedicine = async (medId) => {
@@ -168,7 +178,7 @@ export default function InventoryPage() {
         setIsDetailsOpen(false);
         setDetailsItem(null);
       }
-      await loadInventory();
+      loadInventory(); // background refresh; the list stays on screen
     } catch (err) {
       console.error('Failed to archive medicine:', err);
       alert(`Could not archive: ${err.message}`);
@@ -179,65 +189,23 @@ export default function InventoryPage() {
     try {
       await restoreMedicine(med.id);
       showToast(`Medicine '${med.name}' restored to active catalogue.`);
-      await loadInventory();
+      loadInventory(); // background refresh; the list stays on screen
     } catch (err) {
       console.error('Failed to restore medicine:', err);
       alert(`Could not restore: ${err.message}`);
     }
   };
 
-  // Helper to compute strips multiplier (Rule: multiply with strips if strips packaging, else quantity)
-  const getStripsMultiplier = (m, stock) => {
-    const pkg = String(m.packagingBreakdown || m.packaging_breakdown || '').toLowerCase();
-    const ps = Number(m.pack_size || m.packSize || 1);
-    if (ps > 1) {
-      return stock / ps;
-    }
-    if (pkg.includes('strip')) {
-      const match = pkg.match(/(\d+)\s*strip/);
-      const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
-      if (match) {
-        const strips = parseFloat(match[1]);
-        const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
-        return ps > 1 ? strips + (loose / ps) : strips;
-      }
-    }
-    return stock;
-  };
-
-  // Financial Overview of Stock Valuation
+  // Potential profit of the stock on hand: the server prices every batch (both without GST
+  // vs purchase price, expired and uncosted stock kept apart); here it is only added up.
   const inventoryStats = useMemo(() => {
-    let totalSellingVal = 0;
-    let totalBuyingVal = 0;
-    let lowStockCount = 0;
-
-    medicines.forEach((m) => {
+    const lowStockCount = medicines.filter((m) => {
       const stock = Number(m.stockQuantity ?? m.stock_qty ?? 0);
       const min = Number(m.minimumStock ?? m.min_stock_level ?? m.reorder_level ?? 20);
-      const buy = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
-      const sell = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
-
-      const mult = getStripsMultiplier(m, stock);
-      const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : mult * buy;
-      const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : mult * sell;
-
-      totalSellingVal += itemRetailVal;
-      totalBuyingVal += itemCostVal;
-      if (stock <= min) lowStockCount++;
-    });
-
-    totalSellingVal = Math.round(totalSellingVal * 100) / 100;
-    totalBuyingVal = Math.round(totalBuyingVal * 100) / 100;
-    const projectedProfit = Math.max(0, Math.round((totalSellingVal - totalBuyingVal) * 100) / 100);
-    const overallMargin = totalSellingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalSellingVal) * 1000) / 10 : 0;
-    const overallMarkup = totalBuyingVal > 0 ? Math.round(((totalSellingVal - totalBuyingVal) / totalBuyingVal) * 1000) / 10 : 0;
-
+      return stock <= min;
+    }).length;
     return {
-      totalSellingVal,
-      totalBuyingVal,
-      projectedProfit,
-      overallMargin,
-      overallMarkup,
+      ...summarizeInventoryPotential(medicines),
       lowStockCount,
       totalCount: medicines.length,
     };
@@ -245,8 +213,8 @@ export default function InventoryPage() {
 
   const filteredItems = useMemo(() => {
     return medicines.filter((item) => {
-      if (search.trim()) {
-        const q = search.toLowerCase();
+      if (deferredSearch.trim()) {
+        const q = deferredSearch.toLowerCase();
         const matchName = item.name?.toLowerCase().includes(q);
         const matchCode = (item.item_code || item.itemCode)?.toLowerCase().includes(q);
         const matchCat = item.category?.toLowerCase().includes(q);
@@ -287,7 +255,7 @@ export default function InventoryPage() {
       if (filterType === 'SAFE') return !isExpired && !isExpiringSoon && stock > 0;
       return true;
     });
-  }, [medicines, search, filterType]);
+  }, [medicines, deferredSearch, filterType]);
 
   return (
     <DashboardLayout
@@ -317,6 +285,7 @@ export default function InventoryPage() {
               <Upload className="w-3.5 h-3.5 text-[#087E80]" />
               <span>Import Excel / CSV</span>
             </button>
+            {canAddStock && (
             <button
               onClick={() => setIsAddMedicineOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 transition-colors shadow-2xs shrink-0 cursor-pointer"
@@ -325,6 +294,7 @@ export default function InventoryPage() {
               <Plus className="w-3.5 h-3.5 text-[#087E80]" />
               <span>Add Medicine</span>
             </button>
+            )}
             <Link
               href="/pharmacy"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
@@ -332,6 +302,7 @@ export default function InventoryPage() {
               <span>Full Pharmacy POS</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
+            {canAddStock && (
             <Link
               href="/inventory/restock"
               className="flex items-center justify-center gap-1.5 bg-[#087E80] hover:bg-[#06696B] text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs transition-colors shrink-0"
@@ -340,67 +311,137 @@ export default function InventoryPage() {
               <Plus className="w-3.5 h-3.5" />
               <span>Restock Order (GRN)</span>
             </Link>
+            )}
           </div>
         </div>
 
-        {/* 4 Financial & Pricing KPI Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
-              <span>Total Inventory Value (Retail)</span>
-              <DollarSign className="w-4 h-4 text-[#087E80]" />
-            </div>
-            <div className="text-xl font-bold font-mono text-slate-900">
-              ₹{inventoryStats.totalSellingVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-1">
-              At current selling prices (MRP)
-            </div>
-          </div>
+        {/* Potential profit of the sellable stock (unsold; never part of revenue or actual profit) */}
+        {(() => {
+          const s = inventoryStats;
+          const loading = isLoading && medicines.length === 0;
+          const show = (v) => (loading ? '—' : formatSignedRupees(v));
+          return (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                <div
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs"
+                  title="Purchase price of the unexpired stock whose cost is recorded, GST included."
+                >
+                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+                    <span>Total Inventory Purchase Value</span>
+                    <Package className="w-4 h-4 text-slate-600" />
+                  </div>
+                  <div className="text-xl font-bold font-mono text-slate-800">{show(s.purchaseValue)}</div>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    Sellable stock at purchase price (incl. GST)
+                  </div>
+                </div>
 
-          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
-              <span>Total Investment Amount (Cost)</span>
-              <Package className="w-4 h-4 text-slate-600" />
-            </div>
-            <div className="text-xl font-bold font-mono text-slate-800">
-              ₹{inventoryStats.totalBuyingVal.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-            </div>
-            <div className="text-[11px] text-slate-400 mt-1">
-              Total capital invested in inventory stock
-            </div>
-          </div>
+                <div
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs"
+                  title={`MRP of the same stock, GST included. GST inside it: ${formatSignedRupees(s.gstInMrp)}; without GST: ${formatSignedRupees(s.mrpValueExGst)}.`}
+                >
+                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+                    <span>Total Inventory MRP Value</span>
+                    <DollarSign className="w-4 h-4 text-[#087E80]" />
+                  </div>
+                  <div className="text-xl font-bold font-mono text-slate-900">{show(s.mrpValue)}</div>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    {loading ? 'Sellable stock at MRP' : `At MRP · incl. ${formatSignedRupees(s.gstInMrp)} GST`}
+                  </div>
+                </div>
 
-          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
-              <span>Projected Total Profit</span>
-              <TrendingUp className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="text-xl font-bold font-mono text-emerald-700">
-              ₹{inventoryStats.projectedProfit.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-            </div>
-            <div className="text-[11px] text-emerald-600 font-semibold mt-1">
-              +{inventoryStats.overallMargin}% Commercial Margin (+{inventoryStats.overallMarkup}% Markup)
-            </div>
-          </div>
+                <div
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs"
+                  title="Estimated gross profit if every sellable unit sells at MRP: MRP minus purchase price, both without GST, batch by batch. Unsold stock: not included in revenue or clinic earnings."
+                >
+                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+                    <span>Total Potential Profit</span>
+                    <TrendingUp className="w-4 h-4 text-emerald-600" />
+                  </div>
+                  <div className={`text-xl font-bold font-mono ${loading ? 'text-slate-400' : profitTone(s.potentialProfit)}`}>
+                    {show(s.potentialProfit)}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    If all sellable stock sells at MRP · GST excluded
+                  </div>
+                </div>
 
-          <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-            <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
-              <span>Catalogue SKUs</span>
-              <Boxes className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="text-xl font-bold font-mono text-slate-900">
-              {inventoryStats.totalCount} <span className="text-xs font-normal text-slate-400">items</span>
-            </div>
-            <div className="text-[11px] text-slate-500 mt-1">
-              {inventoryStats.lowStockCount > 0 ? (
-                <span className="text-amber-600 font-semibold">{inventoryStats.lowStockCount} items need reorder</span>
-              ) : (
-                <span className="text-emerald-600 font-semibold">All items well stocked</span>
+                <div
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs"
+                  title="Potential profit ÷ MRP value without GST."
+                >
+                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+                    <span>Potential Profit Margin</span>
+                    <Percent className="w-4 h-4 text-emerald-600" />
+                  </div>
+                  <div className={`text-xl font-bold font-mono ${loading ? 'text-slate-400' : profitTone(s.marginPercent)}`}>
+                    {loading ? '—' : formatPercent(s.marginPercent)}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    Of MRP value excl. GST
+                  </div>
+                </div>
+
+                <div
+                  className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs"
+                  title="Expired batches can't be sold, so they are left out of the sellable value and the potential profit."
+                >
+                  <div className="flex items-center justify-between text-slate-500 text-xs font-medium mb-1">
+                    <span>Expired Stock (excluded)</span>
+                    <AlertTriangle className={`w-4 h-4 ${s.expired.batches > 0 ? 'text-rose-500' : 'text-slate-400'}`} />
+                  </div>
+                  <div className={`text-xl font-bold font-mono ${s.expired.batches > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                    {show(s.expired.purchaseValue)}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">
+                    {s.expired.batches > 0
+                      ? `${s.expired.batches} batch${s.expired.batches === 1 ? '' : 'es'} · ${s.expired.units} units · MRP ${formatSignedRupees(s.expired.mrpValue)}`
+                      : 'No expired stock on hand'}
+                  </div>
+                </div>
+              </div>
+
+              {!loading && (
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-600">
+                    <Boxes className="w-3.5 h-3.5 text-amber-600" />
+                    {s.totalCount} items ·{' '}
+                    {s.lowStockCount > 0
+                      ? <span className="text-amber-600 font-semibold">{s.lowStockCount} need reorder</span>
+                      : <span className="text-emerald-600 font-semibold">all well stocked</span>}
+                  </span>
+                  {s.missingCost.batches > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {s.missingCost.batches} batch{s.missingCost.batches === 1 ? '' : 'es'} ({s.missingCost.medicines} medicine{s.missingCost.medicines === 1 ? '' : 's'}) have no purchase price: {formatSignedRupees(s.missingCost.mrpValue)} at MRP not counted in profit
+                    </span>
+                  )}
+                  {s.negativeBatches > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {s.negativeBatches} batch{s.negativeBatches === 1 ? '' : 'es'} below cost at MRP: {formatSignedRupees(s.negativeLoss)}
+                    </span>
+                  )}
+                  {s.missingMrpBatches > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 font-semibold">
+                      <AlertTriangle className="w-3.5 h-3.5" />
+                      {s.missingMrpBatches} batch{s.missingMrpBatches === 1 ? '' : 'es'} have no MRP and can't be valued
+                    </span>
+                  )}
+                  {s.packSizeDiffersBatches > 0 && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200 text-slate-600"
+                      title="Valued with the batch's own pack size; a sale uses the medicine's pack size."
+                    >
+                      {s.packSizeDiffersBatches} batch{s.packSizeDiffersBatches === 1 ? '' : 'es'} with a pack size different from the medicine
+                    </span>
+                  )}
+                </div>
               )}
-            </div>
-          </div>
-        </div>
+            </>
+          );
+        })()}
 
         {/* Filters & Search */}
         <div className="bg-white p-3 rounded-xl border border-slate-200/80 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -462,9 +503,9 @@ export default function InventoryPage() {
                     <th className="pb-3 text-right">Unit Buy (₹)</th>
                     <th className="pb-3 text-right">Unit MRP (₹)</th>
                     <th className="pb-3 text-center">Stock</th>
-                    <th className="pb-3 text-right font-black text-slate-700">Total Investment (₹)</th>
-                    <th className="pb-3 text-right font-black text-emerald-700">Total Profit (₹)</th>
-                    <th className="pb-3 text-center">Margin %</th>
+                    <th className="pb-3 text-right font-black text-slate-700" title="Unexpired stock with a recorded cost, at purchase price (incl. GST)">Purchase Value (₹)</th>
+                    <th className="pb-3 text-right font-black text-emerald-700" title="If the sellable stock sells at MRP: MRP minus purchase price, both without GST, summed over batches">Potential Profit (₹)</th>
+                    <th className="pb-3 text-center" title="Potential profit ÷ MRP value without GST">Potential Margin</th>
                     <th className="pb-3">Status</th>
                     <th className="pb-3 text-right">Manage Pricing</th>
                   </tr>
@@ -476,13 +517,12 @@ export default function InventoryPage() {
                     const buyPrice = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
                     const sellPrice = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
                     
-                    const mult = getStripsMultiplier(item, stock);
-                    const totalCost = item.purchase_value != null ? Number(item.purchase_value) : mult * buyPrice;
-                    const totalMRP = item.retail_value != null ? Number(item.retail_value) : mult * sellPrice;
-                    const totalProfit = item.gross_margin != null ? Number(item.gross_margin) : Math.max(0, totalMRP - totalCost);
-                    const marginPct = item.margin_percent != null && Number(item.margin_percent) > 0
-                      ? Number(item.margin_percent)
-                      : (totalMRP > 0 ? (totalProfit / totalMRP) * 100 : 0);
+                    // Server figures, batch by batch (see services/inventoryValuation.js).
+                    const pot = item.potential || null;
+                    const potProfit = pot?.potential_profit ?? null;
+                    const potMargin = pot?.margin_percent ?? null;
+                    const uncosted = pot?.missing_cost?.batches || 0;
+                    const expiredBatches = pot?.expired?.batches || 0;
 
                     return (
                       <tr
@@ -536,10 +576,7 @@ export default function InventoryPage() {
                           >
                             {Number(item.pack_size || item.packSize || 1) > 1 ? (
                               <span title={`${stock} units in inventory`}>
-                                {(stock / Number(item.pack_size || item.packSize || 1)) % 1 === 0
-                                  ? (stock / Number(item.pack_size || item.packSize || 1))
-                                  : (stock / Number(item.pack_size || item.packSize || 1)).toFixed(1)}{' '}
-                                strip{(stock / Number(item.pack_size || item.packSize || 1)) === 1 ? '' : 's'}{' '}
+                                {packUnitsText(stock, item.pack_size || item.packSize, item.dosage_form || item.dosageForm)}{' '}
                                 <span className="text-[10px] text-slate-400 font-normal">({stock}u)</span>
                               </span>
                             ) : (
@@ -548,21 +585,43 @@ export default function InventoryPage() {
                           </span>
                         </td>
 
-                        {/* Total Investment Amount (₹) */}
+                        {/* Purchase value of the sellable stock (₹) */}
                         <td className="py-3 text-right font-mono font-bold text-slate-900">
-                          ₹{Math.round(totalCost).toLocaleString('en-IN')}
+                          {pot ? formatSignedRupees(pot.purchase_value) : '—'}
+                          {expiredBatches > 0 && (
+                            <div
+                              className="text-[10px] font-semibold text-rose-600"
+                              title={`${pot.expired.units} expired units, MRP ${formatSignedRupees(pot.expired.mrp_value)}: not sellable, left out of the profit`}
+                            >
+                              +{formatSignedRupees(pot.expired.purchase_value)} expired
+                            </div>
+                          )}
                         </td>
 
-                        {/* Total Profit (₹) */}
-                        <td className="py-3 text-right font-mono font-bold text-emerald-700">
-                          +₹{Math.round(totalProfit).toLocaleString('en-IN')}
+                        {/* Potential profit (₹), negative when below cost */}
+                        <td className={`py-3 text-right font-mono font-bold ${profitTone(potProfit)}`}>
+                          {potProfit != null ? formatSignedRupees(potProfit) : '—'}
+                          {uncosted > 0 && (
+                            <div
+                              className="text-[10px] font-semibold text-amber-700"
+                              title={`${pot.missing_cost.units} units (MRP ${formatSignedRupees(pot.missing_cost.mrp_value)}) have no purchase price, so their profit is unknown and not counted`}
+                            >
+                              Cost missing · {uncosted} batch{uncosted === 1 ? '' : 'es'}
+                            </div>
+                          )}
                         </td>
 
-                        {/* Margin % */}
+                        {/* Potential margin % */}
                         <td className="py-3 text-center">
-                          {totalMRP > 0 ? (
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              +{marginPct.toFixed(1)}%
+                          {potMargin != null ? (
+                            <span
+                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                                potMargin < 0
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}
+                            >
+                              {formatPercent(potMargin)}
                             </span>
                           ) : (
                             <span className="text-[10px] text-slate-400">—</span>
@@ -684,10 +743,10 @@ export default function InventoryPage() {
             setEditTargetMedicine(med);
             setIsEditModalOpen(true);
           }}
-          onAddBatch={(med) => {
+          onAddBatch={canAddStock ? (med) => {
             setBatchTargetMedicine(med);
             setIsAddBatchOpen(true);
-          }}
+          } : undefined}
           onAdjustStock={(med) => {
             setAdjustTargetMedicine(med);
             setIsAdjustStockOpen(true);
@@ -757,6 +816,12 @@ export default function InventoryPage() {
           isOpen={isAddMedicineOpen}
           onClose={() => setIsAddMedicineOpen(false)}
           onSave={handleCreateNewMedicine}
+          medicines={medicines}
+          onUseExisting={(med) => {
+            setIsAddMedicineOpen(false);
+            setSelectedMedId(med.id);
+            setIsStockInOpen(true);
+          }}
         />
 
         {/* Delete / Archive Confirmation Dialog */}

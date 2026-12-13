@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, DateTime, Text, JSON
+from sqlalchemy import Column, String, Integer, DateTime, Text, JSON, ForeignKey
 from datetime import datetime
 from app.db.base import Base
 
@@ -6,9 +6,20 @@ from app.db.base import Base
 class Consultation(Base):
     __tablename__ = "consultations"
 
-    id = Column(String, primary_key=True, index=True)  # e.g. 'CNS-2026-1001'
-    appointment_id = Column(String, nullable=True, index=True)
-    patient_id = Column(String, nullable=False, index=True)
+    id = Column(String, primary_key=True)  # e.g. 'CNS-2026-1001'
+    # SET NULL: deleting an appointment keeps the medical record.
+    appointment_id = Column(
+        String,
+        ForeignKey("appointments.id", ondelete="SET NULL", deferrable=True, initially="DEFERRED"),
+        nullable=True,
+        index=True,
+    )
+    patient_id = Column(
+        String,
+        ForeignKey("patients.id", ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=False,
+        index=True,
+    )
     patient_name = Column(String, nullable=False)
     patient_uhid = Column(String, nullable=True)
     patient_age = Column(Integer, nullable=True)

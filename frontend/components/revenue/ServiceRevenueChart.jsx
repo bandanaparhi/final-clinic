@@ -12,12 +12,13 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { Activity, Layers } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI, useClinicData } from '@/context/AppContext';
 
 const COLORS = ['#0D9488', '#6366F1', '#EC4899', '#3B82F6', '#F59E0B'];
 
 export default function ServiceRevenueChart() {
-  const { dashboardMetrics, revenuePeriod, setRevenuePeriod } = useApp();
+  const { revenuePeriod, setRevenuePeriod } = useUI();
+  const { dashboardMetrics } = useClinicData();
   const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
 

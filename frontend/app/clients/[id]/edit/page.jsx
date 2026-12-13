@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
-import { useApp } from '@/context/AppContext';
+import { useClinicData } from '@/context/AppContext';
 import { getPatient } from '@/services/api';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import {
@@ -69,7 +69,7 @@ export default function EditPatientPage() {
   const router = useRouter();
   const patientId = params?.id ? decodeURIComponent(params.id) : '';
 
-  const { clients, updateClient, doctors } = useApp();
+  const { clients, updateClient, doctors } = useClinicData();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -278,8 +278,8 @@ export default function EditPatientPage() {
     <DashboardLayout title={`Edit Patient — ${patientId}`}>
       <div className="w-full min-w-0 max-w-[1400px] mx-auto space-y-5 pb-12">
         {/* Breadcrumb Navigation */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
             <Link
               href="/clients"
               className="flex items-center gap-1 text-slate-600 hover:text-[#087E80] font-medium transition-colors"

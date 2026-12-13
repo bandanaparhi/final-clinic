@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Query
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from datetime import datetime
 import uuid
 from typing import List, Optional, Dict, Any
@@ -31,13 +31,19 @@ ALLOWED_SUPER_ADMIN_CREATABLE_ROLES = ["super_admin", "receptionist", "doctor", 
 ALLOWED_CLINIC_ADMIN_CREATABLE_ROLES = ["receptionist", "doctor", "pharmacist"]
 
 
-def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str, Role]] = None) -> UserResponse:
+def format_user_detail(
+    user: User,
+    db: Session,
+    roles_by_slug: Optional[Dict[str, Role]] = None,
+    permissions: Optional[List[str]] = None,
+    include_photo: bool = True,
+) -> UserResponse:
     """Format user model into UserResponse with permissions."""
     if roles_by_slug is not None:
         role_obj = roles_by_slug.get(user.role)
     else:
         role_obj = db.query(Role).filter(Role.slug == user.role).first()
-    perms = get_user_permissions(user, db)
+    perms = permissions if permissions is not None else get_user_permissions(user, db)
     return UserResponse(
         id=user.id,
         username=user.username,
@@ -54,7 +60,7 @@ def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str
         created_at=user.created_at,
         last_login_at=user.last_login_at,
         permissions=perms,
-        profile_photo=user.profile_photo,
+        profile_photo=user.profile_photo if include_photo else None,
         gender=user.gender,
         dob=user.dob,
         address=user.address,
@@ -65,6 +71,46 @@ def format_user_detail(user: User, db: Session, roles_by_slug: Optional[Dict[str
         bio=user.bio,
         languages=user.languages,
     )
+
+
+def permissions_for_users(users: List[User], roles_by_slug: Dict[str, Role], db: Session) -> Dict[str, List[str]]:
+    """
+    Permission codes for many users in two queries (instead of two per user).
+    Same rules as deps.get_user_permissions: assigned roles, else the primary role.
+    """
+    all_codes = None
+    user_ids = [u.id for u in users]
+    role_ids_by_user: Dict[str, set] = {uid: set() for uid in user_ids}
+    if user_ids:
+        for uid, rid in db.query(UserRole.user_id, UserRole.role_id).filter(UserRole.user_id.in_(user_ids)).all():
+            role_ids_by_user[uid].add(rid)
+    for u in users:
+        if not role_ids_by_user[u.id] and u.role and u.role in roles_by_slug:
+            role_ids_by_user[u.id].add(roles_by_slug[u.role].id)
+
+    needed_roles = set().union(*role_ids_by_user.values()) if role_ids_by_user else set()
+    codes_by_role: Dict[str, set] = {}
+    if needed_roles:
+        for rid, code in (
+            db.query(RolePermission.role_id, Permission.code)
+            .join(Permission, RolePermission.permission_id == Permission.id)
+            .filter(RolePermission.role_id.in_(needed_roles))
+            .all()
+        ):
+            codes_by_role.setdefault(rid, set()).add(code)
+
+    result: Dict[str, List[str]] = {}
+    for u in users:
+        if u.is_super_admin:
+            if all_codes is None:
+                all_codes = [c[0] for c in db.query(Permission.code).all()] + ["*:*"]
+            result[u.id] = list(all_codes)
+        else:
+            codes = set()
+            for rid in role_ids_by_user[u.id]:
+                codes |= codes_by_role.get(rid, set())
+            result[u.id] = sorted(codes)
+    return result
 
 
 @router.get("", response_model=List[UserResponse], include_in_schema=False)
@@ -105,11 +151,16 @@ def get_users(
             (User.phone.ilike(s))
         )
 
-    users = query.order_by(User.created_at.desc()).all()
+    # Photos (~60 KB each) aren't shown in the users list; skip loading them.
+    users = query.options(defer(User.profile_photo)).order_by(User.created_at.desc()).all()
     roles = db.query(Role).all()
     roles_by_slug = {r.slug: r for r in roles}
-    result = [format_user_detail(u, db, roles_by_slug) for u in users]
-    fast_cache.set(cache_key, result, ttl=30.0)
+    perms_by_user = permissions_for_users(users, roles_by_slug, db)
+    result = [
+        format_user_detail(u, db, roles_by_slug, permissions=perms_by_user[u.id], include_photo=False)
+        for u in users
+    ]
+    fast_cache.set(cache_key, result)
     return result
 
 
@@ -158,7 +209,7 @@ def get_roles(
             is_system=r.is_system,
             permissions=[p[0] for p in role_perms],
         ))
-    fast_cache.set(cache_key, result, ttl=60.0)
+    fast_cache.set(cache_key, result)
     return result
 
 
@@ -185,7 +236,8 @@ def get_audit_logs(
         query = query.filter(AuditLog.action == action)
     logs = query.order_by(AuditLog.created_at.desc()).limit(limit).all()
 
-    all_users = db.query(User).all()
+    # Names and roles only; skip the base64 photos (up to ~0.5 MB each).
+    all_users = db.query(User).options(defer(User.profile_photo)).all()
     user_map = {u.id: u for u in all_users}
     username_map = {u.username.lower(): u for u in all_users if u.username}
 

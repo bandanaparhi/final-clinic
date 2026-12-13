@@ -1,17 +1,29 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  X,
-  Layers,
-  Save,
-  Loader2,
-  DollarSign,
-  AlertCircle,
-  Calendar,
-  Boxes,
-} from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { X, Layers, Save, Loader2, AlertCircle } from 'lucide-react';
 import { addMedicineBatch } from '@/services/api';
+import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import StockValueSummary from '@/components/pharmacy/StockValueSummary';
+import { gstRatePercent, packUnitNouns } from '@/services/pharmacyPricing';
+import { newTxnId, batchProblem } from '@/services/stockEntry';
+
+const EMPTY_FORM = {
+  batchNumber: '', hsnCode: '', batchQuantity: null, freeQuantity: 0, purchasePrice: '', mrp: '', sellingPrice: '',
+  gstRate: '', manufacturingDate: '', expiryDate: '', supplierName: '', invoiceNumber: '', remarks: '',
+};
+
+const INPUT =
+  'w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]';
+
+function Field({ label, children }) {
+  return (
+    <label className="block text-slate-600 font-semibold">
+      <span className="block mb-1">{label}</span>
+      {children}
+    </label>
+  );
+}
 
 export default function AddBatchModal({
   isOpen,
@@ -19,94 +31,76 @@ export default function AddBatchModal({
   medicine,
   onBatchAdded,
 }) {
-  const [formData, setFormData] = useState({
-    batchNumber: '',
-    hsnCode: '',
-    batchQuantity: 100,
-    freeQuantity: 0,
-    packSize: 10,
-    purchasePrice: 0,
-    mrp: 0,
-    sellingPrice: 0,
-    gstRate: 12,
-    packagingBreakdown: '',
-    manufacturingDate: '',
-    expiryDate: '',
-  });
-
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [txnId, setTxnId] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const medicineRef = useRef(medicine);
+  medicineRef.current = medicine;
 
-  // Initialize defaults from medicine when opened
+  // Start empty each time it is opened (a live data refresh keeps what was typed);
+  // only the HSN code and GST rate carry over from the medicine.
   React.useEffect(() => {
-    if (medicine && isOpen) {
-      setFormData({
-        batchNumber: `BAT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-        hsnCode: medicine.hsnCode || medicine.hsn_code || '',
-        batchQuantity: 50,
-        freeQuantity: 0,
-        packSize: medicine.packSize ?? medicine.pack_size ?? 10,
-        purchasePrice: Number(medicine.costPrice ?? medicine.cost_price ?? 0),
-        mrp: Number(medicine.unitPrice ?? medicine.unit_price ?? 0),
-        sellingPrice: Number(medicine.unitPrice ?? medicine.unit_price ?? 0),
-        gstRate: Number(medicine.gstRate ?? medicine.gst_rate ?? 12),
-        packagingBreakdown: medicine.packagingBreakdown || medicine.packaging_breakdown || '',
-        manufacturingDate: new Date().toISOString().slice(0, 10),
-        expiryDate: new Date(Date.now() + 730 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-      });
-      setError(null);
-    }
-  }, [medicine, isOpen]);
+    const med = medicineRef.current;
+    if (!med || !isOpen) return;
+    const last = (med.batches || [])[(med.batches?.length || 0) - 1];
+    setFormData({
+      ...EMPTY_FORM,
+      hsnCode: med.hsnCode || med.hsn_code || '',
+      gstRate: last ? String(gstRatePercent(last)) : '',
+    });
+    setTxnId(newTxnId());
+    setError(null);
+  }, [medicine?.id, isOpen]);
 
   if (!isOpen || !medicine) return null;
 
-  const handleChange = (e) => {
-    const { name, value, type } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: type === 'number' ? (value === '' ? '' : Number(value)) : value,
-    }));
+  const batchPack = Math.max(1, Math.floor(Number(medicine.packSize ?? medicine.pack_size) || 1));
+  const dosageForm = medicine.dosageForm || medicine.dosage_form || '';
+  const [packNoun, unitNoun] = packUnitNouns(dosageForm);
+  const priceBasis = batchPack > 1 ? packNoun : unitNoun;
+
+  const set = (name, value) => {
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    setError(null);
   };
+  const handleChange = (e) => set(e.target.name, e.target.value);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setError(null);
 
-    if (!formData.batchNumber.trim()) {
-      setError('Batch number is required.');
-      return;
-    }
-    if (Number(formData.batchQuantity) < 0) {
-      setError('Batch quantity cannot be negative.');
-      return;
-    }
-    if (Number(formData.purchasePrice) < 0 || Number(formData.mrp) < 0) {
-      setError('Prices cannot be negative.');
-      return;
-    }
+    if (!formData.batchNumber.trim()) return setError('Batch number is required.');
+    if (formData.freeQuantity === null) return setError('Enter the free quantity as whole numbers.');
+    const units = formData.batchQuantity || 0;
+    if (!(units + formData.freeQuantity > 0)) return setError('Enter the quantity received.');
+    const problem = batchProblem(formData);
+    if (problem) return setError(problem);
 
     setIsSubmitting(true);
     try {
-      const payload = {
+      // Only what was entered is sent: a missing cost stays unknown.
+      const entered = {
         batch_number: formData.batchNumber.trim(),
-        hsn_code: formData.hsnCode || medicine.hsnCode || medicine.hsn_code,
-        batch_quantity: Number(formData.batchQuantity) || 0,
-        free_quantity: Number(formData.freeQuantity) || 0,
-        pack_size: Number(formData.packSize) || 10,
-        purchase_price: Number(formData.purchasePrice) || 0,
-        mrp: Number(formData.mrp) || 0,
-        selling_price: Number(formData.mrp) || 0,
-        cgst_percent: 0,
-        sgst_percent: 0,
-        igst_percent: 0,
-        gst_rate: Number(formData.gstRate) || 0,
-        packaging_breakdown: formData.packagingBreakdown,
-        manufacturing_date: formData.manufacturingDate || null,
-        expiry_date: formData.expiryDate || null,
-        stock_status: 'Active',
+        hsn_code: formData.hsnCode,
+        batch_quantity: units,
+        free_quantity: formData.freeQuantity,
+        purchase_price: formData.purchasePrice === '' ? undefined : Number(formData.purchasePrice),
+        mrp: Number(formData.mrp),
+        selling_price: Number(formData.sellingPrice || formData.mrp),
+        gst_rate: formData.gstRate === '' ? undefined : Number(formData.gstRate),
+        manufacturing_date: formData.manufacturingDate,
+        expiry_date: formData.expiryDate,
+        supplier_name: formData.supplierName.trim(),
+        invoice_no: formData.invoiceNumber.trim(),
+        remarks: formData.remarks.trim(),
+        client_txn_id: txnId,
       };
-
-      await addMedicineBatch(medicine.id, payload);
+      await addMedicineBatch(
+        medicine.id,
+        Object.fromEntries(Object.entries(entered).filter(([, v]) => v !== undefined && v !== ''))
+      );
       if (onBatchAdded) {
         onBatchAdded();
       }
@@ -118,14 +112,6 @@ export default function AddBatchModal({
       setIsSubmitting(false);
     }
   };
-
-  const paidStock = Number(formData.batchQuantity) || 0;
-  const cost = Number(formData.purchasePrice) || 0;
-  const mrp = Number(formData.mrp) || 0;
-  const totalCost = Math.round(paidStock * cost * 100) / 100;
-  const totalMrp = Math.round(paidStock * mrp * 100) / 100;
-  const totalProfit = Math.max(0, Math.round((totalMrp - totalCost) * 100) / 100);
-  const marginPct = totalMrp > 0 ? Math.round(((totalMrp - totalCost) / totalMrp) * 1000) / 10 : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-150">
@@ -170,7 +156,6 @@ export default function AddBatchModal({
                 name="batchNumber"
                 value={formData.batchNumber}
                 onChange={handleChange}
-                required
                 placeholder="e.g. BD261582"
                 className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
               />
@@ -188,124 +173,63 @@ export default function AddBatchModal({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-600 font-semibold mb-1">Paid Units to Receive *</label>
-              <input
-                type="number"
-                name="batchQuantity"
-                value={formData.batchQuantity}
-                onChange={handleChange}
-                min="0"
-                required
-                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-            <div>
-              <label className="block text-teal-700 font-semibold mb-1">Free Bonus Units</label>
-              <input
-                type="number"
-                name="freeQuantity"
-                value={formData.freeQuantity}
-                onChange={handleChange}
-                min="0"
-                className="w-full px-3 py-1.5 border border-teal-200 bg-teal-50/30 rounded-lg font-mono font-bold text-xs text-teal-800 focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <label className="block text-slate-600 font-semibold mb-1">Unit Cost (₹) *</label>
-              <input
-                type="number"
-                step="0.01"
-                name="purchasePrice"
-                value={formData.purchasePrice}
-                onChange={handleChange}
-                min="0"
-                required
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-            <div>
-              <label className="block text-[#087E80] font-semibold mb-1">Unit MRP (₹) *</label>
-              <input
-                type="number"
-                step="0.01"
-                name="mrp"
-                value={formData.mrp}
-                onChange={handleChange}
-                min="0"
-                required
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono font-bold text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 font-semibold mb-1">GST Rate (%)</label>
-              <input
-                type="number"
-                step="0.1"
-                name="gstRate"
-                value={formData.gstRate}
-                onChange={handleChange}
-                min="0"
-                max="100"
-                className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-600 font-semibold mb-1">Manufacturing Date</label>
-              <input
-                type="date"
-                name="manufacturingDate"
-                value={formData.manufacturingDate}
-                onChange={handleChange}
-                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-            <div>
-              <label className="block text-slate-600 font-semibold mb-1">Expiry Date *</label>
-              <input
-                type="date"
-                name="expiryDate"
-                value={formData.expiryDate}
-                onChange={handleChange}
-                required
-                className="w-full px-3 py-1.5 border border-slate-200 rounded-lg font-mono text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-slate-600 font-semibold mb-1">Packaging Breakdown</label>
-            <input
-              type="text"
-              name="packagingBreakdown"
-              value={formData.packagingBreakdown}
-              onChange={handleChange}
-              placeholder="e.g. 10 strips + 0"
-              className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+            <PackUnitQuantityInput
+              label="Paid Quantity to Receive *"
+              allowZero
+              packSize={batchPack}
+              dosageForm={dosageForm}
+              units={formData.batchQuantity}
+              onChange={(units) => set('batchQuantity', units)}
+            />
+            <PackUnitQuantityInput
+              label="Free Bonus Quantity"
+              allowZero
+              packSize={batchPack}
+              dosageForm={dosageForm}
+              units={formData.freeQuantity}
+              onChange={(units) => set('freeQuantity', units)}
             />
           </div>
 
-          {/* Quick Valuation Summary */}
-          <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100 flex items-center justify-between text-xs">
-            <div>
-              <span className="text-[10px] text-slate-400 block">Batch Investment</span>
-              <span className="font-mono font-bold text-slate-900">₹{Math.round(totalCost).toLocaleString('en-IN')}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-400 block">Batch Retail MRP</span>
-              <span className="font-mono font-bold text-slate-900">₹{Math.round(totalMrp).toLocaleString('en-IN')}</span>
-            </div>
-            <div className="text-right">
-              <span className="text-[10px] text-emerald-700 block font-semibold">Expected Profit</span>
-              <span className="font-mono font-bold text-emerald-700">+₹{Math.round(totalProfit).toLocaleString('en-IN')} (+{marginPct}%)</span>
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={`Cost / ${priceBasis} (₹)`}>
+              <input type="number" step="0.01" min="0" name="purchasePrice" value={formData.purchasePrice} onChange={handleChange} placeholder="Leave empty if unknown" className={`${INPUT} font-mono`} />
+            </Field>
+            <Field label={`MRP / ${priceBasis} (₹) *`}>
+              <input type="number" step="0.01" min="0" name="mrp" value={formData.mrp} onChange={handleChange} className={`${INPUT} font-mono`} />
+            </Field>
+            <Field label={`Selling Price / ${priceBasis} (₹)`}>
+              <input type="number" step="0.01" min="0" name="sellingPrice" value={formData.sellingPrice} onChange={handleChange} placeholder="Same as MRP" className={`${INPUT} font-mono`} />
+            </Field>
+            <Field label="GST Rate (%)">
+              <input type="number" step="0.01" min="0" max="100" name="gstRate" value={formData.gstRate} onChange={handleChange} className={`${INPUT} font-mono`} />
+            </Field>
+            <Field label="Manufacturing Date">
+              <input type="date" name="manufacturingDate" value={formData.manufacturingDate} onChange={handleChange} className={`${INPUT} font-mono`} />
+            </Field>
+            <Field label="Expiry Date *">
+              <input type="date" name="expiryDate" value={formData.expiryDate} onChange={handleChange} className={`${INPUT} font-mono`} />
+            </Field>
+            <Field label="Supplier (optional)">
+              <input type="text" name="supplierName" value={formData.supplierName} onChange={handleChange} className={INPUT} />
+            </Field>
+            <Field label="Purchase Bill Number">
+              <input type="text" name="invoiceNumber" value={formData.invoiceNumber} onChange={handleChange} placeholder="Empty = Manual Entry" className={INPUT} />
+            </Field>
           </div>
+
+          <Field label="Remarks (optional)">
+            <input type="text" name="remarks" value={formData.remarks} onChange={handleChange} className={INPUT} />
+          </Field>
+
+          <StockValueSummary
+            units={formData.batchQuantity || 0}
+            freeUnits={formData.freeQuantity || 0}
+            packSize={batchPack}
+            purchasePrice={formData.purchasePrice}
+            mrp={formData.mrp}
+            gstPercent={formData.gstRate}
+          />
 
           {/* Footer Controls */}
           <div className="pt-2 flex items-center justify-end gap-2">

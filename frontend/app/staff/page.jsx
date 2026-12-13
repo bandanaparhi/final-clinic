@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useDeferredValue } from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
 import {
   Plus,
@@ -24,9 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import Link from 'next/link';
-import { useApp } from '@/context/AppContext';
-import DoctorFormModal from '@/components/doctors/DoctorFormModal';
-import DoctorDetailsDrawer from '@/components/doctors/DoctorDetailsDrawer';
+import { useAuth, useUI } from '@/context/AppContext';
 import DeleteDoctorDialog from '@/components/doctors/DeleteDoctorDialog';
 import {
   getDoctors,
@@ -37,11 +35,17 @@ import {
   getCachedData,
 } from '@/services/api';
 import { formatDoctorScheduleSummary, WEEK_DAYS } from '@/data/doctorSlots';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const DoctorFormModal = dynamic(() => import('@/components/doctors/DoctorFormModal'), { ssr: false, loading: () => null });
+const DoctorDetailsDrawer = dynamic(() => import('@/components/doctors/DoctorDetailsDrawer'), { ssr: false, loading: () => null });
 
 export default function StaffPage() {
   const [doctors, setDoctors] = useState(() => (typeof window !== 'undefined' ? getCachedData('doctors:list') : null) || []);
   const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('doctors:list') : true));
-  const { searchQuery: globalSearchQuery, user, hasPermission } = useApp();
+  const { user, hasPermission } = useAuth();
+  const { searchQuery: globalSearchQuery } = useUI();
   const roleSlug = (user?.role || '').toLowerCase();
   const canAddDoctor = Boolean(hasPermission('staff:create') && roleSlug !== 'receptionist');
   const canEditDoctor = Boolean(hasPermission('staff:edit') && roleSlug !== 'receptionist');
@@ -52,6 +56,8 @@ export default function StaffPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
 
   const searchQuery = localSearch || globalSearchQuery || '';
+  // Filtering may lag typing by a frame, so the input never stutters on long lists.
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // Modals & Drawers state
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -121,8 +127,8 @@ export default function StaffPage() {
   // Filtered doctors list
   const filteredDoctors = useMemo(() => {
     return doctors.filter((doc) => {
-      if (searchQuery) {
-        const q = searchQuery.toLowerCase();
+      if (deferredSearchQuery) {
+        const q = deferredSearchQuery.toLowerCase();
         const matchName = doc.name?.toLowerCase().includes(q);
         const matchSpec = doc.specialization?.toLowerCase().includes(q);
         const matchRoom = doc.room?.toLowerCase().includes(q);
@@ -138,7 +144,7 @@ export default function StaffPage() {
       }
       return true;
     });
-  }, [doctors, searchQuery, specialtyFilter, statusFilter]);
+  }, [doctors, deferredSearchQuery, specialtyFilter, statusFilter]);
 
   // CRUD Handlers
   const handleSaveDoctor = async (doctorData) => {

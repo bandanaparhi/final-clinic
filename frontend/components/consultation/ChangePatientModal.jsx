@@ -17,7 +17,7 @@ import {
   Activity,
   FileText,
 } from 'lucide-react';
-import { getPatients, createPatient } from '@/services/api';
+import { getPatients, createPatient, isAbortError } from '@/services/api';
 
 export default function ChangePatientModal({
   isOpen,
@@ -49,12 +49,17 @@ export default function ChangePatientModal({
 
   const reqSeqRef = useRef(0);
   const debounceTimerRef = useRef(null);
+  const searchAbortRef = useRef(null);
 
   const loadPatients = useCallback(async (query = '') => {
     const seq = ++reqSeqRef.current;
+    // Cancel the previous search's request instead of letting it finish unused.
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
     setIsLoading(true);
     try {
-      const data = await getPatients({ search: query, limit: 100 });
+      const data = await getPatients({ search: query, limit: 100, signal: controller.signal });
       if (seq === reqSeqRef.current) {
         const unique = [];
         const seen = new Set();
@@ -70,7 +75,7 @@ export default function ChangePatientModal({
         setPatientsList(unique);
       }
     } catch (err) {
-      if (seq === reqSeqRef.current) {
+      if (seq === reqSeqRef.current && !isAbortError(err)) {
         console.error('Failed to load patients for selection:', err);
       }
     } finally {
@@ -97,6 +102,7 @@ export default function ChangePatientModal({
     }
     return () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      searchAbortRef.current?.abort();
     };
   }, [isOpen, initialTab, loadPatients]);
 
@@ -109,7 +115,7 @@ export default function ChangePatientModal({
     } else {
       debounceTimerRef.current = setTimeout(() => {
         loadPatients(val);
-      }, 200);
+      }, 250);
     }
   };
 

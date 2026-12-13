@@ -12,6 +12,7 @@ import {
   Pill,
 } from 'lucide-react';
 import { getInvoiceLayoutSettings, DEFAULT_INVOICE_LAYOUT } from '@/services/api';
+import { lineQuantityText } from '@/services/pharmacyPricing';
 
 export default function ReceiptModal({
   isOpen,
@@ -377,7 +378,7 @@ export default function ReceiptModal({
                           </span>
                         </td>
                         <td className="py-1.5 px-2.5 text-center font-mono font-bold text-slate-900">
-                          {qty}
+                          {isMed && (it.pack_size || it.quantity_label) ? lineQuantityText(it) : qty}
                         </td>
                         <td className="py-1.5 px-2.5 text-right font-mono text-slate-700">
                           ₹{price.toFixed(2)}
@@ -498,7 +499,7 @@ export default function ReceiptModal({
               <span className="font-serif italic text-xs text-slate-900">
                 {isPharmacy
                   ? `${layoutSettings.pharmacy_name || 'New Life Pharmacy'} Staff`
-                  : 'Suresh Verma (Desk)'}
+                  : invoice.receivedBy || invoice.createdByName || 'Front Desk'}
               </span>
             </div>
 

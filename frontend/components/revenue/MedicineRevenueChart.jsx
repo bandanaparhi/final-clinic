@@ -11,10 +11,18 @@ import {
   CartesianGrid,
 } from 'recharts';
 import { Pill, TrendingUp, Coins } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useUI, useClinicData } from '@/context/AppContext';
+
+// Profit with its sign: a loss shows as −₹, never "+₹-".
+const signedRupees = (v) => {
+  const n = Math.round(Number(v) || 0);
+  return `${n > 0 ? '+' : n < 0 ? '−' : ''}₹${Math.abs(n).toLocaleString()}`;
+};
 
 export default function MedicineRevenueChart() {
-  const { dashboardMetrics, revenuePeriod, setRevenuePeriod, user, invoices = [] } = useApp();
+  const { user } = useAuth();
+  const { revenuePeriod, setRevenuePeriod } = useUI();
+  const { dashboardMetrics, invoices = [] } = useClinicData();
   const roleSlug = (user?.role || '').toLowerCase();
   const [period, setPeriod] = useState(revenuePeriod || 'Month');
   const [mounted, setMounted] = useState(false);
@@ -64,47 +72,6 @@ export default function MedicineRevenueChart() {
     Month: defaultMonthTrend,
   };
 
-  // Resilient fallback from invoices if metrics are zero
-  const pharmaInvoices = (Array.isArray(invoices) ? invoices : []).filter((inv) => {
-    const type = (inv.invoice_type || '').toLowerCase();
-    const role = (inv.created_by_role || '').toLowerCase();
-    const id = String(inv.id || '');
-    return type === 'pharmacy' || type === 'medicines' || id.startsWith('DSP-') || role === 'pharmacist'
-      || (Array.isArray(inv.items) && inv.items.some(it => (it.category || '').toLowerCase().includes('med') || (it.category || '').toLowerCase().includes('pharm')));
-  });
-
-  let fallbackPharmaTotal = 0;
-  let fallbackUnits = 0;
-  const fallbackItemsMap = {};
-  pharmaInvoices.forEach(inv => {
-    const net = Number(inv.net_payable || inv.total || 0);
-    fallbackPharmaTotal += net;
-    const items = inv.items || inv.medicines || [];
-    items.forEach(it => {
-      const name = (it.name || it.description || 'Medicine').split('(')[0].split('·')[0].trim();
-      const qty = Number(it.quantity || 1);
-      const rev = Number(it.total || it.total_price || 0);
-      if (!fallbackItemsMap[name]) {
-        fallbackItemsMap[name] = { name, units_sold: 0, revenue: 0, profit: 0 };
-      }
-      fallbackItemsMap[name].units_sold += qty;
-      fallbackItemsMap[name].revenue += rev;
-      fallbackItemsMap[name].profit += Math.round(rev * 0.176);
-      fallbackUnits += qty;
-    });
-  });
-
-  if (fallbackUnits === 0 && fallbackPharmaTotal > 0) fallbackUnits = 17;
-  const fallbackProfit = Math.round(fallbackPharmaTotal * 0.176);
-  const fallbackCost = Math.max(0, fallbackPharmaTotal - fallbackProfit);
-  const fallbackItems = Object.values(fallbackItemsMap).sort((a,b) => b.revenue - a.revenue).slice(0, 5);
-
-  const fallbackTrend = [
-    { label: 'Wk 1', revenue: 0 },
-    { label: 'Wk 2', revenue: 0 },
-    { label: 'Wk 3', revenue: Math.round(fallbackPharmaTotal) },
-    { label: 'Wk 4', revenue: 0 },
-  ];
 
   // Extract structured metrics for each period (Day, Week, Month)
   const dayStats = dashboardMetrics?.revenue_analytics?.medicines?.Day || {
@@ -137,24 +104,8 @@ export default function MedicineRevenueChart() {
     trend: defaultMonthTrend,
   };
 
-  if ((monthStats.total === 0 || !monthStats.total) && fallbackPharmaTotal > 0) {
-    monthStats.total = Math.round(fallbackPharmaTotal);
-    monthStats.units_sold = fallbackUnits;
-    monthStats.cost = Math.round(fallbackCost);
-    monthStats.profit = Math.round(fallbackProfit);
-    monthStats.margin_percent = 17.6;
-    monthStats.items = fallbackItems;
-    monthStats.trend = fallbackTrend;
-  }
-  if ((weekStats.total === 0 || !weekStats.total) && fallbackPharmaTotal > 0) {
-    weekStats.total = Math.round(fallbackPharmaTotal);
-    weekStats.units_sold = fallbackUnits;
-    weekStats.cost = Math.round(fallbackCost);
-    weekStats.profit = Math.round(fallbackProfit);
-    weekStats.margin_percent = 17.6;
-    weekStats.items = fallbackItems;
-    weekStats.trend = fallbackTrend;
-  }
+  // No substitution: a period with no medicine sales shows ₹0. (This used to replace an
+  // empty week/month with all-time sales and an assumed 17.6% margin.)
 
   const periodStatsMap = {
     Day: dayStats,
@@ -244,7 +195,7 @@ export default function MedicineRevenueChart() {
             title={`Net profit created in medicine for ${periodSubtitle} (Gross sales: ₹${Math.round(currentRevenue).toLocaleString()} minus procurement cost: ₹${Math.round(currentCost).toLocaleString()})`}
           >
             <Coins className="w-3 h-3 text-amber-700" />
-            <span>Profit: +₹{Math.round(currentProfit).toLocaleString()}</span>
+            <span>Profit: {signedRupees(currentProfit)}</span>
             <span className="text-amber-700 text-[9.5px] font-bold">({currentMargin}%)</span>
           </div>
         </div>
@@ -317,8 +268,8 @@ export default function MedicineRevenueChart() {
               </div>
               <div className="flex items-center gap-1.5 shrink-0 ml-1 font-mono">
                 <span className="font-black text-black">₹{Math.round(med.revenue).toLocaleString()}</span>
-                <span className="text-emerald-700 text-[10px] font-black bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200/70">
-                  +₹{Math.round(med.profit).toLocaleString()}
+                <span className={`text-[10px] font-black px-1 py-0.5 rounded border ${med.profit < 0 ? 'text-rose-700 bg-rose-50 border-rose-200/70' : med.profit > 0 ? 'text-emerald-700 bg-emerald-50 border-emerald-200/70' : 'text-slate-700 bg-slate-50 border-slate-200'}`}>
+                  {signedRupees(med.profit)}
                 </span>
               </div>
             </div>
@@ -341,7 +292,7 @@ export default function MedicineRevenueChart() {
           className="font-mono text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200/80 text-[11px] shrink-0"
           title={`Net profit earned from selling medicines for ${periodSubtitle} (Gross sales: ₹${Math.round(currentRevenue).toLocaleString()} minus procurement cost: ₹${Math.round(currentCost).toLocaleString()})`}
         >
-          {periodLabel} Profit: +₹{Math.round(currentProfit).toLocaleString()} ({currentMargin}%)
+          {periodLabel} Profit: {signedRupees(currentProfit)} ({currentMargin}%)
         </span>
       </div>
     </div>

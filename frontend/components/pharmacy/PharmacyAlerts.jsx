@@ -11,7 +11,7 @@ import {
   ChevronRight,
   ExternalLink,
 } from 'lucide-react';
-import { medicineCategories } from '@/data/mockMedicines';
+import { medicineCategories as categoryOptions } from '@/data/options';
 
 export default function PharmacyAlerts({
   medicines = [],
@@ -55,6 +55,20 @@ export default function PharmacyAlerts({
       badgeColor: 'bg-rose-500 text-white font-bold',
     },
   ];
+
+  // Category counts from the real medicines; categories not in the list count as "Others".
+  const medicineCategories = useMemo(() => {
+    const known = new Set(categoryOptions.map((c) => c.name.toLowerCase()));
+    const counts = {};
+    (medicines || []).forEach((m) => {
+      const raw = (m.category || '').trim();
+      const name = known.has(raw.toLowerCase())
+        ? categoryOptions.find((c) => c.name.toLowerCase() === raw.toLowerCase()).name
+        : 'Others';
+      counts[name] = (counts[name] || 0) + 1;
+    });
+    return categoryOptions.map((c) => ({ ...c, count: counts[c.name] || 0 }));
+  }, [medicines]);
 
   // Dynamic calculation from real database medicines if available
   const displayExpiryAlerts = useMemo(() => {

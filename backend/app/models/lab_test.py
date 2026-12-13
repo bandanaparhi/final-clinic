@@ -6,7 +6,7 @@ from app.db.base import Base
 class LabTest(Base):
     __tablename__ = "lab_tests"
 
-    id = Column(String, primary_key=True, index=True)  # e.g. 'LT-PR105'
+    id = Column(String, primary_key=True)  # e.g. 'LT-PR105'
     test_code = Column(String(50), unique=True, nullable=False, index=True)  # e.g. 'PR105'
     test_name = Column(String(255), nullable=False, index=True)
     category = Column(String(100), nullable=False, index=True)  # 'Profiles & Panels', 'Biochemistry', 'Immunology', etc.

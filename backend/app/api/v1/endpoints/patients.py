@@ -1,9 +1,9 @@
 from typing import List, Optional, Union
 from datetime import datetime, date, timezone, timedelta
 import re
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
-from sqlalchemy import or_, func
+from sqlalchemy import and_, or_, func
 
 from app.db.session import get_db
 from app.models.patient import Patient
@@ -141,25 +141,32 @@ def _filter_patients_by_doctor(query, db: Session, doc_id: Optional[str], doc_na
 @router.get("", response_model=List[PatientResponse])
 @router.get("/", response_model=List[PatientResponse])
 def get_patients(
+    response: Response,
     search: Optional[str] = Query(None, description="Search by name, mobile, UHID, doctor, or department"),
     doctor: Optional[str] = Query(None, description="Filter by consulting doctor"),
     department: Optional[str] = Query(None, description="Filter by department/specialty"),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    with_total: bool = Query(False, description="Also return the number of matching patients in the X-Total-Count header"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("patients:view")),
 ):
     """
-    List all registered patients with search and filtering.
+    List registered patients with search, filtering and pagination (newest first).
     For Doctor role: Automatically restricts visibility to only patients who have consulted with this doctor.
+    Each row is one UHID. Patients who share a name and phone (e.g. family members) are
+    all listed, because they are different people.
     """
     is_doctor_role = (current_user.role or "").lower() == "doctor" and not current_user.is_super_admin
     user_doctor_id = current_user.doctor_id or ""
 
-    cache_key = f"patients:list:{current_user.id}:{current_user.role}:{user_doctor_id}:{search}:{doctor}:{department}:{limit}:{offset}"
+    cache_key = f"patients:list:{current_user.id}:{current_user.role}:{user_doctor_id}:{search}:{doctor}:{department}:{limit}:{offset}:{with_total}"
     cached = fast_cache.get(cache_key)
     if cached is not None:
-        return cached
+        patients, total = cached
+        if with_total:
+            response.headers["X-Total-Count"] = str(total)
+        return patients
 
     query = db.query(Patient)
 
@@ -205,22 +212,16 @@ def get_patients(
     if department:
         query = query.filter(Patient.type.ilike(f"%{department}%"))
 
-    results = query.order_by(Patient.created_at.desc()).offset(offset).limit(limit * 2).all()
-    # Deduplicate patients by normalized identity (name + 10-digit phone)
-    unique_patients = []
-    seen = set()
-    for p in results:
-        clean_phone = "".join(filter(str.isdigit, p.mobile or ""))[-10:]
-        norm_key = (p.name.strip().lower(), clean_phone) if clean_phone else p.name.strip().lower()
-        if norm_key not in seen and p.id not in seen:
-            seen.add(norm_key)
-            seen.add(p.id)
-            unique_patients.append(p)
-        if len(unique_patients) >= limit:
-            break
+    # Stable order (id breaks ties) so offset pages never repeat or skip a patient.
+    patients = query.order_by(Patient.created_at.desc(), Patient.id.desc()).offset(offset).limit(limit).all()
+    total = None
+    if with_total:
+        # Skip the extra COUNT round trip when this page already shows the last rows.
+        total = offset + len(patients) if len(patients) < limit else query.order_by(None).count()
+        response.headers["X-Total-Count"] = str(total)
 
-    fast_cache.set(cache_key, unique_patients, ttl=60.0)
-    return unique_patients
+    fast_cache.set(cache_key, (patients, total))
+    return patients
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)
@@ -386,9 +387,8 @@ def delete_patient(
         (Patient.id == pid_clean) | (Patient.id.ilike(pid_clean))
     ).first()
 
-    if not patient:
-        patient = db.query(Patient).filter(Patient.name.ilike(pid_clean)).first()
-
+    # No lookup by name: names aren't unique (two patients can share one), and
+    # this endpoint permanently deletes data.
     if not patient:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -398,12 +398,20 @@ def delete_patient(
     patient_name = patient.name
     actual_pid = patient.id
 
+    def owned_by_patient(model, *id_columns):
+        """
+        Rows belonging to this patient: matched by patient id. The name is used only
+        for legacy rows that carry no patient id at all, so another patient with the
+        same name is never touched.
+        """
+        id_match = or_(*[col == actual_pid for col in id_columns], *[col.ilike(actual_pid) for col in id_columns])
+        no_id = and_(*[or_(col.is_(None), col == "", col == "WALK-IN") for col in id_columns])
+        return or_(id_match, and_(no_id, model.patient_name == patient_name))
+
     # 1. Clean up associated appointments
     try:
         db.query(Appointment).filter(
-            (Appointment.patient_id == actual_pid)
-            | (Appointment.patient_id.ilike(actual_pid))
-            | (Appointment.patient_name == patient_name)
+            owned_by_patient(Appointment, Appointment.patient_id)
         ).delete(synchronize_session=False)
     except Exception as e:
         print(f"Warning: could not delete appointments for patient {actual_pid}: {e}")
@@ -411,10 +419,7 @@ def delete_patient(
     # 2. Clean up associated consultations
     try:
         db.query(Consultation).filter(
-            (Consultation.patient_id == actual_pid)
-            | (Consultation.patient_id.ilike(actual_pid))
-            | (Consultation.patient_uhid == actual_pid)
-            | (Consultation.patient_name == patient_name)
+            owned_by_patient(Consultation, Consultation.patient_id, Consultation.patient_uhid)
         ).delete(synchronize_session=False)
     except Exception as e:
         print(f"Warning: could not delete consultations for patient {actual_pid}: {e}")
@@ -422,10 +427,10 @@ def delete_patient(
     # 3. Clean up associated invoices & payments
     try:
         db.query(Payment).filter(
-            (Payment.patient_id == actual_pid) | (Payment.patient_name == patient_name)
+            owned_by_patient(Payment, Payment.patient_id)
         ).delete(synchronize_session=False)
         db.query(Invoice).filter(
-            (Invoice.patient_id == actual_pid) | (Invoice.patient_name == patient_name)
+            owned_by_patient(Invoice, Invoice.patient_id)
         ).delete(synchronize_session=False)
     except Exception as e:
         print(f"Warning: could not delete invoices/payments for patient {actual_pid}: {e}")
@@ -433,7 +438,7 @@ def delete_patient(
     # 4. Clean up associated dispensing records
     try:
         db.query(DispensingRecord).filter(
-            (DispensingRecord.patient_id == actual_pid) | (DispensingRecord.patient_name == patient_name)
+            owned_by_patient(DispensingRecord, DispensingRecord.patient_id)
         ).delete(synchronize_session=False)
     except Exception as e:
         print(f"Warning: could not delete dispensing records for patient {actual_pid}: {e}")

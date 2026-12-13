@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useDeferredValue } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { Plus, Banknote, QrCode, Receipt, CalendarDays, History, Download, Stethoscope, Pill, Layers, Sliders } from 'lucide-react';
@@ -9,17 +9,11 @@ import BillingStats from '@/components/billing/BillingStats';
 import InvoiceTabs from '@/components/billing/InvoiceTabs';
 import InvoiceToolbar from '@/components/billing/InvoiceToolbar';
 import InvoiceTable from '@/components/billing/InvoiceTable';
-import CreateInvoiceDrawer from '@/components/billing/CreateInvoiceDrawer';
-import InvoiceDetailsDrawer from '@/components/billing/InvoiceDetailsDrawer';
-import RecordPaymentDrawer from '@/components/billing/RecordPaymentDrawer';
 import CancelInvoiceDialog from '@/components/billing/CancelInvoiceDialog';
 import DeleteInvoiceDialog from '@/components/billing/DeleteInvoiceDialog';
-import RefundDialog from '@/components/billing/RefundDialog';
 import ManagePaymentMethodsModal from '@/components/billing/ManagePaymentMethodsModal';
-import ExportInvoicesModal from '@/components/billing/ExportInvoicesModal';
-import ReceiptModal from '@/components/billing/ReceiptModal';
 import InvoiceLayoutConfigModal from '@/components/billing/InvoiceLayoutConfigModal';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useClinicData } from '@/context/AppContext';
 
 import {
   getInvoices,
@@ -34,12 +28,22 @@ import {
   getClinicalServices,
   getLocalTodayDate,
 } from '@/services/api';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const CreateInvoiceDrawer = dynamic(() => import('@/components/billing/CreateInvoiceDrawer'), { ssr: false, loading: () => null });
+const InvoiceDetailsDrawer = dynamic(() => import('@/components/billing/InvoiceDetailsDrawer'), { ssr: false, loading: () => null });
+const RecordPaymentDrawer = dynamic(() => import('@/components/billing/RecordPaymentDrawer'), { ssr: false, loading: () => null });
+const RefundDialog = dynamic(() => import('@/components/billing/RefundDialog'), { ssr: false, loading: () => null });
+const ExportInvoicesModal = dynamic(() => import('@/components/billing/ExportInvoicesModal'), { ssr: false, loading: () => null });
+const ReceiptModal = dynamic(() => import('@/components/billing/ReceiptModal'), { ssr: false, loading: () => null });
 
 export default function BillingPage() {
   const router = useRouter();
   const pathname = usePathname();
   const isInvoicePage = Boolean(pathname && pathname.startsWith('/invoices'));
-  const { user, refreshDashboardData } = useApp() || {};
+  const { user } = useAuth();
+  const { refreshDashboardData } = useClinicData();
   const roleSlug = (user?.role || '').toLowerCase();
   const isPharmacist = roleSlug === 'pharmacist';
   const isReceptionist = roleSlug === 'receptionist';
@@ -118,6 +122,8 @@ export default function BillingPage() {
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'pending' | 'paid' | 'cancelled' | 'refunded'
   const [searchQuery, setSearchQuery] = useState('');
+  // Filtering may lag typing by a frame, so the input never stutters on long lists.
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [fromDate, setFromDate] = useState(() => (isPharmacist ? todayStr : ''));
   const [toDate, setToDate] = useState(() => (isPharmacist ? todayStr : ''));
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -287,8 +293,8 @@ export default function BillingPage() {
       if (activeTab === 'refunded' && inv.status !== 'Refunded') return false;
 
       // 2. Search query (invoice number, patient name, phone, uhid, doctor)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.toLowerCase();
         const matchesNum = (inv.invoiceNumber || inv.id || '').toLowerCase().includes(q);
         const matchesPatient = (inv.patientName || inv.patient_name || '').toLowerCase().includes(q);
         const matchesPhone = (inv.patientPhone || inv.patient_phone || '').toLowerCase().includes(q);
@@ -387,7 +393,7 @@ export default function BillingPage() {
 
       return true;
     });
-  }, [scopedInvoices, activeTab, searchQuery, statusFilter, typeFilter, paymentMethodFilter, serviceFilter, fromDate, toDate]);
+  }, [scopedInvoices, activeTab, deferredSearchQuery, statusFilter, typeFilter, paymentMethodFilter, serviceFilter, fromDate, toDate]);
 
   // Create / Update Invoice handler (persists to PostgreSQL)
   const handleSaveInvoice = async (invoiceRecord) => {
@@ -407,7 +413,7 @@ export default function BillingPage() {
       await loadBillingData();
       if (typeof refreshDashboardData === 'function') {
         try {
-          await refreshDashboardData();
+          refreshDashboardData();
         } catch (_) {}
       }
     } catch (err) {
@@ -428,7 +434,7 @@ export default function BillingPage() {
       await loadBillingData();
       if (typeof refreshDashboardData === 'function') {
         try {
-          await refreshDashboardData();
+          refreshDashboardData();
         } catch (_) {}
       }
     } catch (err) {
@@ -465,7 +471,7 @@ export default function BillingPage() {
       await loadBillingData();
       if (typeof refreshDashboardData === 'function') {
         try {
-          await refreshDashboardData();
+          refreshDashboardData();
         } catch (_) {}
       }
     } catch (err) {
@@ -600,7 +606,7 @@ export default function BillingPage() {
       className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors shrink-0"
     >
       <Plus className="w-4 h-4" />
-      <span>Create Invoice</span>
+      <span className="hidden sm:inline">Create Invoice</span>
     </Link>
   );
 
@@ -614,7 +620,7 @@ export default function BillingPage() {
           title="Customize Bill Layout (Super Admin)"
         >
           <Sliders className="w-4 h-4 text-[#087E80]" />
-          <span>Bill Layout</span>
+          <span className="hidden xl:inline">Bill Layout</span>
         </button>
       )}
       {!isDoctor && createInvoiceButton}
@@ -816,7 +822,7 @@ export default function BillingPage() {
                   </span>
                 </p>
                 <p className="text-[11px] font-bold text-amber-900 mt-0.5">
-                  Showing cash collected by front desk receptionist ({analytics?.receptionist_name || 'Kavita Sen'}).
+                  Showing cash collected by front desk receptionist ({analytics?.receptionist_name || 'Unattributed'}).
                   Total cash collected:{' '}
                   <span className="underline font-black text-slate-950">
                     ₹{filteredInvoices.reduce((s, i) => s + (Number(i.amountPaid || i.total || 0)), 0).toLocaleString()}
@@ -833,7 +839,7 @@ export default function BillingPage() {
                   const rows = filteredInvoices.map(
                     (i) =>
                       `"${i.invoiceNumber}","${i.patientName}","${i.date}",${i.amountPaid || i.total},"Cash","${
-                        i.receivedBy || i.createdByName || 'Kavita Sen (Receptionist)'
+                        i.receivedBy || i.createdByName || 'Unattributed'
                       }"`
                   );
                   const csv = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');

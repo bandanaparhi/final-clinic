@@ -1,13 +1,14 @@
-from sqlalchemy import Column, String, Integer, Float, Numeric, Date, DateTime, JSON, ForeignKey
+from sqlalchemy import Column, String, Integer, Float, Numeric, Date, DateTime, JSON, ForeignKey, Index
 from sqlalchemy.orm import relationship
 from datetime import datetime, date
 from app.db.base import Base
+from app.core.date_ranges import ist_today
 
 
 class Medicine(Base):
     __tablename__ = "medicines"
 
-    id = Column(String, primary_key=True, index=True)  # 'MED-101'
+    id = Column(String, primary_key=True)  # 'MED-101'
     name = Column(String, nullable=False, index=True)
     generic_name = Column(String, nullable=True)  # Salt name e.g. 'Amoxicillin Trihydrate'
     category = Column(String, nullable=False, index=True)  # 'Antibiotics', 'Analgesics', 'Cardiovascular', etc.
@@ -74,7 +75,7 @@ class Medicine(Base):
         latest_batch = None
         has_valid_stock = False
 
-        today_date = date.today()
+        today_date = ist_today()
 
         for b in self.batches:
             total_batch_qty += (b.batch_quantity or 0)
@@ -130,7 +131,7 @@ class Medicine(Base):
 class MedicineBatch(Base):
     __tablename__ = "medicine_batches"
 
-    id = Column(String, primary_key=True, index=True)  # 'BAT-101-01' or 'MB-001'
+    id = Column(String, primary_key=True)  # 'BAT-101-01' or 'MB-001'
     medicine_id = Column(String, ForeignKey("medicines.id", ondelete="CASCADE"), nullable=False, index=True)
     batch_number = Column(String, nullable=False, index=True)
     hsn_code = Column(String, nullable=True)
@@ -147,7 +148,7 @@ class MedicineBatch(Base):
     igst_percent = Column(Numeric(5, 2), nullable=False, default=0.00)
     
     manufacturing_date = Column(Date, nullable=True)
-    expiry_date = Column(Date, nullable=True)
+    expiry_date = Column(Date, nullable=True, index=True)
     
     minimum_stock_level = Column(Integer, default=20)
     stock_status = Column(String, default="Active")  # 'Active', 'Low Stock', 'Out of Stock', 'Expired'
@@ -176,7 +177,7 @@ class MedicineBatch(Base):
     def is_expired(self) -> bool:
         if not self.expiry_date:
             return False
-        return self.expiry_date < date.today()
+        return self.expiry_date < ist_today()
 
     @is_expired.setter
     def is_expired(self, val: bool):
@@ -185,9 +186,11 @@ class MedicineBatch(Base):
 
 class StockMovement(Base):
     __tablename__ = "stock_movements"
+    # One medicine's movements newest first; also serves plain medicine_id lookups.
+    __table_args__ = (Index("ix_stock_movements_medicine_id_created_at", "medicine_id", "created_at"),)
 
-    id = Column(String, primary_key=True, index=True)  # 'MOV-1001'
-    medicine_id = Column(String, nullable=False, index=True)
+    id = Column(String, primary_key=True)  # 'MOV-1001'
+    medicine_id = Column(String, nullable=False)
     medicine_name = Column(String, nullable=False)
     movement_type = Column(String, nullable=False)  # 'Stock In / GRN', 'Dispensed / Sale', 'Damage / Discard', 'Audit Adjustment', 'Return'
     quantity_change = Column(Integer, nullable=False)  # e.g. +50 or -5
@@ -197,13 +200,13 @@ class StockMovement(Base):
     reference_no = Column(String, nullable=True)  # Invoice / GRN reference
     notes = Column(String, nullable=True)
     performed_by = Column(String, default="Pharmacist")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
 
 
 class DispensingRecord(Base):
     __tablename__ = "dispensing_records"
 
-    id = Column(String, primary_key=True, index=True)  # 'DSP-2026-101'
+    id = Column(String, primary_key=True)  # 'DSP-2026-101'
     patient_id = Column(String, nullable=True, index=True)
     patient_name = Column(String, nullable=False)
     doctor_name = Column(String, nullable=True)
@@ -213,4 +216,4 @@ class DispensingRecord(Base):
     net_paid = Column(Float, default=0.0)
     payment_mode = Column(String, default="Cash")  # 'Cash', 'UPI', 'Card'
     notes = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)

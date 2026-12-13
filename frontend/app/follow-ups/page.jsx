@@ -2,24 +2,26 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, CalendarClock } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI } from '@/context/AppContext';
 import DashboardLayout from '@/components/DashboardLayout';
 import FollowUpStats from '@/components/follow-ups/FollowUpStats';
 import FollowUpTabs from '@/components/follow-ups/FollowUpTabs';
 import FollowUpToolbar from '@/components/follow-ups/FollowUpToolbar';
 import FollowUpTable from '@/components/follow-ups/FollowUpTable';
-import ScheduleFollowUpDrawer from '@/components/follow-ups/ScheduleFollowUpDrawer';
-import FollowUpDetailsDrawer from '@/components/follow-ups/FollowUpDetailsDrawer';
-import EditFollowUpModal from '@/components/follow-ups/EditFollowUpModal';
 import RescheduleModal from '@/components/follow-ups/RescheduleModal';
 import CancelFollowUpDialog from '@/components/follow-ups/CancelFollowUpDialog';
-import { initialFollowUps } from '@/data/mockFollowUps';
 import { getLocalTodayDate, getAppointments } from '@/services/api';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const ScheduleFollowUpDrawer = dynamic(() => import('@/components/follow-ups/ScheduleFollowUpDrawer'), { ssr: false, loading: () => null });
+const FollowUpDetailsDrawer = dynamic(() => import('@/components/follow-ups/FollowUpDetailsDrawer'), { ssr: false, loading: () => null });
+const EditFollowUpModal = dynamic(() => import('@/components/follow-ups/EditFollowUpModal'), { ssr: false, loading: () => null });
 
 export default function FollowUpsPage() {
-  const { latestFollowUp } = useApp() || {};
+  const { latestFollowUp } = useUI();
   const todayIso = useMemo(() => getLocalTodayDate(), []);
-  const [followUps, setFollowUps] = useState(initialFollowUps);
+  const [followUps, setFollowUps] = useState([]);
 
   // Sync with live database appointments and localStorage billing follow-ups
   useEffect(() => {
@@ -64,7 +66,6 @@ export default function FollowUpsPage() {
             ...(activeFollowUp ? [activeFollowUp] : []),
             ...localBillingFollowUps,
             ...aptFollowUps,
-            ...initialFollowUps,
           ].forEach((item) => {
             if (item && item.id && !combinedMap.has(item.id)) {
               combinedMap.set(item.id, item);

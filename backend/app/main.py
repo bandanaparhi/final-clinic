@@ -40,6 +40,15 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
 
+    # Pre-compute dashboard metrics in the background so the first dashboard
+    # load after a (cold) start is served from cache. Not awaited: startup stays fast.
+    try:
+        from app.api.v1.endpoints.dashboard import warm_dashboard_metrics_cache
+
+        asyncio.get_running_loop().run_in_executor(None, warm_dashboard_metrics_cache)
+    except Exception:
+        pass
+
     yield
 
 
@@ -106,6 +115,100 @@ class ApiPerformanceMiddleware:
 
 app.add_middleware(ApiPerformanceMiddleware)
 
+
+_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+# Writes under these API sections never change clinic data shown elsewhere.
+_SYNC_EXCLUDED_SECTIONS = {"auth", "realtime"}
+# Writes under these sections can change a signed-in user's account, role or permissions.
+_USER_CACHE_SECTIONS = {"auth", "users", "doctors"}
+_WARM_DELAY_SECONDS = 1.5
+
+
+class SyncOnWriteMiddleware:
+    """
+    Keep every client in sync after any successful write, in one place.
+
+    After a 2xx POST/PUT/PATCH/DELETE under the API prefix it:
+      1. drops the in-memory read caches that write can affect (see WRITE_INVALIDATES in
+         app/core/cache.py), so the next read of that data comes from the database;
+      2. broadcasts a `data_changed` realtime event (resource name only, no patient
+         data) so every open browser refetches;
+      3. schedules a debounced background recompute of the dashboard metrics so the
+         next dashboard load is served from a warm cache.
+    Individual endpoints no longer need to remember to invalidate or broadcast.
+    """
+
+    def __init__(self, app):
+        self.app = app
+        self._warm_handle = None
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("method") not in _WRITE_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        api_prefix = settings.API_V1_STR.rstrip("/") + "/"
+        if not path.startswith(api_prefix):
+            await self.app(scope, receive, send)
+            return
+        section = path[len(api_prefix):].split("/", 1)[0]
+        query = scope.get("query_string", b"").decode("latin-1")
+        sync_clients = section not in _SYNC_EXCLUDED_SECTIONS and "preview_only=true" not in query
+
+        status = {"code": 500}
+
+        async def status_send(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+            await send(message)
+
+        await self.app(scope, receive, status_send)
+
+        if not 200 <= status["code"] < 300:
+            return
+        # Writes that can change who the signed-in users are or what they may do
+        # (passwords and logout under /auth; accounts, roles and permissions under
+        # /users; doctor profiles linked to user accounts under /doctors) drop the
+        # signed-in-user cache. Other writes (a sale, a booking) leave it, so the next
+        # request of every user doesn't pay an extra round trip to look itself up again.
+        if section in _USER_CACHE_SECTIONS:
+            from app.api.deps import invalidate_user_cache
+
+            invalidate_user_cache()
+        if not sync_clients:
+            return
+        try:
+            from app.core.cache import invalidate_for_write
+
+            invalidate_for_write(section)
+            origin = ""
+            for name, value in scope.get("headers") or []:
+                if name == b"x-client-id":
+                    origin = value.decode("latin-1")[:64]
+                    break
+            await realtime_manager.broadcast(
+                "data_changed",
+                {"resource": section, "method": scope["method"], "origin": origin},
+            )
+            self._schedule_metrics_warm()
+        except Exception as e:  # sync is best-effort; never fail the write itself
+            logging.getLogger("clinic.sync").warning("Post-write sync failed: %s", e)
+
+    def _schedule_metrics_warm(self):
+        from app.api.v1.endpoints.dashboard import warm_dashboard_metrics_cache
+
+        loop = asyncio.get_running_loop()
+        if self._warm_handle is not None:
+            self._warm_handle.cancel()
+        self._warm_handle = loop.call_later(
+            _WARM_DELAY_SECONDS,
+            lambda: loop.run_in_executor(None, warm_dashboard_metrics_cache),
+        )
+
+
+app.add_middleware(SyncOnWriteMiddleware)
+
 # Set up CORS middleware
 app.add_middleware(
     CORSMiddleware,
@@ -114,6 +217,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Lets the browser read pagination totals (e.g. GET /patients?with_total=true).
+    expose_headers=["X-Total-Count"],
 )
 
 # Global Request Validation Exception Handler

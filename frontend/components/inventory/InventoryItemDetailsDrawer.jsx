@@ -23,6 +23,15 @@ import {
   Trash2,
   RotateCcw,
 } from 'lucide-react';
+import { formatSignedRupees, formatPercent, profitTone } from '@/services/inventoryValuation';
+
+const BATCH_STATUS_LABEL = {
+  sellable: null,
+  expired: 'Expired: not sellable, excluded',
+  missing_cost: 'No purchase price: profit unknown',
+  missing_mrp: 'No MRP: cannot be valued',
+  empty: null,
+};
 
 export default function InventoryItemDetailsDrawer({
   isOpen,
@@ -60,30 +69,11 @@ export default function InventoryItemDetailsDrawer({
   const unitCost = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
   const unitMrp = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
 
-  // Helper for strips multiplier fallback
-  const pkg = String(item.packagingBreakdown || item.packaging_breakdown || '').toLowerCase();
-  const ps = Number(item.pack_size || item.packSize || 1);
-  let mult = paidStock;
-  if (pkg.includes('strip')) {
-    const match = pkg.match(/(\d+)\s*strip/);
-    const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
-    if (match) {
-      const strips = parseFloat(match[1]);
-      const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
-      mult = ps > 1 ? strips + (loose / ps) : strips;
-    } else if (ps > 1) {
-      mult = paidStock / ps;
-    }
-  } else if (ps > 1) {
-    mult = paidStock / ps;
-  }
-
-  const totalCost = item.purchase_value != null ? Number(item.purchase_value) : Math.round(mult * unitCost * 100) / 100;
-  const totalMrp = item.retail_value != null ? Number(item.retail_value) : Math.round(mult * unitMrp * 100) / 100;
-  const totalProfit = item.gross_margin != null ? Number(item.gross_margin) : Math.max(0, Math.round((totalMrp - totalCost) * 100) / 100);
-  const marginPct = item.margin_percent != null && Number(item.margin_percent) > 0
-    ? Number(item.margin_percent)
-    : (totalMrp > 0 ? ((totalProfit / totalMrp) * 100) : 0);
+  // Potential profit at MRP of the sellable stock, computed by the server batch by batch
+  // (backend/app/core/inventory_valuation.py). Nothing is estimated here.
+  const pot = item.potential || null;
+  const potProfit = pot?.potential_profit ?? null;
+  const potMargin = pot?.margin_percent ?? null;
   const gstRate = item.gstRate ?? item.gst_rate ?? item.gstPercent ?? item.gst_percent ?? 12;
 
   // Expiry calculations
@@ -333,8 +323,13 @@ export default function InventoryItemDetailsDrawer({
                   <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
                   <span>C. Pricing &amp; Profit Valuation</span>
                 </h4>
-                <span className="text-[11px] font-bold font-mono text-emerald-800 bg-white px-2 py-0.5 rounded border border-emerald-200">
-                  +{marginPct.toFixed(1)}% Commercial Margin
+                <span
+                  className={`text-[11px] font-bold font-mono bg-white px-2 py-0.5 rounded border ${
+                    potMargin != null && potMargin < 0 ? 'text-rose-700 border-rose-200' : 'text-emerald-800 border-emerald-200'
+                  }`}
+                  title="Potential profit ÷ MRP value without GST"
+                >
+                  {formatPercent(potMargin)} Potential Margin
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs">
@@ -347,22 +342,45 @@ export default function InventoryItemDetailsDrawer({
                   <span className="font-mono font-bold text-[#087E80]">₹{unitMrp.toFixed(2)}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[10px]">Total Investment Cost</span>
-                  <span className="font-mono font-bold text-slate-900 text-sm">₹{Math.round(totalCost).toLocaleString('en-IN')}</span>
+                  <span className="text-slate-500 block text-[10px]">Sellable Purchase Value (incl. GST)</span>
+                  <span className="font-mono font-bold text-slate-900 text-sm">{pot ? formatSignedRupees(pot.purchase_value) : '—'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[10px]">Total Retail Valuation (MRP)</span>
-                  <span className="font-mono font-bold text-slate-900 text-sm">₹{Math.round(totalMrp).toLocaleString('en-IN')}</span>
+                  <span className="text-slate-500 block text-[10px]">Sellable MRP Value (incl. GST)</span>
+                  <span className="font-mono font-bold text-slate-900 text-sm">{pot ? formatSignedRupees(pot.mrp_value) : '—'}</span>
+                  {pot && pot.gst_in_mrp > 0 && (
+                    <span className="block text-[10px] text-slate-400">GST inside: {formatSignedRupees(pot.gst_in_mrp, 2)}</span>
+                  )}
                 </div>
                 <div>
-                  <span className="text-emerald-800 block text-[10px] font-semibold">Total Projected Profit</span>
-                  <span className="font-mono font-bold text-emerald-700 text-sm">+₹{Math.round(totalProfit).toLocaleString('en-IN')}</span>
+                  <span className="text-emerald-800 block text-[10px] font-semibold">Total Potential Profit</span>
+                  <span className={`font-mono font-bold text-sm ${profitTone(potProfit)}`}>{formatSignedRupees(potProfit, 2)}</span>
+                  <span className="block text-[10px] text-slate-400">If sold at MRP · unsold, not revenue</span>
                 </div>
                 <div>
                   <span className="text-slate-500 block text-[10px]">Applicable GST Rate</span>
                   <span className="font-mono font-semibold text-slate-800">{gstRate}%</span>
                 </div>
               </div>
+              {pot && (pot.expired?.batches > 0 || pot.missing_cost?.batches > 0 || pot.missing_mrp?.batches > 0) && (
+                <div className="space-y-1 text-[10px] font-semibold">
+                  {pot.expired?.batches > 0 && (
+                    <div className="px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-700">
+                      Expired, excluded: {pot.expired.units} units · {formatSignedRupees(pot.expired.purchase_value)} at cost · {formatSignedRupees(pot.expired.mrp_value)} at MRP
+                    </div>
+                  )}
+                  {pot.missing_cost?.batches > 0 && (
+                    <div className="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                      No purchase price on {pot.missing_cost.batches} batch{pot.missing_cost.batches === 1 ? '' : 'es'} ({pot.missing_cost.units} units, {formatSignedRupees(pot.missing_cost.mrp_value)} at MRP): profit unknown, not counted
+                    </div>
+                  )}
+                  {pot.missing_mrp?.batches > 0 && (
+                    <div className="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800">
+                      No MRP on {pot.missing_mrp.batches} batch{pot.missing_mrp.batches === 1 ? '' : 'es'}: cannot be valued
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* D. Manufacturing & Expiry Timeline */}
@@ -455,7 +473,27 @@ export default function InventoryItemDetailsDrawer({
                       </div>
                       <div className="text-right">
                         <div className="font-mono font-bold text-slate-800">{b.batch_quantity} units {b.free_quantity > 0 ? `+ ${b.free_quantity} free` : ''}</div>
-                        <div className="text-[10px] text-emerald-700 font-semibold">Cost: ₹{Number(b.purchase_price).toFixed(2)} • MRP: ₹{Number(b.mrp).toFixed(2)}</div>
+                        <div className="text-[10px] text-emerald-700 font-semibold">Cost: ₹{Number(b.purchase_price).toFixed(2)} • MRP: ₹{Number(b.mrp).toFixed(2)}{b.potential ? ` / ${b.potential.pack_size}` : ''}</div>
+                        {b.potential && (b.batch_quantity || 0) > 0 && (
+                          <div
+                            className="text-[10px] font-mono"
+                            title={`MRP without ${b.potential.gst_percent}% GST: ₹${Number(b.potential.mrp_ex_gst_per_pack).toFixed(2)} per pack`}
+                          >
+                            {b.potential.profit_per_pack != null && (
+                              <span className={profitTone(b.potential.profit_per_pack)}>
+                                {formatSignedRupees(b.potential.profit_per_pack, 2)}/pack · {formatSignedRupees(b.potential.profit_per_unit, 2)}/unit ·{' '}
+                              </span>
+                            )}
+                            <span className={`font-bold ${b.potential.status === 'sellable' ? profitTone(b.potential.potential_profit) : 'text-slate-400 line-through'}`}>
+                              {formatSignedRupees(b.potential.potential_profit, 2)}
+                            </span>
+                          </div>
+                        )}
+                        {b.potential && BATCH_STATUS_LABEL[b.potential.status] && (
+                          <div className={`text-[10px] font-semibold ${b.potential.status === 'expired' ? 'text-rose-600' : 'text-amber-700'}`}>
+                            {BATCH_STATUS_LABEL[b.potential.status]}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}

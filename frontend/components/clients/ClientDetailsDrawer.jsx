@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   FileText,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI } from '@/context/AppContext';
 import Link from 'next/link';
 
 const toDisplayDob = (raw) => {
@@ -31,10 +31,7 @@ const toDisplayDob = (raw) => {
 };
 
 export default function ClientDetailsDrawer() {
-  const {
-    selectedClientForDetails,
-    setSelectedClientForDetails,
-  } = useApp();
+  const { selectedClientForDetails, setSelectedClientForDetails } = useUI();
 
   useEffect(() => {
     const handleKeyDown = (e) => {

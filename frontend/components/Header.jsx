@@ -27,7 +27,7 @@ import {
   Building2,
   Sparkles,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useUI } from '@/context/AppContext';
 
 export default function Header({
   title = 'Dashboard',
@@ -36,22 +36,8 @@ export default function Header({
   actionButton,
   backUrl,
 }) {
-  const {
-    user,
-    logout,
-    hasPermission,
-    changePassword,
-    toggleSidebar,
-    searchQuery,
-    setSearchQuery,
-    setIsNewJobModalOpen,
-    isNotificationsOpen,
-    toggleNotifications,
-    notifications,
-    markAllNotificationsRead,
-    activeBranch,
-    latestFollowUp,
-  } = useApp();
+  const { user, logout, hasPermission, changePassword } = useAuth();
+  const { toggleSidebar, searchQuery, setSearchQuery, isNotificationsOpen, toggleNotifications, notifications, markAllNotificationsRead, activeBranch, latestFollowUp } = useUI();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -185,7 +171,7 @@ export default function Header({
     <header className="sticky top-0 z-30 bg-white border-b border-slate-300 min-h-16 px-3 sm:px-6 lg:px-8 flex flex-col justify-center min-w-0 shadow-xs">
       <div className="flex items-center justify-between gap-2 sm:gap-4 lg:gap-6 h-16 min-w-0">
         {/* Left side: Hamburger toggle + Back Button + Title + Subtitle */}
-        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1 sm:flex-initial">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
           <button
             onClick={toggleSidebar}
             aria-label="Toggle sidebar"
@@ -213,7 +199,7 @@ export default function Header({
             </div>
             <div className="text-xs font-bold text-slate-800 flex items-center gap-2 mt-1 leading-tight min-w-0">
               {subtitle ? (
-                <span className="truncate max-w-[130px] xs:max-w-[220px] sm:max-w-md text-slate-800 block">
+                <span className="truncate max-w-full xl:max-w-md text-slate-800 block">
                   {subtitle}
                 </span>
               ) : (
@@ -231,12 +217,12 @@ export default function Header({
         </div>
 
         {/* Right side: Search + Actions + New Job Button */}
-        <div className="flex items-center gap-2 sm:gap-4 lg:gap-4.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-4 lg:gap-4.5 shrink-0">
           {/* Scheduled Follow-Up Navbar Indicator */}
           {latestFollowUp && (
             <Link
               href="/follow-ups"
-              className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100/90 border border-teal-300 text-teal-950 transition-all text-xs font-black shadow-2xs group cursor-pointer shrink-0 max-w-[210px] sm:max-w-none"
+              className="hidden sm:flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100/90 border border-teal-300 text-teal-950 transition-all text-xs font-black shadow-2xs group cursor-pointer shrink-0"
               title={`Follow-up Scheduled: ${latestFollowUp.patientName} on ${latestFollowUp.followUpDate} (${latestFollowUp.daysLeftText})`}
             >
               <div className="w-5 h-5 rounded-lg bg-[#087E80] text-white flex items-center justify-center shrink-0">
@@ -244,11 +230,11 @@ export default function Header({
               </div>
               <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                 <span className="text-[11px] font-extrabold text-slate-600 hidden xl:inline">Follow-up:</span>
-                <span className="text-xs font-black text-black max-w-[70px] sm:max-w-[110px] lg:max-w-[150px] truncate">
+                <span className="hidden xl:block text-xs font-black text-black max-w-[150px] truncate">
                   {latestFollowUp.patientName}
                 </span>
-                <span className="text-teal-600 font-bold">·</span>
-                <span className="text-xs font-mono font-black text-slate-900 shrink-0">
+                <span className="hidden xl:inline text-teal-600 font-bold">·</span>
+                <span className="hidden xl:inline text-xs font-mono font-black text-slate-900 shrink-0">
                   {latestFollowUp.followUpDate}
                 </span>
                 <span
@@ -263,14 +249,14 @@ export default function Header({
           )}
 
           {/* Desktop Search bar */}
-          <div className="relative hidden md:flex items-center mr-1">
+          <div className="relative hidden xl:flex items-center mr-1">
             <Search className="w-4 h-4 text-slate-500 absolute left-3.5 pointer-events-none stroke-[2.5]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={searchPlaceholder}
-              className="w-60 lg:w-80 pl-10 pr-12 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl text-black placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] transition-all"
+              className="w-52 2xl:w-80 pl-10 pr-12 py-2 text-xs font-bold bg-slate-50 border border-slate-300 rounded-xl text-black placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#087E80]/20 focus:border-[#087E80] transition-all"
             />
             <kbd className="absolute right-3 text-xs bg-slate-200 text-black px-1.5 py-0.5 rounded-md font-mono font-bold pointer-events-none">
               ⌘K
@@ -282,7 +268,7 @@ export default function Header({
             type="button"
             onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)}
             aria-label="Toggle search input"
-            className="md:hidden p-2 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors shrink-0 cursor-pointer shadow-2xs"
+            className={`${backUrl ? 'hidden sm:block' : ''} xl:hidden p-2 rounded-xl border border-slate-300 text-black hover:bg-slate-100 transition-colors shrink-0 cursor-pointer shadow-2xs`}
             title="Search"
           >
             <Search className="w-4 h-4 stroke-[2.5]" />
@@ -376,14 +362,15 @@ export default function Header({
 
           {/* Primary Action Button or role-conditioned default */}
           {actionButton ? (
-            actionButton
+            // Phones: page buttons show their icon only, so the title keeps some room
+            <div className="shrink-0 max-sm:[&_span]:sr-only">{actionButton}</div>
           ) : hasPermission('appointments:create') ? (
             <Link
               href="/appointments/new"
               className="flex items-center gap-1.5 sm:gap-2 bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white px-2.5 sm:px-4 py-2 rounded-xl text-xs font-black shadow-xs transition-colors shrink-0 ml-0.5"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
-              <span className="hidden xs:inline">New Appointment</span>
+              <span className="hidden sm:inline">New Appointment</span>
             </Link>
           ) : null}
 
@@ -417,7 +404,7 @@ export default function Header({
                   {getInitials(user?.full_name || user?.username)}
                 </div>
               )}
-              <div className="hidden sm:flex flex-col text-left min-w-0">
+              <div className="hidden xl:flex flex-col text-left min-w-0">
                 <span className="text-xs font-black text-black leading-tight truncate max-w-[150px] lg:max-w-[200px]">
                   {user?.full_name || user?.username || 'My Profile'}
                 </span>
@@ -428,7 +415,7 @@ export default function Header({
                 </span>
               </div>
               <ChevronDown
-                className={`w-3.5 h-3.5 text-black stroke-[2.5] transition-transform duration-200 shrink-0 ${
+                className={`hidden xs:block w-3.5 h-3.5 text-black stroke-[2.5] transition-transform duration-200 shrink-0 ${
                   isUserMenuOpen ? 'rotate-180 text-[#087E80]' : ''
                 }`}
               />
@@ -614,7 +601,7 @@ export default function Header({
 
       {/* Mobile Search Bar Expansion */}
       {isMobileSearchOpen && (
-        <div className="md:hidden w-full pb-3 pt-1 border-t border-slate-100 flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
+        <div className="xl:hidden w-full pb-3 pt-1 border-t border-slate-100 flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none stroke-[2.5]" />
             <input

@@ -256,8 +256,8 @@ export default function TodayAvailableDoctors({
             <p className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
               <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
               <span>{formattedDate}</span>
-              <span className="text-slate-300">•</span>
-              <span className="font-medium text-slate-600">
+              <span className="hidden sm:inline text-slate-300">•</span>
+              <span className="hidden sm:inline font-medium text-slate-600">
                 Live Doctor Consultation Tokens &amp; Queue Breakdown
               </span>
             </p>

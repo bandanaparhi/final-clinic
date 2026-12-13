@@ -190,7 +190,7 @@ export default function EditMedicineModal({
 
     setIsSubmitting(true);
     try {
-      await onSave({
+      const record = {
         id: medicine.id,
         ...formData,
         stockQuantity: Number(formData.stockQuantity),
@@ -205,7 +205,15 @@ export default function EditMedicineModal({
         totalCost: calculations.totalCost,
         totalMrp: calculations.totalMrp,
         marginPercent: calculations.marginPct,
-      });
+      };
+      // The price box holds the MRP. Left unchanged, it must not overwrite a lower selling price.
+      const loaded = (medicine.batches || [])[selectedBatchIndex];
+      if (loaded && Number(formData.unitPrice) === Number(loaded.mrp)) {
+        delete record.unitPrice;
+        delete record.sellingPrice;
+        delete record.mrp;
+      }
+      await onSave(record);
       onClose();
     } catch (err) {
       console.error('Save error:', err);

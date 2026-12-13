@@ -36,7 +36,7 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useClinicData } from '@/context/AppContext';
 import {
   getPatients,
   getDoctors,
@@ -49,11 +49,24 @@ import {
   createAppointment,
   getLocalTodayDate,
 } from '@/services/api';
-import SelectMedicineModal from '@/components/billing/SelectMedicineModal';
-import SelectServiceModal from '@/components/billing/SelectServiceModal';
-import MedicineDiscountModal from '@/components/billing/MedicineDiscountModal';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
+import { changeLine, percentLine, applyFlatDiscount, flatDiscountBasePaise, invoiceTotals, discountError } from '@/services/billingMath';
+import { sellableBatches, batchPackPrice, presetMedicines } from '@/services/pharmacyPricing';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const SelectMedicineModal = dynamic(() => import('@/components/billing/SelectMedicineModal'), { ssr: false, loading: () => null });
+const SelectServiceModal = dynamic(() => import('@/components/billing/SelectServiceModal'), { ssr: false, loading: () => null });
+const MedicineDiscountModal = dynamic(() => import('@/components/billing/MedicineDiscountModal'), { ssr: false, loading: () => null });
+
+// Quick-add buttons. Names and strengths only; prices come from pharmacy stock.
+const QUICK_MEDICINE_PRESETS = [
+  { name: 'Paracetamol', strength: '500mg' },
+  { name: 'Cetirizine', strength: '10mg' },
+  { name: 'Amoxicillin', strength: '500mg' },
+  { name: 'Vitamin C', strength: '500mg' },
+];
 
 // Helper to auto-assign invoice number format: INV-YYYY-MMDD (e.g. INV-2026-1026 for 2026-10-26)
 export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
@@ -89,7 +102,8 @@ export const generateDateInvoiceNo = (selectedDate, existingInvs = []) => {
 function NewInvoiceForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user: currentUser, refreshDashboardData } = useApp() || {};
+  const { user: currentUser } = useAuth();
+  const { refreshDashboardData } = useClinicData();
   const isPharmacist = (currentUser?.role || '').toLowerCase() === 'pharmacist';
 
   const queryPatientId = searchParams?.get('patientId') || searchParams?.get('patient');
@@ -561,7 +575,15 @@ function NewInvoiceForm() {
   };
 
   const handleAddMedicineItem = (medicineItem) => {
-    const isStrip = medicineItem.unit_type === 'strip' || (medicineItem.pack_size && Number(medicineItem.pack_size) > 1);
+    // Packs + loose units arrive as two lines.
+    if (Array.isArray(medicineItem)) {
+      medicineItem.forEach(handleAddMedicineItem);
+      return;
+    }
+    // Keep the billed mode: a loose-tablet line must not be turned back into strips.
+    const isStrip = medicineItem.unit_type
+      ? medicineItem.unit_type === 'strip'
+      : Number(medicineItem.pack_size) > 1;
     const ps = Number(medicineItem.pack_size || 10);
     const qty = Number(medicineItem.quantity || 1);
     const itemWithUnits = {
@@ -633,10 +655,12 @@ function NewInvoiceForm() {
   const handleQuickAddMedicine = (med) => {
     const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
     const ps = Number(med.pack_size || 10);
-    const activeBatch = (med.batches && med.batches.length > 0) ? med.batches[0] : null;
-    const batchNum = activeBatch?.batch_number || activeBatch?.batchNumber || med.batch_no || med.batchNumber || 'BAT-001';
-    const batchId = activeBatch?.id || null;
-    const stripPrice = Number(activeBatch?.selling_price || med.selling_price || med.sellingPrice || 150);
+    // Priced from the batch that sells first (earliest unexpired), never above its MRP.
+    const activeBatch = sellableBatches(med, getLocalTodayDate())[0] || null;
+    const stripPrice = batchPackPrice(activeBatch);
+    if (!activeBatch || !(stripPrice > 0)) return;
+    const batchNum = activeBatch.batch_number;
+    const batchId = activeBatch.id;
 
     const descDetail = isStrip
       ? `${med.name} [Batch: ${batchNum} • ${ps} Tab/Strip]`
@@ -716,46 +740,35 @@ function NewInvoiceForm() {
       description: customName.trim(),
       category: isPharmacist ? 'Medicines' : 'Consultation',
       quantity: 1,
-      unitPrice: 100,
+      // No catalogue price exists: the user must type one.
+      unitPrice: 0,
       discountPercent: 0,
       discount: 0,
-      total: 100,
+      total: 0,
+      needsPrice: true,
     };
     setItems((prev) => [...prev, newItem]);
     setQuickSearchQuery('');
     setIsQuickSearchOpen(false);
   };
 
+  const quickMedicines = presetMedicines(medicinesDb, QUICK_MEDICINE_PRESETS, getLocalTodayDate());
+
   const handleItemChange = (id, field, value) => {
     setItems((prev) =>
       prev.map((item) => {
         if (item.id === id) {
-          const updated = { ...item, [field]: value };
-          const qty = Number(field === 'quantity' ? value : updated.quantity) || 0;
-          const price = Number(field === 'unitPrice' ? value : updated.unitPrice) || 0;
-          let disc = Number(field === 'discount' ? value : updated.discount) || 0;
+          const updated = changeLine(item, field, value);
 
           // Dynamic strip vs unit inventory deduction:
           // If strip medicine: 1 strip (pack_size units) is deducted per quantity
           // If not strip: 1 unit is deducted per quantity
-          const isStrip = updated.unit_type === 'strip' || (updated.pack_size && Number(updated.pack_size) > 1);
+          const qty = Number(updated.quantity) || 0;
+          const isStrip = updated.unit_type
+            ? updated.unit_type === 'strip'
+            : Number(updated.pack_size) > 1;
           const ps = Number(updated.pack_size || 10);
           updated.units_to_deduct = isStrip ? Math.round(qty * ps) : qty;
-
-          if (field === 'discountPercent') {
-            const pct = Math.max(0, Math.min(100, Number(value) || 0));
-            disc = Math.round((qty * price * pct) / 100);
-            updated.discountPercent = pct;
-            updated.discount = disc;
-          } else if (field === 'discount') {
-            updated.discount = disc;
-            updated.discountPercent = qty * price > 0 ? Math.round((disc / (qty * price)) * 100) : 0;
-          } else if (updated.discountPercent !== undefined && updated.discountPercent > 0) {
-            disc = Math.round((qty * price * Number(updated.discountPercent)) / 100);
-            updated.discount = disc;
-          }
-
-          updated.total = Math.max(0, qty * price - disc);
           return updated;
         }
         return item;
@@ -768,16 +781,7 @@ function NewInvoiceForm() {
       prev.map((item) => {
         const isMed = item.category === 'Medicines' || item.category === 'Pharmacy';
         if (isMed && (targetScope === 'ALL' || item.id === targetScope)) {
-          const qty = Number(item.quantity) || 0;
-          const price = Number(item.unitPrice) || 0;
-          const pct = Math.max(0, Math.min(100, Number(percent) || 0));
-          const discountAmt = Math.round((qty * price * pct) / 100);
-          return {
-            ...item,
-            discountPercent: pct,
-            discount: discountAmt,
-            total: Math.max(0, qty * price - discountAmt),
-          };
+          return percentLine(item, percent);
         }
         return item;
       })
@@ -785,68 +789,15 @@ function NewInvoiceForm() {
   };
 
   const handleApplyFlatDiscount = (flatAmount) => {
-    const numFlat = Math.max(0, Number(flatAmount) || 0);
-    setItems((prev) => {
-      const medItems = prev.filter((it) => it.category === 'Medicines' || it.category === 'Pharmacy');
-      const targetItems = medItems.length > 0 ? medItems : prev;
-      const targetSub = targetItems.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
-      if (targetSub <= 0) return prev;
-      return prev.map((it) => {
-        const isTarget = targetItems.some((t) => t.id === it.id);
-        if (!isTarget) return it;
-        const lineRaw = (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0);
-        const lineShare = Math.round((lineRaw / targetSub) * numFlat * 100) / 100;
-        const lineDisc = Math.min(lineRaw, lineShare);
-        const linePct = lineRaw > 0 ? Math.round((lineDisc / lineRaw) * 100) : 0;
-        return {
-          ...it,
-          discount: lineDisc,
-          discountPercent: linePct,
-          total: Math.max(0, lineRaw - lineDisc),
-        };
-      });
-    });
+    setItems((prev) => applyFlatDiscount(prev, flatAmount));
   };
 
-  // Quick preset medicines
-  const quickPrescribeMedicine = (name, strength, form, price) => {
-    const isStrip = form.toLowerCase().includes('tab') || form.toLowerCase().includes('cap') || form.toLowerCase().includes('strip');
-    const ps = 10;
-    const newItem = {
-      id: Date.now(),
-      description: `${name} ${strength} (${form}) · 1 Strip`,
-      category: 'Medicines',
-      quantity: 1,
-      unit_type: isStrip ? 'strip' : 'unit',
-      pack_size: ps,
-      units_to_deduct: isStrip ? ps : 1,
-      unitPrice: price,
-      stripPrice: price,
-      discount: 0,
-      discountPercent: 0,
-      total: price,
-      dosageInstructions: 'As directed by physician',
-    };
-    handleAddMedicineItem(newItem);
-  };
-
-  // Financial Calculations
-  const subtotal = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.unitPrice) || 0), 0);
-  }, [items]);
-
-  const totalDiscount = useMemo(() => {
-    return items.reduce((sum, item) => sum + (Number(item.discount) || 0), 0);
-  }, [items]);
-
-  const taxAmount = useMemo(() => {
-    const taxable = Math.max(0, subtotal - totalDiscount);
-    return Math.round((taxable * (Number(taxPercentage) || 0)) / 100);
-  }, [subtotal, totalDiscount, taxPercentage]);
-
-  const grandTotal = useMemo(() => {
-    return Math.max(0, subtotal - totalDiscount + taxAmount);
-  }, [subtotal, totalDiscount, taxAmount]);
+  // Financial Calculations (paise, half-up)
+  const { subtotal, discount: totalDiscount, tax: taxAmount, total: grandTotal } = useMemo(
+    () => invoiceTotals(items, taxPercentage),
+    [items, taxPercentage]
+  );
+  const dynamicDiscountProblem = discountError(dynamicDiscountVal, dynamicDiscountMode, flatDiscountBasePaise(items));
 
   // Validation: Only patient name is mandatory for new patients
   const validate = () => {
@@ -854,6 +805,7 @@ function NewInvoiceForm() {
     if (!patientName.trim()) newErrors.patientName = 'Patient full name is required';
     if (!invoiceNumber.trim()) newErrors.invoiceNumber = 'Invoice number is required';
     if (items.length === 0) newErrors.items = 'At least one line item is required';
+    if (dynamicDiscountProblem) newErrors.items = dynamicDiscountProblem;
 
     for (const item of items) {
       if (!item.description.trim()) {
@@ -866,6 +818,10 @@ function NewInvoiceForm() {
       }
       if (Number(item.unitPrice) < 0) {
         newErrors.items = 'Item unit price cannot be negative';
+        break;
+      }
+      if (item.needsPrice && !(Number(item.unitPrice) > 0)) {
+        newErrors.items = `Enter a price for "${item.description}"`;
         break;
       }
     }
@@ -909,9 +865,9 @@ function NewInvoiceForm() {
       invoiceType: isPharmacist ? 'Pharmacy' : (invoiceType || 'Consultation'),
       invoice_type: isPharmacist ? 'Pharmacy' : (invoiceType || 'Consultation'),
       created_by_role: isPharmacist ? 'pharmacist' : 'receptionist',
-      created_by_name: currentUser?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen'),
-      received_by: `${currentUser?.full_name || (isPharmacist ? 'Suresh Verma' : 'Kavita Sen')} (${isPharmacist ? 'Pharmacist' : 'Receptionist'})`,
-      items: items,
+      created_by_name: currentUser?.full_name || currentUser?.username || '',
+      received_by: `${currentUser?.full_name || currentUser?.username || ''} (${isPharmacist ? 'Pharmacist' : 'Receptionist'})`,
+      items: items.map((it) => ({ ...it, discountPercent: Number(it.discountPercent) || 0 })),
       summaryService,
       summaryItems,
       subtotal: subtotal,
@@ -1002,7 +958,7 @@ function NewInvoiceForm() {
       }
       if (typeof refreshDashboardData === 'function') {
         try {
-          await refreshDashboardData();
+          refreshDashboardData();
         } catch (_) {}
       }
 
@@ -1347,7 +1303,7 @@ function NewInvoiceForm() {
                             {(patientName || 'P').charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-bold text-slate-900 text-xs flex items-center gap-2 truncate">
+                            <div className="font-bold text-slate-900 text-xs flex items-center gap-2 flex-wrap">
                               <span>{patientName}</span>
                               {patientId ? (
                                 <span className="text-[10px] font-mono font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
@@ -1622,7 +1578,7 @@ function NewInvoiceForm() {
                           {selectedDoctor?.avatar || doctorName?.charAt(0) || 'D'}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-2">
+                          <div className="text-xs font-bold text-slate-900 flex items-center gap-2 flex-wrap">
                             <span>{doctorName || 'Assigned Consulting Doctor'}</span>
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-200/80 border border-slate-300 px-2 py-0.5 rounded-md">
                               <Lock className="w-3 h-3 text-slate-500 stroke-[2.5]" />
@@ -2025,9 +1981,9 @@ function NewInvoiceForm() {
                         const med = result;
                         const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
                         const ps = Number(med.pack_size || 10);
-                        const batch = (med.batches && med.batches.length > 0) ? med.batches[0] : null;
-                        const batchNum = batch?.batch_number || med.batch_no || med.batchNumber || 'BAT-001';
-                        const stripPrice = Number(batch?.selling_price || med.selling_price || med.sellingPrice || 150);
+                        const batch = sellableBatches(med, getLocalTodayDate())[0] || null;
+                        const batchNum = batch?.batch_number || '—';
+                        const stripPrice = batchPackPrice(batch);
                         const stock = Number(med.stock_quantity ?? med.stockQuantity ?? 0);
 
                         return (
@@ -2065,7 +2021,7 @@ function NewInvoiceForm() {
                                 </span>
                                 <span>•</span>
                                 <span className="font-mono text-slate-700 font-bold">
-                                  ₹{stripPrice.toFixed(2)} {isStrip ? '/ strip' : '/ unit'}
+                                  {stripPrice > 0 ? `₹${stripPrice.toFixed(2)} ${isStrip ? '/ strip' : '/ unit'}` : 'No sellable batch'}
                                 </span>
                                 {med.category && (
                                   <>
@@ -2201,40 +2157,22 @@ function NewInvoiceForm() {
             </div>
 
             {/* Quick Prescription Presets */}
-            {!isReceptionist && (
+            {!isReceptionist && quickMedicines.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-slate-500">
                 <span className="font-medium text-slate-700 flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-amber-500" />
                   Quick Presets:
                 </span>
-                <button
-                  type="button"
-                  onClick={() => quickPrescribeMedicine('Paracetamol', '500mg', 'Tablet', 30)}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[11px] font-medium text-slate-700 transition-colors"
-                >
-                  + Paracetamol 500mg (₹30)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPrescribeMedicine('Cetirizine', '10mg', 'Tablet', 45)}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[11px] font-medium text-slate-700 transition-colors"
-                >
-                  + Cetirizine 10mg (₹45)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPrescribeMedicine('Amoxicillin', '500mg', 'Capsule', 120)}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[11px] font-medium text-slate-700 transition-colors"
-                >
-                  + Amoxicillin 500mg (₹120)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => quickPrescribeMedicine('Vitamin C + Zinc', '500mg', 'Chewable', 85)}
-                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[11px] font-medium text-slate-700 transition-colors"
-                >
-                  + Vit C + Zinc (₹85)
-                </button>
+                {quickMedicines.map(({ medicine, price }) => (
+                  <button
+                    key={medicine.id}
+                    type="button"
+                    onClick={() => handleQuickAddMedicine(medicine)}
+                    className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 rounded-md text-[11px] font-medium text-slate-700 transition-colors"
+                  >
+                    + {medicine.name} {medicine.strength} (₹{price})
+                  </button>
+                ))}
               </div>
             )}
 
@@ -2364,6 +2302,7 @@ function NewInvoiceForm() {
                           type="number"
                           min="0"
                           max="100"
+                          step="0.01"
                           value={item.discountPercent !== undefined ? item.discountPercent : 0}
                           onChange={(e) => handleItemChange(item.id, 'discountPercent', e.target.value)}
                           placeholder="0"
@@ -2672,6 +2611,9 @@ function NewInvoiceForm() {
                     </span>
                   </div>
 
+                  {dynamicDiscountProblem && (
+                    <p className="text-[11px] font-semibold text-rose-600">{dynamicDiscountProblem}</p>
+                  )}
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
                       <input

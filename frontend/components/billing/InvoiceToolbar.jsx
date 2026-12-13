@@ -2,7 +2,7 @@
 
 import React, { useRef, useMemo } from 'react';
 import { Search, Calendar, Download, X, RotateCcw, CalendarDays, Check } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 
 const getNormalizedDateStr = (d) => {
   if (!d) return '';
@@ -37,7 +37,7 @@ export default function InvoiceToolbar({
   onExport,
   resultCount = 0,
 }) {
-  const { user } = useApp() || {};
+  const { user } = useAuth();
   const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
   const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
   const specificDateInputRef = useRef(null);

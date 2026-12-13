@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
 import {
   X,
   ShoppingBag,
@@ -17,9 +17,63 @@ import {
   Banknote,
   QrCode,
   Tag,
+  Search,
+  Loader2,
 } from 'lucide-react';
-import { initialClients } from '@/data/mockClients';
-import { getPatients } from '@/services/api';
+import { getPatients, getLocalTodayDate } from '@/services/api';
+import {
+  toPaise,
+  toRupees,
+  percentOfPaise,
+  discountError,
+  lineAmountPaise,
+  includedGstPaise,
+  billTotals,
+  allocatePaise,
+  splitUnits,
+  unitPricePaise,
+  packUnitNouns,
+  packUnitsText,
+  quantityLabel,
+  gstRatePercent,
+  sellableBatches,
+  batchPackPrice,
+  batchPriceCeiling,
+} from '@/services/pharmacyPricing';
+import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import { CartProfit, StagedProfit } from '@/components/pharmacy/EstimatedProfit';
+
+const packSizeOf = (med) => Math.max(1, Math.floor(Number(med?.pack_size ?? med?.packSize ?? 1) || 1));
+const isStripMed = (med) => packSizeOf(med) > 1;
+const makeTxnId = () =>
+  typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `txn-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+/**
+ * A cart line for one batch of one medicine. The quantity is kept in stock units
+ * (packs x pack size + loose units, see PackUnitQuantityInput); prices are per pack (strip).
+ */
+function makeLine(med, batch, units, packPrice) {
+  return {
+    id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    medicineId: med.id,
+    medicineName: med.name,
+    strength: med.strength || '',
+    category: med.category || 'General',
+    batchId: batch.id,
+    batchNumber: batch.batch_number,
+    expiryDate: batch.expiry_date ? String(batch.expiry_date).slice(0, 10) : '',
+    batchStock: Number(batch.batch_quantity) || 0,
+    units,
+    packSize: packSizeOf(med),
+    dosageForm: med.dosage_form || med.dosageForm || '',
+    packPrice,
+    listPackPrice: batchPackPrice(batch),
+    priceCeiling: batchPriceCeiling(batch),
+    gstPercent: gstRatePercent(batch),
+  };
+}
 
 export default function DispenseMedicineDrawer({
   isOpen,
@@ -35,32 +89,37 @@ export default function DispenseMedicineDrawer({
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [selectedPatientName, setSelectedPatientName] = useState('');
 
-  // Added medicines for sale ("the Pharmacist have to add the medicine he have sell")
+  // Cart: the medicines being sold (one line per medicine + batch + price)
   const [dispenseItems, setDispenseItems] = useState([]);
 
   // Staging / Item Add form
+  const [medSearch, setMedSearch] = useState('');
+  const deferredMedSearch = useDeferredValue(medSearch);
   const [stageMedId, setStageMedId] = useState('');
-  const [stageBatchNo, setStageBatchNo] = useState('');
-  const [stageQty, setStageQty] = useState('1');
-  const [stageUnitPrice, setStageUnitPrice] = useState('0');
-  const [stageBillMode, setStageBillMode] = useState('strip'); // 'strip' | 'unit'
+  const [stageBatchId, setStageBatchId] = useState('');
+  // Quantity to add, in stock units (entered as packs + loose units).
+  const [stageUnits, setStageUnits] = useState(1);
+  const [stagePackPrice, setStagePackPrice] = useState('0');
 
   // Overall sale settings
   const [discount, setDiscount] = useState('0');
   const [discountMode, setDiscountMode] = useState('flat'); // 'flat' | 'percent'
   const [paymentMode, setPaymentMode] = useState('Cash');
-  const [dispensingDate, setDispensingDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [prescriptionId, setPrescriptionId] = useState('');
 
   const [errors, setErrors] = useState({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  // One id per opened sale screen: a repeated submit (double click, retry after a timeout)
+  // is recognised by the server and never sells twice.
+  const txnIdRef = useRef(null);
+  const todayIso = getLocalTodayDate();
 
-  const isStripMed = (med) => {
-    if (!med) return false;
-    const pkg = String(med.packagingBreakdown || med.packaging_breakdown || med.packDetail || med.pack_detail || '').toLowerCase();
-    const ps = Number(med.pack_size || med.packSize || 1);
-    return pkg.includes('strip') || ps > 1;
-  };
+  const medicinesById = useMemo(() => {
+    const map = new Map();
+    medicines.forEach((m) => map.set(String(m.id), m));
+    return map;
+  }, [medicines]);
 
   // Load registered patients
   useEffect(() => {
@@ -75,290 +134,278 @@ export default function DispenseMedicineDrawer({
     }
   }, [isOpen]);
 
+  const selectStageMedicine = (med) => {
+    if (!med) {
+      setStageMedId('');
+      setStageBatchId('');
+      setStagePackPrice('0');
+      return;
+    }
+    setStageMedId(String(med.id));
+    const first = sellableBatches(med, todayIso)[0];
+    setStageBatchId(first?.id || '');
+    setStagePackPrice(batchPackPrice(first).toFixed(2));
+    setStageUnits(packSizeOf(med)); // one pack (one unit when sold singly)
+  };
+
   // Initialize or reset drawer when opened
   useEffect(() => {
-    if (isOpen) {
-      setErrors({});
-      setDiscount('0');
-      setPaymentMode('Cash');
-      setDispensingDate(new Date().toISOString().slice(0, 10));
-      setNotes('Counter sale / standard outpatient dosage');
+    if (!isOpen) return;
+    txnIdRef.current = makeTxnId();
+    setIsSubmitting(false);
+    setErrors({});
+    setDiscount('0');
+    setDiscountMode('flat');
+    setPaymentMode('Cash');
+    setNotes('Counter sale / standard outpatient dosage');
+    setMedSearch('');
 
-      // 1. If coming from prescription
-      if (prescriptionData) {
-        setCustomerType('registered');
-        setSelectedPatientId(prescriptionData.patientId || '');
-        setSelectedPatientName(prescriptionData.patientName || '');
-        setPrescriptionId(prescriptionData.id || '');
-        setNotes(prescriptionData.notes || 'As prescribed by physician');
+    const firstSellable = (med) => sellableBatches(med, todayIso)[0];
 
-        const initialItems = (prescriptionData.medicines || []).map((rxMed, idx) => {
-          const matchedMed = medicines.find(
-            (m) =>
-              m.id === rxMed.id ||
-              m.name.toLowerCase().includes(rxMed.name?.toLowerCase().split(' ')[0] || '')
-          ) || medicines[0];
+    if (prescriptionData) {
+      // 1. From a prescription: prescribed quantities are loose units (tablets).
+      setCustomerType('registered');
+      setSelectedPatientId(prescriptionData.patientId || '');
+      setSelectedPatientName(prescriptionData.patientName || '');
+      setPrescriptionId(prescriptionData.id || '');
+      setNotes(prescriptionData.notes || 'As prescribed by physician');
 
-          const stock = Number(matchedMed?.stockQuantity ?? matchedMed?.stock_qty ?? 0);
-          const price = Number(matchedMed?.sellingPrice ?? matchedMed?.selling_price ?? matchedMed?.unitPrice ?? 5);
-          const batch = matchedMed?.batches?.[0]?.batch_number || matchedMed?.batchNumber || 'BAT-001';
-          const batchObj = matchedMed?.batches?.[0];
-
-          return {
-            id: `item_${Date.now()}_${idx}`,
-            medicineId: matchedMed?.id || '',
-            medicineName: matchedMed?.name || rxMed.name || 'Medicine',
-            strength: matchedMed?.strength || '',
-            category: matchedMed?.category || 'General',
-            batchNumber: batch,
-            batchId: batchObj?.id || null,
-            quantity: Math.max(1, Number(rxMed.quantity) || 1),
-            availableStock: stock,
-            unit: matchedMed?.unit || 'units',
-            unitPrice: price,
-            isExpired: matchedMed?.status === 'Expired',
-          };
-        });
-
-        setDispenseItems(initialItems.filter((it) => it.medicineId));
-      } else if (selectedMedicineId) {
-        // 2. If opened for a specific medicine row
-        setCustomerType('walkin');
-        setWalkinName('');
-        setSelectedPatientId('');
-        setSelectedPatientName('');
-        setPrescriptionId('');
-
-        const target = medicines.find((m) => String(m.id) === String(selectedMedicineId)) || medicines[0];
-        if (target) {
-          const stock = Number(target.stockQuantity ?? target.stock_qty ?? 0);
-          const price = Number(target.sellingPrice ?? target.selling_price ?? target.unitPrice ?? 5);
-          const batch = target.batches?.[0]?.batch_number || target.batchNumber || 'BAT-001';
-          const batchObj = target.batches?.[0];
-
-          setDispenseItems([
-            {
-              id: `item_${Date.now()}_0`,
-              medicineId: target.id,
-              medicineName: target.name,
-              strength: target.strength || '',
-              category: target.category || 'General',
-              batchNumber: batch,
-              batchId: batchObj?.id || null,
-              quantity: stock > 0 ? 1 : 0,
-              availableStock: stock,
-              unit: target.unit || 'units',
-              unitPrice: price,
-              isExpired: target.status === 'Expired',
-            },
-          ]);
-        } else {
-          setDispenseItems([]);
+      const skipped = [];
+      const lines = [];
+      (prescriptionData.medicines || []).forEach((rxMed) => {
+        const rxName = String(rxMed.name || '').toLowerCase().trim();
+        const matched =
+          medicines.find((m) => m.id === rxMed.id) ||
+          medicines.find((m) => String(m.name || '').toLowerCase() === rxName) ||
+          (rxName ? medicines.find((m) => String(m.name || '').toLowerCase().includes(rxName.split(' ')[0])) : null);
+        const batch = matched ? firstSellable(matched) : null;
+        if (!matched || !batch) {
+          skipped.push(rxMed.name || 'Unknown medicine');
+          return;
         }
-      } else {
-        // 3. General Quick Counter Sale (No initial details)
-        setCustomerType('walkin');
-        setWalkinName('');
-        setSelectedPatientId('');
-        setSelectedPatientName('');
-        setPrescriptionId('');
-        setDispenseItems([]);
+        const qty = Math.max(1, Math.floor(Number(rxMed.quantity) || 1));
+        lines.push(makeLine(matched, batch, Math.min(qty, Number(batch.batch_quantity) || 0), batchPackPrice(batch)));
+      });
+      setDispenseItems(lines);
+      if (skipped.length) {
+        setErrors({ items: `Not in stock or not in the catalogue, so not added: ${skipped.join(', ')}.` });
       }
-
-      // Default staging selection to first available medicine
-      if (medicines.length > 0) {
-        const firstMed = medicines[0];
-        setStageMedId(firstMed.id);
-        const firstBatch = firstMed.batches?.[0]?.batch_number || firstMed.batchNumber || '';
-        setStageBatchNo(firstBatch);
-        const price = Number(firstMed.sellingPrice ?? firstMed.selling_price ?? firstMed.unitPrice ?? 5);
-        setStageUnitPrice(price.toFixed(2));
-        setStageQty('1');
-      }
+    } else if (selectedMedicineId) {
+      // 2. Opened from a specific medicine row
+      setCustomerType('walkin');
+      setWalkinName('');
+      setSelectedPatientId('');
+      setSelectedPatientName('');
+      setPrescriptionId('');
+      const target = medicines.find((m) => String(m.id) === String(selectedMedicineId));
+      const batch = target ? firstSellable(target) : null;
+      setDispenseItems(
+        target && batch
+          ? [makeLine(target, batch, Math.min(packSizeOf(target), Number(batch.batch_quantity) || 0), batchPackPrice(batch))]
+          : []
+      );
+    } else {
+      // 3. General quick counter sale
+      setCustomerType('walkin');
+      setWalkinName('');
+      setSelectedPatientId('');
+      setSelectedPatientName('');
+      setPrescriptionId('');
+      setDispenseItems([]);
     }
-  }, [isOpen, selectedMedicineId, prescriptionData, medicines]);
+
+    const stageTarget =
+      (selectedMedicineId && medicines.find((m) => String(m.id) === String(selectedMedicineId))) ||
+      medicines.find((m) => firstSellable(m)) ||
+      null;
+    selectStageMedicine(stageTarget);
+    // Re-initialise only when the drawer opens or its source changes, not on every medicines refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, selectedMedicineId, prescriptionData]);
+
+  // The drawer can open before the medicine list has loaded (e.g. from the sidebar link):
+  // once medicines arrive, select one so the batch, price and stock fields aren't empty.
+  useEffect(() => {
+    if (!isOpen || medicines.length === 0 || medicinesById.has(String(stageMedId))) return;
+    const preferred = selectedMedicineId ? medicinesById.get(String(selectedMedicineId)) : null;
+    selectStageMedicine(preferred || medicines.find((m) => sellableBatches(m, todayIso).length > 0) || null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, medicines, medicinesById]);
+
+  // Medicine picker: search by name, generic name, strength, code or batch number.
+  // The searchable text and sellable stock of each medicine are worked out once per
+  // list load; a keystroke then only runs one substring test per medicine. The whole
+  // list is already in the browser, so searching it here is instant (no request).
+  const medicineIndex = useMemo(
+    () =>
+      medicines.map((m) => {
+        const sellable = sellableBatches(m, todayIso);
+        const stock = sellable.reduce((sum, b) => sum + (Number(b.batch_quantity) || 0), 0);
+        return {
+          med: m,
+          stock,
+          hasExpiredOnly: stock === 0 && (m.batches || []).some((b) => Number(b.batch_quantity) > 0),
+          // \u0001 between fields: a search never matches across two fields.
+          text: [m.name, m.genericName, m.generic_name, m.strength, m.id, m.item_code, ...(m.batches || []).map((b) => b.batch_number)]
+            .filter(Boolean)
+            .map((v) => String(v).toLowerCase())
+            .join('\u0001'),
+        };
+      }),
+    [medicines, todayIso]
+  );
+  const medicineOptions = useMemo(() => {
+    const q = deferredMedSearch.trim().toLowerCase();
+    return q ? medicineIndex.filter((o) => o.text.includes(q)) : medicineIndex;
+  }, [medicineIndex, deferredMedSearch]);
+
+  // Units of a batch already in the cart (optionally excluding one line).
+  const unitsInCart = (batchId, excludeLineId = null) =>
+    dispenseItems.reduce((sum, it) => {
+      if (it.batchId !== batchId || it.id === excludeLineId) return sum;
+      return sum + (it.units || 0);
+    }, 0);
+
+  // Prices, GST and totals: recomputed only when the cart or discount changes.
+  const pricedItems = useMemo(
+    () =>
+      dispenseItems.map((it) => {
+        const units = it.units || 0;
+        const packPricePaise = toPaise(it.packPrice);
+        const amountPaise = lineAmountPaise(units, it.packSize, packPricePaise);
+        const [packs, loose] = splitUnits(units, it.packSize);
+        return {
+          ...it,
+          units,
+          packs,
+          loose,
+          amountPaise,
+          // Pack part + loose part; they add up to amountPaise exactly (see pharmacyPricing).
+          packsAmountPaise: packs * packPricePaise,
+          looseAmountPaise: lineAmountPaise(loose, it.packSize, packPricePaise),
+          unitPricePaise: unitPricePaise(packPricePaise, it.packSize),
+          gstPaise: includedGstPaise(amountPaise, it.gstPercent),
+        };
+      }),
+    [dispenseItems]
+  );
+
+  const totals = useMemo(() => {
+    const amounts = pricedItems.map((it) => it.amountPaise);
+    const subtotalPaise = amounts.reduce((a, b) => a + b, 0);
+    let discountPaise;
+    if (discountMode === 'percent') {
+      discountPaise = discountError(discount, 'percent', subtotalPaise) ? 0 : percentOfPaise(subtotalPaise, discount);
+    } else {
+      discountPaise = discountError(discount, 'flat', subtotalPaise) ? 0 : toPaise(discount);
+    }
+    const bill = billTotals(amounts, pricedItems.map((it) => it.gstPaise), discountPaise);
+    // Each line's share of the bill discount and of the included GST, split exactly as the
+    // server records them on the invoice lines, so per-medicine figures update live.
+    return {
+      ...bill,
+      lineDiscounts: allocatePaise(bill.discount, amounts),
+      lineGst: allocatePaise(bill.gst, pricedItems.map((it) => it.gstPaise)),
+    };
+  }, [pricedItems, discount, discountMode]);
 
   if (!isOpen) return null;
 
-  // Staging medicine helper
-  const stageMedicine = medicines.find((m) => String(m.id) === String(stageMedId));
-  const stageStock = stageMedicine ? Number(stageMedicine.stockQuantity ?? stageMedicine.stock_qty ?? 0) : 0;
-  const stageExpStr = stageMedicine?.expiryDate || stageMedicine?.expiry_date;
+  const subtotal = toRupees(totals.subtotal);
+  const discountVal = toRupees(totals.discount);
+  const finalTotal = toRupees(totals.net);
+  const gstIncluded = toRupees(totals.gst);
+  const discountProblem = discountError(discount, discountMode, totals.subtotal);
+  // Total quantity in stock units: a 10-tablet strip counts as 10, not 1.
+  const totalItemCount = pricedItems.reduce((sum, it) => sum + it.units, 0);
+
+  // Staging helpers (batch-level stock and price)
+  const stageMedicine = medicinesById.get(String(stageMedId));
+  const stagePack = packSizeOf(stageMedicine);
+  const stageSellable = stageMedicine ? sellableBatches(stageMedicine, todayIso) : [];
+  const stageBatch = stageSellable.find((b) => b.id === stageBatchId) || null;
+  const stageStock = stageBatch ? Math.max(0, (Number(stageBatch.batch_quantity) || 0) - unitsInCart(stageBatch.id)) : 0;
+  const stageExpStr = stageBatch?.expiry_date ? String(stageBatch.expiry_date).slice(0, 10) : '';
+  // No unexpired stock left at all for this medicine (only expired batches hold units).
   const isStageExpired = Boolean(
-    stageExpStr && (new Date(stageExpStr) < new Date() || stageMedicine?.status === 'Expired')
+    stageMedicine && stageSellable.length === 0 && (stageMedicine.batches || []).some((b) => Number(b.batch_quantity) > 0)
   );
 
+  const [stagePackNoun, stageUnitNoun] = packUnitNouns(stageMedicine?.dosage_form || stageMedicine?.dosageForm);
+  const stageDosageForm = stageMedicine?.dosage_form || stageMedicine?.dosageForm || '';
+  const stagePricePaise = toPaise(stagePackPrice);
+  const stageAmountPaise =
+    stageBatch && stageUnits && stagePricePaise > 0 ? lineAmountPaise(stageUnits, stagePack, stagePricePaise) : null;
+
   const handleStageMedChange = (medId) => {
-    setStageMedId(medId);
-    const med = medicines.find((m) => String(m.id) === String(medId));
-    if (med) {
-      const firstBatch = med.batches?.[0]?.batch_number || med.batchNumber || '';
-      setStageBatchNo(firstBatch);
-      const price = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? 5);
-      setStageUnitPrice(price.toFixed(2));
-      setStageQty('1');
-      setStageBillMode(isStripMed(med) ? 'strip' : 'unit');
-    }
+    selectStageMedicine(medicinesById.get(String(medId)));
     if (errors.stage) {
       setErrors((prev) => ({ ...prev, stage: null, items: null }));
     }
   };
 
-  // Add Medicine button handler ("have to add the medicine he have sell")
+  const handleStageBatchChange = (batchId) => {
+    setStageBatchId(batchId);
+    const batch = stageSellable.find((b) => b.id === batchId);
+    setStagePackPrice(batchPackPrice(batch).toFixed(2));
+  };
+
+  // Add Medicine button handler
   const handleAddMedicineToSale = () => {
     if (!stageMedicine) {
       setErrors((prev) => ({ ...prev, stage: 'Please select a valid medicine to add.' }));
       return;
     }
-
-    if (isStageExpired) {
-      setErrors((prev) => ({ ...prev, stage: 'Cannot add expired medicine for patient safety.' }));
-      return;
-    }
-
-    const qtyToAdd = Number(stageQty);
-    if (!qtyToAdd || qtyToAdd <= 0) {
-      setErrors((prev) => ({ ...prev, stage: 'Quantity must be at least 1 unit.' }));
-      return;
-    }
-
-    if (stageStock <= 0) {
-      setErrors((prev) => ({ ...prev, stage: 'Selected medicine is currently out of stock.' }));
-      return;
-    }
-
-    const chosenBatchNo = stageBatchNo || stageMedicine.batchNumber || 'BAT-001';
-    const chosenBatchObj = (stageMedicine.batches || []).find(
-      (b) => (b.batch_number || b.batchNumber) === chosenBatchNo
-    );
-
-    const medIsStrip = isStripMed(stageMedicine);
-    const ps = Number(stageMedicine.pack_size || stageMedicine.packSize || 10);
-    const basePrice = Number(stageUnitPrice) || 5.0;
-
-    let unitsNeeded = qtyToAdd;
-    let effectiveUnitPrice = basePrice;
-    let itemTotal = 0;
-    let descDetail = `${qtyToAdd} ${stageMedicine.unit || 'units'}`;
-
-    if (medIsStrip) {
-      if (stageBillMode === 'strip') {
-        unitsNeeded = Math.round(qtyToAdd * ps);
-        effectiveUnitPrice = basePrice;
-        itemTotal = Math.round(qtyToAdd * basePrice * 100) / 100;
-        descDetail = `${qtyToAdd} Strip(s) [${ps} Tab/Strip]`;
-      } else {
-        unitsNeeded = qtyToAdd;
-        effectiveUnitPrice = ps > 1 ? Number((basePrice / ps).toFixed(2)) : basePrice;
-        itemTotal = Math.round((qtyToAdd / ps) * basePrice * 100) / 100;
-        descDetail = `${qtyToAdd} Tablet(s) [Loose · 1 Strip = ${ps}]`;
-      }
-    } else {
-      itemTotal = Math.round(qtyToAdd * basePrice * 100) / 100;
-    }
-
-    if (unitsNeeded > stageStock) {
+    if (!stageBatch) {
       setErrors((prev) => ({
         ...prev,
-        stage: `Cannot dispense ${qtyToAdd} ${medIsStrip && stageBillMode === 'strip' ? 'strip(s)' : 'unit(s)'} (${unitsNeeded} units). Only ${stageStock} units available in stock.`,
+        stage: isStageExpired ? 'All stock of this medicine is expired and cannot be sold.' : 'Selected medicine is currently out of stock.',
+      }));
+      return;
+    }
+    const units = stageUnits;
+    if (!units) {
+      setErrors((prev) => ({
+        ...prev,
+        stage: stagePack > 1
+          ? `Enter whole ${stagePackNoun}s, loose ${stageUnitNoun}s or both (1 ${stagePackNoun} = ${stagePack}).`
+          : 'Quantity must be a whole number of at least 1.',
+      }));
+      return;
+    }
+    const packPrice = toRupees(stagePricePaise);
+    const ceiling = batchPriceCeiling(stageBatch);
+    if (!(stagePricePaise > 0) || stagePricePaise > toPaise(ceiling)) {
+      setErrors((prev) => ({
+        ...prev,
+        stage: `Price must be between ₹0.01 and the MRP ₹${ceiling.toFixed(2)} per ${stagePack > 1 ? stagePackNoun : stageUnitNoun}.`,
+      }));
+      return;
+    }
+    if (units > stageStock) {
+      setErrors((prev) => ({
+        ...prev,
+        stage: `Only ${packUnitsText(stageStock, stagePack, stageDosageForm)} left in batch ${stageBatch.batch_number}${unitsInCart(stageBatch.id) ? ' after the items already in this sale' : ''}.`,
       }));
       return;
     }
 
-    // Check if item already exists in dispense list
-    const existingIndex = dispenseItems.findIndex(
-      (it) => it.medicineId === stageMedicine.id && it.batchNumber === chosenBatchNo && it.unitType === (medIsStrip ? stageBillMode : 'unit')
+    const existing = dispenseItems.find(
+      (it) => it.batchId === stageBatch.id && toPaise(it.packPrice) === toPaise(packPrice)
     );
-
-    if (existingIndex >= 0) {
-      // Update existing item quantity
-      const existing = dispenseItems[existingIndex];
-      const newTotalQty = existing.quantity + qtyToAdd;
-      const newUnitsNeeded = medIsStrip && stageBillMode === 'strip' ? Math.round(newTotalQty * ps) : newTotalQty;
-      if (newUnitsNeeded > stageStock) {
-        setErrors((prev) => ({
-          ...prev,
-          stage: `Cannot add ${qtyToAdd}. Total requested (${newUnitsNeeded} units) exceeds available stock (${stageStock}).`,
-        }));
-        return;
-      }
-
-      const updated = [...dispenseItems];
-      const newTotal = medIsStrip && stageBillMode === 'unit' && ps > 1
-        ? Math.round((newTotalQty / ps) * basePrice * 100) / 100
-        : Math.round(newTotalQty * effectiveUnitPrice * 100) / 100;
-
-      updated[existingIndex] = {
-        ...existing,
-        quantity: newTotalQty,
-        unitsToDeduct: newUnitsNeeded,
-        itemTotal: newTotal,
-        unitPrice: effectiveUnitPrice,
-        descDetail: medIsStrip && stageBillMode === 'strip' ? `${newTotalQty} Strip(s) [${ps} Tab/Strip]` : `${newTotalQty} Tablet(s)`,
-      };
-      setDispenseItems(updated);
+    if (existing) {
+      setDispenseItems((prev) => prev.map((it) => (it.id === existing.id ? { ...it, units: (it.units || 0) + units } : it)));
     } else {
-      const newItem = {
-        id: `item_${Date.now()}_${dispenseItems.length}`,
-        medicineId: stageMedicine.id,
-        medicineName: stageMedicine.name,
-        descDetail,
-        strength: stageMedicine.strength || '',
-        category: stageMedicine.category || 'General',
-        batchNumber: chosenBatchNo,
-        batchId: chosenBatchObj?.id || null,
-        quantity: qtyToAdd,
-        unitType: medIsStrip ? stageBillMode : 'unit',
-        packSize: ps,
-        unitsToDeduct: unitsNeeded,
-        availableStock: stageStock,
-        unit: medIsStrip ? (stageBillMode === 'strip' ? 'Strip' : 'Tablet') : (stageMedicine.unit || 'units'),
-        unitPrice: effectiveUnitPrice,
-        stripPrice: basePrice,
-        itemTotal: itemTotal,
-        isExpired: false,
-      };
-      setDispenseItems((prev) => [...prev, newItem]);
+      setDispenseItems((prev) => [...prev, makeLine(stageMedicine, stageBatch, units, packPrice)]);
     }
-
     setErrors((prev) => ({ ...prev, stage: null, items: null }));
-    setStageQty('1');
+    setStageUnits(stagePack);
   };
 
-  // Modify quantity of already added item
-  const handleUpdateItemQty = (index, delta) => {
-    setDispenseItems((prev) => {
-      const updated = [...prev];
-      const it = updated[index];
-      const newQ = it.quantity + delta;
-      if (newQ <= 0) {
-        return updated.filter((_, idx) => idx !== index);
-      }
-      const ps = it.packSize || 10;
-      const unitsNeeded = it.unitType === 'strip' ? Math.round(newQ * ps) : newQ;
-      if (unitsNeeded > it.availableStock) {
-        return updated;
-      }
-      const basePrice = it.stripPrice || it.unitPrice;
-      const itemTotal = it.unitType === 'strip'
-        ? Math.round(newQ * basePrice * 100) / 100
-        : (it.packSize && it.packSize > 1
-          ? Math.round((newQ / it.packSize) * basePrice * 100) / 100
-          : Math.round(newQ * it.unitPrice * 100) / 100);
-
-      const descDetail = it.unitType === 'strip'
-        ? `${newQ} Strip(s) [${ps} Tab/Strip]`
-        : `${newQ} Tablet(s)`;
-
-      updated[index] = {
-        ...it,
-        quantity: newQ,
-        unitsToDeduct: unitsNeeded,
-        itemTotal,
-        descDetail: it.packSize > 1 ? descDetail : it.descDetail,
-      };
-      return updated;
-    });
+  // Set a cart line's quantity (stock units) from its packs + loose units entry.
+  // null while the entry is incomplete or invalid; validate() blocks the sale then.
+  const handleSetItemUnits = (index, units) => {
+    setDispenseItems((prev) => prev.map((x, idx) => (idx === index ? { ...x, units } : x)));
   };
 
   // Remove added item
@@ -366,105 +413,76 @@ export default function DispenseMedicineDrawer({
     setDispenseItems((prev) => prev.filter((_, idx) => idx !== index));
   };
 
-  // Financial calculations across all added medicines
-  const subtotal = Math.round(
-    dispenseItems.reduce((sum, it) => sum + (it.itemTotal !== undefined ? Number(it.itemTotal) : (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0)), 0) * 100
-  ) / 100;
-
-  const numDiscInput = Math.max(0, Number(discount) || 0);
-  const discountVal = discountMode === 'percent'
-    ? Math.round((subtotal * Math.min(100, numDiscInput)) / 100 * 100) / 100
-    : Math.min(subtotal, numDiscInput);
-
-  const finalTotal = Math.max(0, Math.round((subtotal - discountVal) * 100) / 100);
-  const totalItemCount = dispenseItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
-
   // Validation before submission
   const validate = () => {
     const newErrors = {};
-
-    // Requirement: Must add the medicine(s) sold!
     if (dispenseItems.length === 0) {
       newErrors.items = 'Please add at least one medicine that you have sold.';
     }
-
-    for (const it of dispenseItems) {
-      if (!it.quantity || it.quantity <= 0) {
-        newErrors.items = `Quantity for ${it.medicineName} must be greater than 0.`;
+    for (const it of pricedItems) {
+      if (!it.units) {
+        newErrors.items = `Enter a quantity (whole packs and/or loose units) for ${it.medicineName}.`;
         break;
       }
-      const needed = it.unitsToDeduct || it.quantity;
-      if (needed > it.availableStock) {
-        newErrors.items = `Quantity for ${it.medicineName} (${needed} units) exceeds available stock (${it.availableStock}).`;
+      if (unitsInCart(it.batchId) > it.batchStock) {
+        newErrors.items = `${it.medicineName} (batch ${it.batchNumber}) has only ${packUnitsText(it.batchStock, it.packSize, it.dosageForm)} in stock.`;
         break;
       }
-      if (it.isExpired) {
-        newErrors.items = `${it.medicineName} is expired and cannot be sold.`;
+      if (it.expiryDate && it.expiryDate < todayIso) {
+        newErrors.items = `${it.medicineName} batch ${it.batchNumber} is expired and cannot be sold.`;
         break;
       }
     }
-
-    if (discountVal > subtotal && subtotal > 0) {
-      newErrors.discount = 'Discount cannot exceed subtotal.';
+    if (discountProblem) {
+      newErrors.discount = discountProblem;
     }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!validate()) return;
 
-    // Resolve patient details (No details required for walk-in / other people)
     let finalPatientId = 'WALK-IN';
     let finalPatientName = 'Walk-in Customer';
-
     if (customerType === 'registered') {
       finalPatientId = selectedPatientId || 'WALK-IN';
       finalPatientName = selectedPatientName.trim() || 'Walk-in Customer';
     } else {
-      finalPatientId = 'WALK-IN';
       finalPatientName = walkinName.trim() || 'Walk-in Customer';
     }
 
-    // Submit complete dispense payload
-    onSubmitDispense({
-      patientId: finalPatientId,
-      patientName: finalPatientName,
-      doctorName: customerType === 'registered' ? 'Consulting Doctor' : 'OTC / Staff Pharmacist',
-      items: dispenseItems.map((it) => ({
-        medicineId: it.medicineId,
-        medicine_id: it.medicineId,
-        medicineName: it.medicineName,
-        batchNumber: it.batchNumber,
-        batch_no: it.batchNumber,
-        batchId: it.batchId,
-        batch_id: it.batchId,
-        quantity: it.quantity,
-        unitPrice: it.unitPrice,
-        unit_price: it.unitPrice,
-        unit_type: it.unitType || 'unit',
-        units_to_deduct: it.unitsToDeduct || it.quantity,
-      })),
-      // Backwards compatibility for single item consumers
-      medicineId: dispenseItems[0]?.medicineId,
-      batchNumber: dispenseItems[0]?.batchNumber,
-      batchId: dispenseItems[0]?.batchId,
-      quantity: dispenseItems[0]?.quantity,
-      unitPrice: dispenseItems[0]?.unitPrice,
-      discount: discountVal,
-      discount_amount: discountVal,
-      total: finalTotal,
-      total_amount: finalTotal,
-      paymentMode: paymentMode,
-      date: dispensingDate,
-      notes: notes || 'Counter sale dispensed at pharmacy',
-      prescriptionId: prescriptionId || null,
-      dispensedBy: 'Staff Pharmacist',
-    });
-
-    onClose();
+    setIsSubmitting(true);
+    try {
+      // The parent saves the sale and closes the drawer on success; on failure the cart stays.
+      await onSubmitDispense({
+        patientId: finalPatientId,
+        patientName: finalPatientName,
+        doctorName: customerType === 'registered' ? 'Consulting Doctor' : 'OTC / Staff Pharmacist',
+        items: pricedItems.map((it) => ({
+          medicineId: it.medicineId,
+          medicineName: it.medicineName,
+          batchId: it.batchId,
+          batchNumber: it.batchNumber,
+          packQuantity: it.packs,
+          unitQuantity: it.loose,
+          packPrice: it.packPrice,
+          units: it.units,
+        })),
+        discount: discountVal,
+        expectedTotal: finalTotal,
+        paymentMode,
+        notes: notes || 'Counter sale dispensed at pharmacy',
+        prescriptionId: prescriptionId || null,
+        clientTxnId: txnIdRef.current,
+      });
+    } catch (err) {
+      setErrors((prev) => ({ ...prev, submit: err.message || 'Could not complete the sale.' }));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -472,7 +490,7 @@ export default function DispenseMedicineDrawer({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-200"
-        onClick={onClose}
+        onClick={() => !isSubmitting && onClose()}
       />
 
       <div className="fixed inset-y-0 right-0 max-w-full flex pl-0 sm:pl-10">
@@ -577,7 +595,7 @@ export default function DispenseMedicineDrawer({
                       onChange={(e) => {
                         const patId = e.target.value;
                         setSelectedPatientId(patId);
-                        const pat = patientsList.find((p) => String(p.id) === String(patId)) || initialClients.find((p) => String(p.id) === String(patId));
+                        const pat = patientsList.find((p) => String(p.id) === String(patId));
                         if (pat) {
                           setSelectedPatientName(pat.name || pat.full_name || '');
                         }
@@ -625,20 +643,37 @@ export default function DispenseMedicineDrawer({
                 <label className="block text-[11px] font-semibold text-slate-700 mb-1">
                   Medicine Item <span className="text-rose-500">*</span>
                 </label>
+                <div className="relative mb-1.5">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                  <input
+                    type="text"
+                    value={medSearch}
+                    onChange={(e) => setMedSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const first = medicineOptions.find((o) => o.stock > 0);
+                        if (first) handleStageMedChange(first.med.id);
+                      }
+                    }}
+                    placeholder="Search medicine, generic name, strength or batch…"
+                    className="w-full text-xs pl-8 pr-3 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
+                </div>
                 <select
                   value={stageMedId}
                   onChange={(e) => handleStageMedChange(e.target.value)}
                   className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] font-medium"
                 >
-                  {medicines.map((m) => {
-                    const st = Number(m.stockQuantity ?? m.stock_qty ?? 0);
-                    const isExp = m.status === 'Expired';
-                    return (
-                      <option key={m.id} value={m.id} disabled={st === 0 || isExp}>
-                        {m.name} {m.strength ? `(${m.strength})` : ''} — Stock: {st} {m.unit || 'units'} {isExp ? '· [EXPIRED]' : st === 0 ? '· [OUT OF STOCK]' : ''}
-                      </option>
-                    );
-                  })}
+                  {stageMedicine && !medicineOptions.some((o) => String(o.med.id) === String(stageMedId)) && (
+                    <option value={stageMedId}>{stageMedicine.name} {stageMedicine.strength ? `(${stageMedicine.strength})` : ''}</option>
+                  )}
+                  {medicineOptions.length === 0 && <option value="">No medicine matches “{medSearch}”</option>}
+                  {medicineOptions.map(({ med: m, stock: st, hasExpiredOnly }) => (
+                    <option key={m.id} value={m.id} disabled={st === 0}>
+                      {m.name} {m.strength ? `(${m.strength})` : ''} — Stock: {packUnitsText(st, packSizeOf(m), m.dosage_form || m.dosageForm)} {hasExpiredOnly ? '· [EXPIRED]' : st === 0 ? '· [OUT OF STOCK]' : ''}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -648,30 +683,28 @@ export default function DispenseMedicineDrawer({
                   {isStageExpired ? (
                     <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-800 flex items-center gap-1.5">
                       <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                      <span>This medicine expired on {stageExpStr}. Cannot be dispensed for safety.</span>
+                      <span>All remaining stock of this medicine is expired. It cannot be dispensed for safety.</span>
                     </div>
                   ) : stageStock === 0 ? (
                     <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-800 flex items-center gap-1.5">
                       <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
-                      <span>Selected medicine is completely out of stock.</span>
+                      <span>{stageBatch ? `Batch ${stageBatch.batch_number} is fully added to this sale.` : 'Selected medicine is completely out of stock.'}</span>
                     </div>
                   ) : (
                     <div className="p-2.5 bg-emerald-50/70 border border-emerald-200/70 rounded-lg text-[11px] text-emerald-800 space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span>
-                          Available in stock: <strong>{stageStock} units</strong>
-                          {isStripMed(stageMedicine) && Number(stageMedicine.pack_size || stageMedicine.packSize || 10) > 1 ? (
-                            <span className="text-emerald-700 ml-1">
-                              ({(stageStock / Number(stageMedicine.pack_size || stageMedicine.packSize || 10)).toFixed(1)} strips)
-                            </span>
+                          Available in batch: <strong>{packUnitsText(stageStock, stagePack, stageDosageForm)}</strong>
+                          {stagePack > 1 ? (
+                            <span className="text-emerald-700 ml-1">({stageStock} {stageUnitNoun}s)</span>
                           ) : null}
                         </span>
-                        <span className="font-mono text-[10px]">Exp: {stageMedicine.expiryDate || stageMedicine.expiry_date || 'N/A'}</span>
+                        <span className="font-mono text-[10px]">Exp: {stageExpStr || 'N/A'}</span>
                       </div>
                       {isStripMed(stageMedicine) && (
                         <div className="pt-1 border-t border-emerald-200/50 flex items-center justify-between text-[10px] text-emerald-900">
-                          <span>📦 Pack Size: <strong>{stageMedicine.pack_size || stageMedicine.packSize || 10} units / strip</strong></span>
-                          <span>{stageMedicine.packaging_breakdown || stageMedicine.packagingBreakdown || 'Strip Packaging'}</span>
+                          <span>📦 Pack Size: <strong>{stagePack} {stageUnitNoun}s / {stagePackNoun}</strong></span>
+                          <span>GST {stageBatch ? gstRatePercent(stageBatch) : 0}% included in MRP</span>
                         </div>
                       )}
                     </div>
@@ -679,120 +712,65 @@ export default function DispenseMedicineDrawer({
                 </div>
               )}
 
-              {/* Strip vs Unit Billing Mode Segmented Switch */}
-              {stageMedicine && isStripMed(stageMedicine) && (
-                <div className="p-2 bg-slate-100/90 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
-                  <div className="text-[11px] font-semibold text-slate-700">
-                    Billing Mode:
-                  </div>
-                  <div className="inline-flex rounded-lg p-0.5 bg-slate-200 text-xs font-medium">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStageBillMode('strip');
-                        setStageUnitPrice(Number(stageMedicine.sellingPrice ?? stageMedicine.selling_price ?? 5).toFixed(2));
-                      }}
-                      className={`px-3 py-1 rounded-md transition-all text-xs font-bold cursor-pointer ${
-                        stageBillMode === 'strip'
-                          ? 'bg-[#087E80] text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      💊 Bill by Strips
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStageBillMode('unit');
-                        const ps = Number(stageMedicine.pack_size || stageMedicine.packSize || 10);
-                        const base = Number(stageMedicine.sellingPrice ?? stageMedicine.selling_price ?? 5);
-                        setStageUnitPrice(ps > 1 ? (base / ps).toFixed(2) : base.toFixed(2));
-                      }}
-                      className={`px-3 py-1 rounded-md transition-all text-xs font-bold cursor-pointer ${
-                        stageBillMode === 'unit'
-                          ? 'bg-[#087E80] text-white shadow-xs'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      ⚪ Bill by Loose Tablets
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Batch & Quantity & Selling Price Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {/* Batch Selection */}
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
                     Batch No.
                   </label>
                   <select
-                    value={stageBatchNo}
-                    onChange={(e) => setStageBatchNo(e.target.value)}
+                    value={stageBatchId}
+                    onChange={(e) => handleStageBatchChange(e.target.value)}
                     className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   >
-                    {(stageMedicine?.batches && stageMedicine.batches.length > 0) ? (
-                      stageMedicine.batches.map((b) => (
-                        <option key={b.id || b.batch_number} value={b.batch_number}>
-                          {b.batch_number} (Qty: {b.batch_quantity ?? b.quantity ?? 0})
-                        </option>
-                      ))
-                    ) : (
-                      <option value={stageMedicine?.batchNumber || 'BAT-001'}>
-                        {stageMedicine?.batchNumber || 'BAT-001'}
+                    {stageSellable.length === 0 && <option value="">No sellable batch</option>}
+                    {stageSellable.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.batch_number} · Qty {b.batch_quantity} · ₹{batchPackPrice(b).toFixed(2)} · Exp {b.expiry_date ? String(b.expiry_date).slice(0, 7) : 'N/A'}
                       </option>
-                    )}
+                    ))}
                   </select>
-                </div>
-
-                {/* Quantity */}
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    {isStripMed(stageMedicine) && stageBillMode === 'strip'
-                      ? 'Qty (Strips)'
-                      : 'Qty (Units)'} <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step={isStripMed(stageMedicine) && stageBillMode === 'strip' ? "0.5" : "1"}
-                    max={
-                      isStripMed(stageMedicine) && stageBillMode === 'strip'
-                        ? Math.floor((stageStock || 0) / Number(stageMedicine.pack_size || stageMedicine.packSize || 10)) || 1
-                        : stageStock || 1
-                    }
-                    value={stageQty}
-                    onChange={(e) => setStageQty(e.target.value)}
-                    disabled={isStageExpired || stageStock === 0}
-                    className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white font-semibold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                  />
-                  {isStripMed(stageMedicine) && stageBillMode === 'strip' && (
-                    <span className="text-[10px] text-slate-400 block mt-0.5">
-                      = {Math.round((Number(stageQty) || 0) * Number(stageMedicine.pack_size || stageMedicine.packSize || 10))} units
-                    </span>
-                  )}
                 </div>
 
                 {/* Selling Price / Unit */}
                 <div>
                   <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                    {isStripMed(stageMedicine) && stageBillMode === 'strip'
-                      ? 'Price / Strip (₹)'
-                      : 'Price / Unit (₹)'}
+                    {stagePack > 1 ? `Price per ${stagePackNoun} (₹)` : `Price per ${stageUnitNoun} (₹)`}
                   </label>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1.5 text-xs text-slate-400">₹</span>
                     <input
                       type="number"
                       step="0.01"
-                      value={stageUnitPrice}
-                      onChange={(e) => setStageUnitPrice(e.target.value)}
+                      min="0.01"
+                      max={stageBatch ? batchPriceCeiling(stageBatch) : undefined}
+                      value={stagePackPrice}
+                      onChange={(e) => setStagePackPrice(e.target.value)}
                       className="w-full text-xs pl-6 pr-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                     />
                   </div>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">
+                    {stageBatch ? `MRP ₹${batchPriceCeiling(stageBatch).toFixed(2)}` : ''}
+                    {stagePack > 1 && stagePricePaise > 0
+                      ? ` · ₹${toRupees(unitPricePaise(stagePricePaise, stagePack)).toFixed(2)} / ${stageUnitNoun}`
+                      : ''}
+                  </span>
                 </div>
               </div>
+
+              {/* Quantity: whole packs and loose units together */}
+              <PackUnitQuantityInput
+                key={`${stageMedId}:${stagePack}`}
+                packSize={stagePack}
+                dosageForm={stageDosageForm}
+                units={stageUnits}
+                onChange={setStageUnits}
+                max={stageStock}
+                disabled={isStageExpired || stageStock === 0}
+              />
+
+              <StagedProfit batch={stageBatch} units={stageUnits} packSize={stagePack} amountPaise={stageAmountPaise} />
 
               {errors.stage && (
                 <p className="text-[11px] text-rose-500 flex items-center gap-1 font-medium">
@@ -813,7 +791,9 @@ export default function DispenseMedicineDrawer({
                 }`}
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>+ Add Medicine to Sale</span>
+                <span>
+                  + Add Medicine to Sale{stageAmountPaise !== null ? ` · ₹${toRupees(stageAmountPaise).toFixed(2)}` : ''}
+                </span>
               </button>
             </div>
 
@@ -843,8 +823,9 @@ export default function DispenseMedicineDrawer({
                 </div>
               ) : (
                 <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 bg-white shadow-2xs">
-                  {dispenseItems.map((item, idx) => {
-                    const itemTotal = item.itemTotal !== undefined ? item.itemTotal : Math.round(item.quantity * item.unitPrice * 100) / 100;
+                  {pricedItems.map((item, idx) => {
+                    const itemTotal = toRupees(item.amountPaise);
+                    const [packNoun, unitNoun] = packUnitNouns(item.dosageForm);
                     return (
                       <div key={item.id || idx} className="p-3 flex items-center justify-between gap-3 text-xs">
                         <div className="min-w-0 flex-1">
@@ -860,59 +841,54 @@ export default function DispenseMedicineDrawer({
                             <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.2 rounded font-mono">
                               Batch: {item.batchNumber}
                             </span>
-                            {item.unitType === 'strip' && (
-                              <span className="text-[10px] bg-teal-50 text-[#087E80] border border-teal-200 px-1.5 py-0.2 rounded font-bold">
-                                💊 Strip
-                              </span>
-                            )}
                           </div>
                           <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
-                            <span>Avail: {item.availableStock} units</span>
+                            <span>Avail: {packUnitsText(item.batchStock, item.packSize, item.dosageForm)}</span>
                             <span>•</span>
                             <span className="font-mono text-slate-700">
-                              ₹{item.unitPrice.toFixed(2)} / {item.unitType === 'strip' ? 'strip' : 'unit'}
+                              ₹{Number(item.packPrice).toFixed(2)} / {item.packSize > 1 ? packNoun : unitNoun}
+                              {item.packSize > 1 ? ` · ₹${toRupees(item.unitPricePaise).toFixed(2)} / ${unitNoun}` : ''}
                             </span>
-                            {item.descDetail && (
-                              <>
-                                <span>•</span>
-                                <span className="text-[10px] text-teal-700 font-medium">
-                                  {item.descDetail}
-                                </span>
-                              </>
+                            {toPaise(item.packPrice) !== toPaise(item.listPackPrice) && (
+                              <span className="text-[10px] text-amber-700 font-semibold">(list ₹{Number(item.listPackPrice).toFixed(2)})</span>
                             )}
                           </div>
+                          {item.units > 0 && (
+                            <div className="text-[10px] text-teal-700 font-medium mt-0.5">
+                              {quantityLabel(item.units, item.packSize, item.dosageForm)}
+                              {item.packs > 0 && item.loose > 0
+                                ? ` · ${packNoun}s ₹${toRupees(item.packsAmountPaise).toFixed(2)} + loose ₹${toRupees(item.looseAmountPaise).toFixed(2)}`
+                                : ''}
+                            </div>
+                          )}
                         </div>
 
-                        {/* Quantity Stepper */}
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateItemQty(idx, -1)}
-                            className="w-6 h-6 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center font-bold text-slate-700 cursor-pointer"
-                          >
-                            -
-                          </button>
-                          <span className="w-10 text-center font-mono font-bold text-xs text-slate-900">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleUpdateItemQty(idx, 1)}
-                            disabled={(item.unitsToDeduct || item.quantity) >= item.availableStock}
-                            className="w-6 h-6 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center font-bold text-slate-700 disabled:opacity-40 cursor-pointer"
-                          >
-                            +
-                          </button>
+                        {/* Quantity: packs + loose units */}
+                        <div className={`shrink-0 ${item.packSize > 1 ? 'w-32' : 'w-16'}`}>
+                          <PackUnitQuantityInput
+                            compact
+                            label={null}
+                            packSize={item.packSize}
+                            dosageForm={item.dosageForm}
+                            units={item.units || null}
+                            onChange={(units) => handleSetItemUnits(idx, units)}
+                            max={Math.max(0, item.batchStock - unitsInCart(item.batchId, item.id))}
+                          />
                         </div>
 
                         {/* Item Total */}
-                        <div className="text-right shrink-0 w-24">
+                        <div className="text-right shrink-0 w-28">
                           <span className="font-mono font-bold text-slate-900 text-xs block">
                             ₹{itemTotal.toFixed(2)}
                           </span>
-                          {item.unitType === 'strip' && (
-                            <span className="text-[10px] text-teal-700 block font-medium">
-                              Strip Rate
+                          {totals.lineDiscounts[idx] > 0 && (
+                            <span className="text-[10px] text-rose-600 block font-semibold" title="This medicine's share of the bill discount">
+                              −₹{toRupees(totals.lineDiscounts[idx]).toFixed(2)} → ₹{toRupees(item.amountPaise - totals.lineDiscounts[idx]).toFixed(2)}
+                            </span>
+                          )}
+                          {item.gstPercent > 0 && (
+                            <span className="text-[10px] text-slate-500 block font-medium">
+                              incl. GST {item.gstPercent}%{totals.lineGst[idx] > 0 ? ` · ₹${toRupees(totals.lineGst[idx]).toFixed(2)}` : ''}
                             </span>
                           )}
                         </div>
@@ -997,15 +973,15 @@ export default function DispenseMedicineDrawer({
                     type="number"
                     min="0"
                     max={discountMode === 'percent' ? 100 : subtotal}
-                    step={discountMode === 'percent' ? "0.5" : "0.01"}
+                    step="0.01"
                     value={discount}
                     onChange={(e) => setDiscount(e.target.value)}
                     placeholder={discountMode === 'percent' ? "0" : "0.00"}
                     className="w-full text-xs pl-6 pr-2 py-1.5 border border-slate-200 rounded-lg bg-white font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
                 </div>
-                {errors.discount && (
-                  <p className="text-[10px] text-rose-500 mt-0.5">{errors.discount}</p>
+                {(discountProblem || errors.discount) && (
+                  <p className="text-[10px] text-rose-500 mt-0.5">{discountProblem || errors.discount}</p>
                 )}
               </div>
 
@@ -1016,9 +992,10 @@ export default function DispenseMedicineDrawer({
                 </label>
                 <input
                   type="date"
-                  value={dispensingDate}
-                  onChange={(e) => setDispensingDate(e.target.value)}
-                  className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  value={todayIso}
+                  readOnly
+                  title="Sales are recorded with the current date and time"
+                  className="w-full text-xs px-2.5 py-1.5 border border-slate-200 rounded-lg bg-slate-100 text-slate-600 focus:outline-none"
                 />
               </div>
             </div>
@@ -1050,7 +1027,7 @@ export default function DispenseMedicineDrawer({
               </div>
 
               <div className="flex justify-between text-xs text-slate-600">
-                <span>Gross Subtotal ({totalItemCount} item{totalItemCount !== 1 ? 's' : ''})</span>
+                <span>Gross Subtotal ({totalItemCount} unit{totalItemCount !== 1 ? 's' : ''})</span>
                 <span className="font-semibold text-slate-800 font-mono">₹{subtotal.toFixed(2)}</span>
               </div>
 
@@ -1061,11 +1038,25 @@ export default function DispenseMedicineDrawer({
                 </div>
               )}
 
+              <div className="flex justify-between text-xs text-slate-500">
+                <span>GST included in MRP</span>
+                <span className="font-mono">₹{gstIncluded.toFixed(2)}</span>
+              </div>
+
               <div className="flex justify-between text-sm font-bold text-slate-900 pt-2 border-t border-slate-200">
                 <span>Total Payable Amount</span>
                 <span className="text-[#087E80] text-base font-mono">₹{finalTotal.toFixed(2)}</span>
               </div>
+
+              <CartProfit lines={pricedItems} totals={totals} medicinesById={medicinesById} />
             </div>
+
+            {errors.submit && (
+              <div className="p-2.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errors.submit}</span>
+              </div>
+            )}
           </form>
 
           {/* Footer Actions */}
@@ -1073,6 +1064,7 @@ export default function DispenseMedicineDrawer({
             <button
               type="button"
               onClick={onClose}
+              disabled={isSubmitting}
               className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 rounded-lg transition-colors border border-slate-300 cursor-pointer"
             >
               Cancel
@@ -1080,15 +1072,19 @@ export default function DispenseMedicineDrawer({
             <button
               type="submit"
               form="dispense-form"
-              disabled={dispenseItems.length === 0}
+              disabled={dispenseItems.length === 0 || isSubmitting}
               className={`px-5 py-2 text-xs font-semibold text-white rounded-lg shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer ${
-                dispenseItems.length === 0
+                dispenseItems.length === 0 || isSubmitting
                   ? 'bg-slate-300 cursor-not-allowed text-slate-500'
                   : 'bg-[#087E80] hover:bg-[#066567]'
               }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Confirm &amp; Sell ({dispenseItems.length} item{dispenseItems.length !== 1 ? 's' : ''})</span>
+              {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShoppingBag className="w-3.5 h-3.5" />}
+              <span>
+                {isSubmitting
+                  ? 'Recording sale…'
+                  : `Confirm & Sell (${dispenseItems.length} item${dispenseItems.length !== 1 ? 's' : ''}) · ₹${finalTotal.toFixed(2)}`}
+              </span>
             </button>
           </div>
         </div>

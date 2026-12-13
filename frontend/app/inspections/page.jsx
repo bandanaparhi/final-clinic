@@ -2,7 +2,6 @@
 
 import React from 'react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { initialUpcomingActivities } from '@/data/mockData';
 import { ShieldCheck, Clock, CheckCircle2, Award, Plus } from 'lucide-react';
 
 export default function InspectionsPage() {
@@ -22,7 +21,7 @@ export default function InspectionsPage() {
           </div>
 
           <div className="space-y-3">
-            {initialUpcomingActivities.map((act) => (
+            {[].map((act) => (
               <div key={act.id} className="p-3.5 rounded-lg border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50 transition-colors">
                 <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-[#087E80] shrink-0">

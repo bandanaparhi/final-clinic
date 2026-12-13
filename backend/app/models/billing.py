@@ -6,7 +6,7 @@ from app.db.base import Base
 class Invoice(Base):
     __tablename__ = "invoices"
 
-    id = Column(String, primary_key=True, index=True)  # 'INV-2026-101'
+    id = Column(String, primary_key=True)  # 'INV-2026-101'
     invoice_number = Column(String, unique=True, index=True)
     date = Column(String, nullable=False, index=True)  # '2026-10-26'
     time = Column(String, nullable=True)  # '10:30 AM'
@@ -63,7 +63,7 @@ class Invoice(Base):
 class Payment(Base):
     __tablename__ = "payments"
 
-    id = Column(String, primary_key=True, index=True)  # 'PAY-2026-001'
+    id = Column(String, primary_key=True)  # 'PAY-2026-001'
     invoice_id = Column(String, ForeignKey("invoices.id", ondelete="CASCADE"), nullable=False, index=True)
     invoice_number = Column(String, nullable=False, index=True)
     patient_id = Column(String, nullable=True)

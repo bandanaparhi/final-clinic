@@ -29,21 +29,24 @@ import {
   ArrowRight,
 } from 'lucide-react';
 
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   getConsultations,
   getDoctors,
   getPatients,
 } from '@/services/api';
+import dynamic from 'next/dynamic';
 
-import PrescriptionPrintModal from '@/components/consultation/PrescriptionPrintModal';
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const PrescriptionPrintModal = dynamic(() => import('@/components/consultation/PrescriptionPrintModal'), { ssr: false, loading: () => null });
+
 
 export default function PrescriptionsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialPatientSearch = searchParams?.get('search') || searchParams?.get('patient') || '';
 
-  const { user: currentUser } = useApp();
+  const { user: currentUser } = useAuth();
 
   // Primary State
   const [consultations, setConsultations] = useState([]);
@@ -299,14 +302,14 @@ export default function PrescriptionsPage() {
             </div>
 
             {/* Doctor Switcher for Admins & Quick Refresh */}
-            <div className="flex items-center gap-2 self-start lg:self-auto flex-wrap">
+            <div className="flex items-center gap-2 self-start lg:self-auto flex-wrap max-w-full">
               {!isDoctorRole && doctors.length > 0 && (
-                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5">
+                <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 max-w-full min-w-0">
                   <span className="text-[11px] font-black text-slate-700">Doctor:</span>
                   <select
                     value={selectedDoctorId || 'ALL'}
                     onChange={(e) => handleDoctorFilterChange(e.target.value)}
-                    className="text-xs font-bold bg-transparent text-black border-none focus:outline-none cursor-pointer"
+                    className="min-w-0 max-w-full text-xs font-bold bg-transparent text-black border-none focus:outline-none cursor-pointer"
                   >
                     <option value="ALL">All Clinic Doctors</option>
                     {doctors.map((d) => (

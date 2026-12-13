@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useDeferredValue, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   Plus,
   PackagePlus,
@@ -20,10 +20,6 @@ import PharmacyTabs from '@/components/pharmacy/PharmacyTabs';
 import InventoryToolbar from '@/components/pharmacy/InventoryToolbar';
 import MedicineTable from '@/components/pharmacy/MedicineTable';
 import PharmacyAlerts from '@/components/pharmacy/PharmacyAlerts';
-import AddMedicineDrawer from '@/components/pharmacy/AddMedicineDrawer';
-import StockInDrawer from '@/components/pharmacy/StockInDrawer';
-import DispenseMedicineDrawer from '@/components/pharmacy/DispenseMedicineDrawer';
-import MedicineDetailsDrawer from '@/components/pharmacy/MedicineDetailsDrawer';
 import DeleteMedicineDialog from '@/components/pharmacy/DeleteMedicineDialog';
 import PrescriptionTable from '@/components/pharmacy/PrescriptionTable';
 import DispensingHistoryTable from '@/components/pharmacy/DispensingHistoryTable';
@@ -42,11 +38,22 @@ import {
   getCachedData,
 } from '@/services/api';
 import { initialSuppliers } from '@/data/mockSuppliers';
-import { initialPrescriptions } from '@/data/mockPrescriptions';
+import { onClinicDataChange } from '@/services/realtime';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const AddMedicineDrawer = dynamic(() => import('@/components/pharmacy/AddMedicineDrawer'), { ssr: false, loading: () => null });
+const StockInDrawer = dynamic(() => import('@/components/pharmacy/StockInDrawer'), { ssr: false, loading: () => null });
+const DispenseMedicineDrawer = dynamic(() => import('@/components/pharmacy/DispenseMedicineDrawer'), { ssr: false, loading: () => null });
+const MedicineDetailsDrawer = dynamic(() => import('@/components/pharmacy/MedicineDetailsDrawer'), { ssr: false, loading: () => null });
+
+// API sections whose writes can change what this screen shows.
+const PHARMACY_SOURCES = ['pharmacy', 'billing', 'invoices', 'patients'];
 
 export default function PharmacyPage() {
   const router = useRouter();
-  const { user } = useApp();
+  const { user, hasPermission } = useAuth();
+  const canAddStock = hasPermission('pharmacy:create');
 
   useEffect(() => {
     if (user && (user.role || '').toLowerCase() === 'doctor') {
@@ -56,10 +63,11 @@ export default function PharmacyPage() {
 
   // Database-backed State
   const [medicines, setMedicines] = useState(() => (typeof window !== 'undefined' ? getCachedData('medicines:{}') : null) || []);
-  const [prescriptions, setPrescriptions] = useState(initialPrescriptions);
+  const [prescriptions, setPrescriptions] = useState([]);
   const [dispensingHistory, setDispensingHistory] = useState([]);
   const [stockMovements, setStockMovements] = useState([]);
   const [suppliers, setSuppliers] = useState(initialSuppliers);
+  const medicinesRef = useRef(medicines);
   const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('medicines:{}') : true));
   const [toastMessage, setToastMessage] = useState(null);
 
@@ -69,6 +77,8 @@ export default function PharmacyPage() {
 
   // Inventory Filter Controls
   const [searchQuery, setSearchQuery] = useState('');
+  // Filtering may lag typing by a frame, so the input never stutters on long lists.
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [manufacturerFilter, setManufacturerFilter] = useState('ALL');
@@ -107,8 +117,12 @@ export default function PharmacyPage() {
   }, []);
 
   // Fetch all data directly from PostgreSQL backend
+  const loadInFlightRef = useRef(null);
   const loadPharmacyData = useCallback(async () => {
-    setIsLoading(true);
+    // A save triggers both its own reload and a data-change event: share one request set.
+    if (loadInFlightRef.current) return loadInFlightRef.current;
+    const run = (async () => {
+    setIsLoading((current) => current || medicinesRef.current.length === 0);
     try {
       const [meds, movements, dispensing] = await Promise.all([
         getMedicines(),
@@ -116,6 +130,7 @@ export default function PharmacyPage() {
         getDispensingHistory(),
       ]);
       setMedicines(meds || []);
+      medicinesRef.current = meds || [];
       setStockMovements(movements || []);
       setDispensingHistory(dispensing || []);
     } catch (err) {
@@ -123,11 +138,54 @@ export default function PharmacyPage() {
     } finally {
       setIsLoading(false);
     }
+    })();
+    loadInFlightRef.current = run;
+    try {
+      await run;
+    } finally {
+      loadInFlightRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
     loadPharmacyData();
+    // Sales and stock changes from this or any other counter refresh the screen (no polling).
+    // Only writes that can change stock or sales do: pharmacy, billing (bills deduct and
+    // return stock) and patients (deleting one removes their sales). A booking elsewhere
+    // no longer reloads the whole medicine list.
+    return onClinicDataChange(() => loadPharmacyData(), 300, { resources: PHARMACY_SOURCES });
   }, [loadPharmacyData]);
+
+  /**
+   * Take a finished sale off the batches on screen at once, from the server's own record
+   * of what it deducted (deducted_batches), so the next sale starts from the right stock
+   * without waiting for the reload that follows every write.
+   */
+  const applySaleToStock = useCallback((sale) => {
+    const taken = new Map();
+    (sale?.items || []).forEach((it) =>
+      (it.deducted_batches || []).forEach((d) => taken.set(String(d.batch_id), (taken.get(String(d.batch_id)) || 0) + (Number(d.quantity) || 0)))
+    );
+    if (taken.size === 0) return;
+    setMedicines((prev) => {
+      const next = prev.map((m) => {
+        const batches = m.batches || [];
+        if (!batches.some((b) => taken.has(String(b.id)))) return m;
+        let units = 0;
+        const updated = batches.map((b) => {
+          const t = taken.get(String(b.id));
+          if (!t) return b;
+          units += t;
+          const left = Math.max(0, (Number(b.batch_quantity) || 0) - t);
+          return { ...b, batch_quantity: left, total_quantity: left + (Number(b.free_quantity) || 0) };
+        });
+        const stock = Math.max(0, (Number(m.stockQuantity ?? m.stock_qty) || 0) - units);
+        return { ...m, batches: updated, stockQuantity: stock, stock_qty: stock };
+      });
+      medicinesRef.current = next;
+      return next;
+    });
+  }, []);
 
   // Filtered Medicines calculation based on live database items
   const filteredMedicines = useMemo(() => {
@@ -151,8 +209,8 @@ export default function PharmacyPage() {
       }
 
       // 2. Search query (name, generic, brand, sku, manufacturer)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.toLowerCase();
         const matchesName = med.name?.toLowerCase().includes(q);
         const matchesGeneric = med.genericName?.toLowerCase().includes(q);
         const matchesBrand = med.brandName?.toLowerCase().includes(q);
@@ -183,76 +241,52 @@ export default function PharmacyPage() {
 
       return true;
     });
-  }, [medicines, inventorySubTab, searchQuery, categoryFilter, statusFilter, manufacturerFilter]);
+  }, [medicines, inventorySubTab, deferredSearchQuery, categoryFilter, statusFilter, manufacturerFilter]);
 
-  // Handlers for Add / Edit Medicine (Persists to PostgreSQL)
+  const manufacturerOptions = useMemo(
+    () => [...new Set(medicines.map((m) => (m.manufacturer || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [medicines]
+  );
+
+  // Add / Edit Medicine. Errors propagate to the drawer, which stays open and shows them.
   const handleSaveMedicine = async (medicineRecord) => {
-    try {
-      if (editingMedicine) {
-        await updateMedicine(medicineRecord.id, medicineRecord);
-        showToast(`Updated medicine ${medicineRecord.name} in database.`);
-      } else {
-        await createMedicine(medicineRecord);
-        showToast(`Added new medicine ${medicineRecord.name} to database.`);
-      }
-      setIsAddMedicineOpen(false);
-      setEditingMedicine(null);
-      await loadPharmacyData();
-    } catch (err) {
-      console.error('Error saving medicine to database:', err);
-      alert(`Could not save medicine: ${err.message}`);
+    if (editingMedicine) {
+      await updateMedicine(medicineRecord.id, medicineRecord);
+      showToast(`Updated medicine ${medicineRecord.name} in database.`);
+    } else {
+      await createMedicine(medicineRecord);
+      showToast(`Added new medicine ${medicineRecord.name} to database.`);
     }
+    loadPharmacyData(); // in the background: the screen stays usable meanwhile
   };
 
-  // Handler for Stock In Submission (Persists to PostgreSQL)
+  // Stock In. Errors propagate to the drawer.
   const handleConfirmStockIn = async (stockInData) => {
-    try {
-      await receiveStockIn(stockInData);
-      showToast(`Received ${stockInData.quantity} units for ${stockInData.medicineName}. Stored in database.`);
-      setIsStockInOpen(false);
-      setStockInTargetMedId(null);
-      await loadPharmacyData();
-    } catch (err) {
-      console.error('Error recording stock in:', err);
-      alert(`Could not record stock in: ${err.message}`);
-    }
+    const units = (stockInData.quantity || 0) + (stockInData.freeQuantity || 0);
+    await receiveStockIn(stockInData);
+    showToast(`Received ${units} units for ${stockInData.medicineName}. Stored in database.`);
+    loadPharmacyData();
   };
 
-  // Handler for Dispense Submission (Persists to PostgreSQL)
+  // Handler for Dispense Submission (Persists to PostgreSQL).
+  // Throws on failure so the drawer keeps the cart and shows the server's message.
   const handleConfirmDispense = async (dispenseData) => {
-    try {
-      const items = Array.isArray(dispenseData.items) && dispenseData.items.length > 0
-        ? dispenseData.items
-        : [
-            {
-              medicineId: dispenseData.medicineId,
-              batchNumber: dispenseData.batchNumber,
-              batchId: dispenseData.batchId,
-              quantity: dispenseData.quantity,
-              unitPrice: dispenseData.unitPrice,
-            },
-          ];
-
-      await dispenseMedicines({
-        patientId: dispenseData.patientId || 'WALK-IN',
-        patientName: (dispenseData.patientName || '').trim() || 'Walk-in Customer',
-        doctorName: dispenseData.doctorName || 'OTC / Staff Pharmacist',
-        items: items,
-        discountAmount: Number(dispenseData.discount) || 0,
-        paymentMode: dispenseData.paymentMode || 'Cash',
-        notes: dispenseData.notes,
-      });
-
-      const totalQty = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
-      showToast(`Dispensed ${totalQty} units across ${items.length} medicine(s) to ${dispenseData.patientName || 'Walk-in Customer'}. Stock updated.`);
-      setIsDispenseOpen(false);
-      setDispenseTargetMedId(null);
-      setDispensePrescriptionData(null);
-      await loadPharmacyData();
-    } catch (err) {
-      console.error('Error dispensing medicine:', err);
-      alert(`Could not dispense medicine: ${err.message}`);
-    }
+    const sale = await dispenseMedicines(dispenseData);
+    const net = Number(sale?.net_paid ?? 0);
+    const expected = Number(dispenseData.expectedTotal ?? net);
+    const name = dispenseData.patientName || 'Walk-in Customer';
+    showToast(
+      Math.abs(net - expected) > 0.009
+        ? `Sale ${sale.id} recorded for ₹${net.toFixed(2)} (screen showed ₹${expected.toFixed(2)}; the server price applies). Stock updated.`
+        : `Sale ${sale.id}: ₹${net.toFixed(2)} from ${name}. Stock updated.`
+    );
+    setIsDispenseOpen(false);
+    setDispenseTargetMedId(null);
+    setDispensePrescriptionData(null);
+    applySaleToStock(sale);
+    // Medicines, movements and history then reload in the background through the
+    // data-change subscription above (no loader: the list stays on screen).
+    return sale;
   };
 
   // Handler for Deleting Medicine (Persists to PostgreSQL)
@@ -261,7 +295,7 @@ export default function PharmacyPage() {
       await deleteMedicine(id);
       showToast('Medicine removed from database.');
       setDeleteTargetMedicine(null);
-      await loadPharmacyData();
+      loadPharmacyData(); // in the background: the screen stays usable meanwhile
     } catch (err) {
       console.error('Error deleting medicine:', err);
       alert(`Could not delete medicine: ${err.message}`);
@@ -270,6 +304,10 @@ export default function PharmacyPage() {
 
   // Quick Action triggers
   const handleQuickAction = (action, payload = null) => {
+    if ((action === 'add' || action === 'stock-in') && !canAddStock) {
+      showToast("You don't have permission to add stock.");
+      return;
+    }
     if (action === 'add') {
       setEditingMedicine(null);
       setIsAddMedicineOpen(true);
@@ -306,6 +344,10 @@ export default function PharmacyPage() {
 
   // Direct Stock In from Table or Expiry Alert
   const handleStockInMedicine = (med) => {
+    if (!canAddStock) {
+      showToast("You don't have permission to add stock.");
+      return;
+    }
     setStockInTargetMedId(med.id);
     setIsStockInOpen(true);
   };
@@ -345,6 +387,7 @@ export default function PharmacyPage() {
   // Header Actions Button Group
   const headerActionButtons = (
     <div className="flex items-center gap-2">
+      {canAddStock && (
       <button
         onClick={() => {
           setStockInTargetMedId(null);
@@ -355,6 +398,7 @@ export default function PharmacyPage() {
         <PackagePlus className="w-3.5 h-3.5 text-emerald-600" />
         <span>Stock In (GRN)</span>
       </button>
+      )}
 
       <button
         onClick={() => {
@@ -368,6 +412,7 @@ export default function PharmacyPage() {
         <span>Dispense (POS)</span>
       </button>
 
+      {canAddStock && (
       <button
         onClick={() => {
           setEditingMedicine(null);
@@ -378,6 +423,7 @@ export default function PharmacyPage() {
         <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
         <span>+ Add Medicine</span>
       </button>
+      )}
     </div>
   );
 
@@ -434,6 +480,7 @@ export default function PharmacyPage() {
                     statusFilter={statusFilter}
                     onStatusChange={setStatusFilter}
                     manufacturerFilter={manufacturerFilter}
+                    manufacturers={manufacturerOptions}
                     onManufacturerChange={setManufacturerFilter}
                     onClearFilters={handleClearFilters}
                     onExport={handleExportCSV}
@@ -517,6 +564,11 @@ export default function PharmacyPage() {
           }}
           initialData={editingMedicine}
           onSave={handleSaveMedicine}
+          medicines={medicines}
+          onUseExisting={(med) => {
+            setIsAddMedicineOpen(false);
+            handleStockInMedicine(med);
+          }}
         />
 
         <StockInDrawer

@@ -2,7 +2,6 @@
 
 import React from 'react';
 import { Search, Download, X } from 'lucide-react';
-import { manufacturersList } from '@/data/mockMedicines';
 
 export default function InventoryToolbar({
   searchTerm = '',
@@ -25,7 +24,10 @@ export default function InventoryToolbar({
   onClearFilters,
   onExport,
   resultCount,
+  manufacturers = [],
 }) {
+  // Manufacturers present in the real inventory (passed in by the page).
+  const manufacturersList = ['All Manufacturers', ...manufacturers];
   const currentSearch = searchQuery !== undefined ? searchQuery : searchTerm;
   const handleSearch = onSearchChange || setSearchTerm || (() => {});
 

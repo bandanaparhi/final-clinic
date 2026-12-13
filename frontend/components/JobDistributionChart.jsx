@@ -4,10 +4,10 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import { Plus, ArrowRight, PieChart as PieChartIcon } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useClinicData } from '@/context/AppContext';
 
 export default function JobDistributionChart({ compact = false }) {
-  const { jobs = [], dashboardMetrics } = useApp();
+  const { jobs = [], dashboardMetrics } = useClinicData();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {

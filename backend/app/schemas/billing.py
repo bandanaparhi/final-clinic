@@ -134,27 +134,18 @@ class InvoiceUpdate(BaseModel):
 class InvoiceResponse(BaseModel):
     id: str
     invoice_number: str
-    invoiceNumber: str
     date: str
     time: Optional[str] = "10:30 AM"
     due_date: Optional[str] = None
-    dueDate: Optional[str] = None
     invoice_type: Optional[str] = "Consultation"
-    invoiceType: Optional[str] = "Consultation"
 
     patient_id: Optional[str] = None
-    patientId: Optional[str] = None
     patient_name: str
-    patientName: str
     patient_phone: Optional[str] = None
-    patientPhone: Optional[str] = None
 
     doctor_id: Optional[str] = None
-    doctorId: Optional[str] = None
     doctor_name: Optional[str] = None
-    doctorName: Optional[str] = None
     doctor_specialty: Optional[str] = None
-    doctorSpecialty: Optional[str] = None
 
     items: List[Dict[str, Any]] = []
     services: List[Any] = []
@@ -163,30 +154,24 @@ class InvoiceResponse(BaseModel):
     subtotal: float = 0.0
     discount: float = 0.0
     tax_percentage: float = 0.0
-    taxPercentage: float = 0.0
     tax: float = 0.0
     total: float = 0.0
     gross_total: float = 0.0
     tax_total: float = 0.0
     net_payable: float = 0.0
     amount_paid: float = 0.0
-    amountPaid: float = 0.0
     balance_due: float = 0.0
-    balanceDue: float = 0.0
 
     payment_mode: str = "Cash"
-    paymentMethod: str = "Cash"
     payment_status: str = "Paid"
     status: str = "Paid"
     transaction_reference: Optional[str] = None
-    transactionReference: Optional[str] = None
     payment_date: Optional[str] = None
     summary_service: Optional[str] = None
     summary_items: Optional[str] = None
     notes: Optional[str] = None
     stock_deducted: Optional[bool] = False
     received_by: Optional[str] = None
-    receivedBy: Optional[str] = None
     created_by_name: Optional[str] = None
     created_by_role: Optional[str] = None
     created_by_id: Optional[str] = None
@@ -242,9 +227,11 @@ class BillingAnalyticsResponse(BaseModel):
     doctors_revenue: Optional[float] = 0.0
     doctor_earnings: Optional[float] = 0.0
     medicine_revenue: Optional[float] = 0.0
-    medicine_cost: Optional[float] = 0.0
-    medicine_profit: Optional[float] = 0.0
-    medicine_profit_margin: Optional[float] = 0.0
+    # Null for roles that may not see purchase costs (app/api/deps.py), never a zero.
+    medicine_cost: Optional[float] = None
+    medicine_profit: Optional[float] = None
+    medicine_profit_margin: Optional[float] = None
+    medicine_lines_without_cost: Optional[int] = None
     clinic_services_revenue: Optional[float] = 0.0
     clinical_service: Optional[float] = 0.0
     paid_invoices_count: int
@@ -271,7 +258,7 @@ class BillingAnalyticsResponse(BaseModel):
     upi_received_month: Optional[float] = 0.0
     upi_received_total: Optional[float] = 0.0
     upi_received_count: Optional[int] = 0
-    receptionist_name: Optional[str] = "Kavita Sen"
+    receptionist_name: Optional[str] = None
     receptionist_breakdown: Optional[List[Dict[str, Any]]] = []
 
 

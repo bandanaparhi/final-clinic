@@ -1,3 +1,5 @@
+import { recordedUnits, lineQuantityText } from './pharmacyPricing';
+
 export const getBaseApiUrl = () => {
   if (process.env.NEXT_PUBLIC_API_URL) {
     const sanitized = process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '');
@@ -381,6 +383,7 @@ async function requestApiUnshared(endpoint, options = {}) {
   const mergedHeaders = {
     ...defaultHeaders,
     ...authHeader,
+    ...(typeof window !== 'undefined' ? { 'X-Client-Id': getApiClientId() } : {}),
     ...(options.headers || {}),
   };
 
@@ -390,14 +393,28 @@ async function requestApiUnshared(endpoint, options = {}) {
     try {
       const startedAt = Date.now();
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000);
-      const res = await fetch(url, {
-        ...options,
-        headers: mergedHeaders,
-        signal: options.signal || controller.signal,
-      });
+      // Callers with legitimately slow endpoints pass `timeoutMs` (default 15s).
+      const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || 15000);
+      // A caller's own signal (e.g. a newer search replaced this one) also aborts,
+      // without disabling the timeout.
+      const callerSignal = options.signal;
+      const onCallerAbort = () => controller.abort();
+      if (callerSignal) {
+        if (callerSignal.aborted) controller.abort();
+        else callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+      let res;
+      try {
+        res = await fetch(url, {
+          ...options,
+          headers: mergedHeaders,
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeoutId);
+        if (callerSignal) callerSignal.removeEventListener('abort', onCallerAbort);
+      }
       recordApiRequest(endpoint, res, startedAt);
-      clearTimeout(timeoutId);
       lastResponse = res;
 
       // Handle 401 Unauthorized with silent refresh; if refresh fails, immediately log out user
@@ -456,6 +473,8 @@ async function requestApiUnshared(endpoint, options = {}) {
         return res;
       }
     } catch (err) {
+      // Cancelled by the caller: stop here instead of trying the next URL.
+      if (options.signal?.aborted) throw err;
       lastError = err;
     }
   }
@@ -467,21 +486,104 @@ async function requestApiUnshared(endpoint, options = {}) {
   throw lastError || new Error(`Failed to connect to API on ${endpoint}`);
 }
 
+/** True for the error thrown when a request is cancelled (AbortController). */
+export function isAbortError(err) {
+  return err?.name === 'AbortError';
+}
+
+/** Resolve with `promise`, or reject with an AbortError as soon as `signal` aborts. */
+function raceAbort(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(new DOMException('Request cancelled', 'AbortError'));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Request cancelled', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (v) => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      (e) => { signal.removeEventListener('abort', onAbort); reject(e); }
+    );
+  });
+}
+
+// Identifies this browser tab to the server, so the `data_changed` event the server
+// broadcasts for our own write can be recognised (we already refreshed locally).
+let apiClientId = null;
+export function getApiClientId() {
+  if (!apiClientId) {
+    apiClientId =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+  return apiClientId;
+}
+
+// Sections whose writes never change clinic data shown elsewhere (mirrors the backend).
+const NON_DATA_WRITE_SECTIONS = new Set(['auth', 'realtime']);
+
+/**
+ * Called after every successful write. Drops all cached reads in this tab and tells
+ * this tab, other tabs, and the AppContext to refetch from the database.
+ */
+function notifyDataChanged(endpoint) {
+  if (typeof window === 'undefined') return;
+  const path = String(endpoint || '').split('?')[0];
+  const resource = path.replace(/^\/+/, '').split('/')[0] || 'unknown';
+  invalidateClientCacheForResource(resource);
+  try {
+    const { broadcastLocalRealtimeEvent } = require('./realtime');
+    broadcastLocalRealtimeEvent('data_changed', { resource });
+  } catch (_) {}
+}
+
 async function requestApi(endpoint, options = {}) {
   const method = (options.method || 'GET').toUpperCase();
-  if (method !== 'GET') return requestApiUnshared(endpoint, options);
+  if (method !== 'GET') {
+    const res = await requestApiUnshared(endpoint, options);
+    const section = String(endpoint || '').replace(/^\/+/, '').split(/[/?]/)[0];
+    if (
+      res.ok &&
+      !NON_DATA_WRITE_SECTIONS.has(section) &&
+      !String(endpoint).includes('preview_only=true')
+    ) {
+      notifyDataChanged(endpoint);
+    }
+    return res;
+  }
 
   const token = typeof window !== 'undefined' ? localStorage.getItem('arogya_access_token') || '' : '';
   const key = `${token}:${endpoint}:${JSON.stringify(options.headers || {})}`;
+  // Identical GETs share one network request. A caller's `signal` only cancels that
+  // caller's wait; the shared request keeps going for everyone else.
+  const { signal, ...sharedOptions } = options;
   const pending = apiInflightGets.get(key);
-  if (pending) return (await pending).clone();
+  if (pending) return (await raceAbort(pending, signal)).clone();
 
-  const request = requestApiUnshared(endpoint, options);
+  const epochAtStart = clientCacheEpoch;
+  const request = requestApiUnshared(endpoint, sharedOptions);
   apiInflightGets.set(key, request);
+  let res;
   try {
-    return (await request).clone();
+    res = (await raceAbort(request, signal)).clone();
   } finally {
-    apiInflightGets.delete(key);
+    if (apiInflightGets.get(key) === request) apiInflightGets.delete(key);
+  }
+  // Data changed while this read was in flight: its answer may predate the change and
+  // would otherwise be cached as current. Read once more so the cache gets fresh data.
+  if (epochAtStart !== clientCacheEpoch && !options._epochRetry) {
+    return requestApi(endpoint, { ...options, _epochRetry: true });
+  }
+  return res;
+}
+
+/**
+ * `strict` mode for list fetchers: callers that must not mistake a failed request
+ * for "no data" (the persisted dashboard cache) get an exception instead of [].
+ * 403 still means "this role has no access", which is a legitimate empty result.
+ */
+function strictFailure(res, strict, label) {
+  if (strict && res.status !== 403) {
+    throw new Error(`${label} failed: HTTP ${res.status}`);
   }
 }
 
@@ -490,6 +592,8 @@ async function requestApi(endpoint, options = {}) {
 // ==========================================
 const clientCache = new Map();
 const DEFAULT_CLIENT_TTL = 30000; // 30 seconds
+// Incremented on every invalidation; lets in-flight reads detect that they may be outdated.
+let clientCacheEpoch = 0;
 
 function scopedCacheKey(key) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('arogya_access_token') || 'anonymous' : 'server';
@@ -514,6 +618,9 @@ export function setCachedData(key, data, ttlMs = DEFAULT_CLIENT_TTL) {
 }
 
 export function invalidateClientCache(prefix = '') {
+  clientCacheEpoch += 1;
+  // Requests already in flight may predate the change; don't let new callers join them.
+  apiInflightGets.clear();
   if (!prefix) {
     clientCache.clear();
     return;
@@ -524,6 +631,40 @@ export function invalidateClientCache(prefix = '') {
       clientCache.delete(key);
     }
   }
+}
+
+// Which cached reads (key prefixes) a write under each API section can change: the
+// browser copy of WRITE_INVALIDATES in backend/app/core/cache.py, keep the two in step.
+// Reports and dashboard figures depend on everything. A section not listed here, a
+// reconnect ('*') or an unknown one clears the whole cache, which is always safe.
+const PHARMACY_READS = ['medicines', 'stock-movements', 'dispensing-history', 'pharmacy', 'inventory'];
+const BILLING_READS = ['invoices', 'billing', 'invoice_layout_settings'];
+const WRITE_INVALIDATES_CLIENT = {
+  appointments: ['appointments', 'patients', 'consultations'],
+  consultations: ['appointments', 'patients', 'consultations'],
+  billing: [...BILLING_READS, 'patients', ...PHARMACY_READS, 'appointments'],
+  invoices: [...BILLING_READS, 'patients', ...PHARMACY_READS, 'appointments'],
+  pharmacy: [...PHARMACY_READS, ...BILLING_READS, 'patients'],
+  doctors: ['doctors', 'users', 'appointments'],
+  users: ['users', 'roles', 'doctors'],
+  services: ['services'],
+  'lab-tests': ['lab-tests'],
+};
+
+/** The cache prefixes a write under `resource` affects, or null for "everything". */
+export function cachePrefixesForResource(resource) {
+  const prefixes = WRITE_INVALIDATES_CLIENT[resource];
+  return prefixes ? [...prefixes, 'dashboard', 'reports'] : null;
+}
+
+/** Drop only the cached reads a write under `resource` (an API section) can change. */
+export function invalidateClientCacheForResource(resource) {
+  const prefixes = cachePrefixesForResource(resource);
+  if (!prefixes) {
+    invalidateClientCache();
+    return;
+  }
+  prefixes.forEach((prefix) => invalidateClientCache(prefix));
 }
 
 function invalidateInventoryQueries() {
@@ -568,6 +709,7 @@ export async function getAppointments(filters = {}, options = {}) {
     });
 
     if (!res.ok) {
+      strictFailure(res, options.strict, 'Appointments');
       console.error(`Failed to fetch appointments: ${res.status} ${res.statusText}`);
       return [];
     }
@@ -577,6 +719,7 @@ export async function getAppointments(filters = {}, options = {}) {
     setCachedData(cacheKey, normalized, 30000);
     return normalized;
   } catch (error) {
+    if (options.strict) throw error;
     console.error('Network error fetching appointments:', error);
     return [];
   }
@@ -664,6 +807,11 @@ export async function updateAppointment(appointmentId, updates) {
     if (updates.patientAge !== undefined || updates.patient_age !== undefined) {
       backendUpdates.patient_age = updates.patientAge || updates.patient_age;
     }
+    // Patient details kept on the patient record (edited from the appointment Edit dialog).
+    if (updates.patientEmail !== undefined) backendUpdates.patient_email = updates.patientEmail;
+    if (updates.patientAddress !== undefined) backendUpdates.patient_address = updates.patientAddress;
+    // Why the appointment was edited; saved in its audit history.
+    if (updates.editReason) backendUpdates.edit_reason = updates.editReason;
 
     const res = await requestApi(`/appointments/${appointmentId}`, {
       method: 'PUT',
@@ -677,7 +825,14 @@ export async function updateAppointment(appointmentId, updates) {
     if (!res.ok) {
       const errText = await res.text();
       console.error(`Failed to update appointment: ${res.status}`, errText);
-      throw new Error(`Server returned ${res.status}: ${errText}`);
+      let detail = '';
+      try {
+        const parsed = JSON.parse(errText);
+        detail = typeof parsed?.detail === 'string' ? parsed.detail : '';
+      } catch (_) {}
+      const err = new Error(detail || `Server returned ${res.status}: ${errText}`);
+      err.status = res.status;
+      throw err;
     }
 
     const updated = await res.json();
@@ -813,12 +968,16 @@ export async function getDoctors(options = {}) {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      strictFailure(res, options?.strict, 'Doctors');
+      return [];
+    }
     const data = await res.json();
     const result = Array.isArray(data) ? data.map(normalizeDoctor) : [];
     setCachedData(cacheKey, result, 60000);
     return result;
   } catch (err) {
+    if (options?.strict) throw err;
     console.error('Error fetching doctors:', err);
     return [];
   }
@@ -898,6 +1057,9 @@ export async function getPatients(param = '') {
   let limit = 100;
   let offset = 0;
   const bypass = Boolean(param && typeof param === 'object' && param.bypassCache);
+  const strict = Boolean(param && typeof param === 'object' && param.strict);
+  // Optional AbortSignal: a newer search cancels the older one.
+  const signal = param && typeof param === 'object' ? param.signal : undefined;
   if (typeof param === 'string') {
     searchStr = param.trim();
   } else if (param && typeof param === 'object') {
@@ -917,16 +1079,40 @@ export async function getPatients(param = '') {
     if (offset) sp.set('offset', String(offset));
     const qs = sp.toString() ? `?${sp.toString()}` : '';
 
-    const res = await requestApi(`/patients/${qs}`);
-    if (!res.ok) return [];
+    const res = await requestApi(`/patients/${qs}`, signal ? { signal } : {});
+    if (!res.ok) {
+      strictFailure(res, strict, 'Patients');
+      return [];
+    }
     const data = await res.json();
     const result = Array.isArray(data) ? data.map(normalizePatient) : [];
     if (!bypass) setCachedData(cacheKey, result, 15000);
     return result;
   } catch (err) {
+    if (strict || isAbortError(err)) throw err;
     console.error('Error fetching patients:', err);
     return [];
   }
+}
+
+/**
+ * One page of the patient registry, searched and paged on the server.
+ * Returns { items, total }. `total` is the number of patients matching `search`.
+ * Throws on failure (and on cancellation, see isAbortError) so the screen can show it.
+ */
+export async function getPatientsPage({ search = '', limit = 50, offset = 0, signal } = {}) {
+  const sp = new URLSearchParams();
+  const q = String(search || '').trim();
+  if (q) sp.set('search', q);
+  sp.set('limit', String(limit));
+  if (offset) sp.set('offset', String(offset));
+  sp.set('with_total', 'true');
+  const res = await requestApi(`/patients/?${sp.toString()}`, signal ? { signal } : {});
+  if (!res.ok) throw new Error(`Couldn't load patients (HTTP ${res.status})`);
+  const data = await res.json();
+  const items = Array.isArray(data) ? data.map(normalizePatient) : [];
+  const header = Number(res.headers.get('X-Total-Count'));
+  return { items, total: Number.isFinite(header) && res.headers.has('X-Total-Count') ? header : offset + items.length };
 }
 
 export async function getPatient(patientId) {
@@ -1396,8 +1582,8 @@ export function normalizeMedicine(m) {
     expiry_date: m.expiry_date || m.expiryDate || '2027-12-31',
     manufacturingDate: m.manufacturing_date || m.manufacturingDate || null,
     manufacturing_date: m.manufacturing_date || m.manufacturingDate || null,
-    manufacturer: m.manufacturer || 'Standard Pharma',
-    rackLocation: m.rack_location || m.rackLocation || 'Shelf A-1',
+    manufacturer: m.manufacturer || '',
+    rackLocation: m.rack_location || m.rackLocation || '',
     status: status,
     sku: m.sku || m.id,
     batches: m.batches || [],
@@ -1423,7 +1609,7 @@ export function normalizeMedicine(m) {
 }
 
 export async function getMedicines(params = {}) {
-  const { bypassCache = false, ...filters } = params || {};
+  const { bypassCache = false, strict = false, ...filters } = params || {};
   const cacheKey = `medicines:${JSON.stringify(filters)}`;
   const cached = bypassCache ? null : getCachedData(cacheKey);
   if (cached) return cached;
@@ -1438,64 +1624,78 @@ export async function getMedicines(params = {}) {
     const qs = query.toString() ? `?${query.toString()}` : '';
 
     const res = await requestApi(`/pharmacy/medicines${qs}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      strictFailure(res, strict, 'Medicines');
+      throw new Error(`HTTP ${res.status}`);
+    }
     const data = await res.json();
     const result = (data || []).map(normalizeMedicine);
     if (!bypassCache) setCachedData(cacheKey, result, 30000);
     return result;
   } catch (err) {
+    if (strict) throw err;
     console.error('Error fetching medicines:', err);
     return [];
   }
 }
 
+/** The server's `detail` message, readable (FastAPI sends a string or a list of field errors). */
+async function apiError(res) {
+  let message = `Server returned ${res.status}`;
+  try {
+    const { detail } = await res.json();
+    if (typeof detail === 'string') message = detail;
+    else if (Array.isArray(detail)) message = detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join('; ');
+  } catch { /* not JSON: keep the status */ }
+  const error = new Error(message);
+  error.status = res.status;
+  return error;
+}
+
+/** Drop empty values, so the server never receives a placeholder for something not entered. */
+const entered = (payload) =>
+  Object.fromEntries(Object.entries(payload).filter(([, v]) => v !== undefined && v !== null && v !== '' && !Number.isNaN(v)));
+const num = (value) => (value === undefined || value === null || value === '' ? undefined : Number(value));
+
 export async function createMedicine(medData) {
   try {
-    const payload = {
+    // Prices are per pack; quantities are units. Nothing missing is filled in here.
+    const payload = entered({
       name: medData.name,
       generic_name: medData.genericName || medData.generic_name,
-      category: medData.category || 'General',
+      category: medData.category,
       item_code: medData.itemCode || medData.item_code,
       hsn_code: medData.hsnCode || medData.hsn_code,
-      dosage_form: medData.dosageForm || medData.dosage_form || 'Tablet',
-      strength: medData.strength || '',
-      pack_size: parseInt(medData.packSize || medData.pack_size || 10, 10),
-      stock_qty: parseInt(medData.stockQuantity || medData.stock_qty || 0, 10),
-      free_qty: parseInt(medData.freeQuantity || medData.free_qty || 0, 10),
-      min_stock_level: parseInt(medData.minimumStock || medData.min_stock_level || medData.reorder_level || 20, 10),
-      reorder_level: parseInt(medData.minimumStock || medData.reorder_level || 20, 10),
-      unit_price: parseFloat(medData.sellingPrice || medData.unitPrice || medData.unit_price || 0),
-      selling_price: parseFloat(medData.sellingPrice || medData.unitPrice || medData.unit_price || 0),
-      cost_price: parseFloat(medData.purchasePrice || medData.costPrice || medData.cost_price || 0),
-      purchase_price: parseFloat(medData.purchasePrice || medData.costPrice || medData.cost_price || 0),
-      mrp: parseFloat(medData.mrp || medData.sellingPrice || medData.unitPrice || 0),
-      cgst_percent: parseFloat(medData.cgstPercent || medData.cgst_percent || 0),
-      sgst_percent: parseFloat(medData.sgstPercent || medData.sgst_percent || 0),
-      igst_percent: parseFloat(medData.igstPercent || medData.igst_percent || 0),
-      gst_percent: parseFloat(medData.gstRate || medData.gst_rate || medData.gstPercent || medData.gst_percent || 12),
-      gst_rate: parseFloat(medData.gstRate || medData.gst_rate || medData.gstPercent || medData.gst_percent || 12),
-      packaging_breakdown: medData.packagingBreakdown || medData.packaging_breakdown || '',
-      batch_no: medData.batchNumber || medData.batch_no || 'BAT-001',
-      batch_number: medData.batchNumber || medData.batch_no || 'BAT-001',
-      quantity: parseInt(medData.stockQuantity || medData.stock_qty || 0, 10),
-      free_quantity: parseInt(medData.freeQuantity || medData.free_qty || 0, 10),
-      expiry_date: medData.expiryDate || medData.expiry_date || '2028-12-31',
-      manufacturing_date: medData.manufacturingDate || medData.manufacturing_date || null,
-      manufacturer: medData.manufacturer || 'Standard Pharma',
-      rack_location: medData.rackLocation || medData.rack_location || 'Shelf A-1',
-      sku: medData.sku || undefined,
-    };
+      dosage_form: medData.dosageForm || medData.dosage_form,
+      strength: medData.strength,
+      pack_size: num(medData.packSize ?? medData.pack_size),
+      quantity: num(medData.stockQuantity),
+      free_quantity: num(medData.freeQuantity),
+      min_stock_level: num(medData.minimumStock),
+      reorder_level: num(medData.minimumStock),
+      purchase_price: num(medData.purchasePrice),
+      mrp: num(medData.mrp),
+      selling_price: num(medData.sellingPrice),
+      gst_rate: num(medData.gstRate),
+      batch_number: medData.batchNumber,
+      expiry_date: medData.expiryDate,
+      manufacturing_date: medData.manufacturingDate,
+      manufacturer: medData.manufacturer,
+      rack_location: medData.rackLocation,
+      sku: medData.sku,
+      supplier_name: medData.supplierName,
+      invoice_no: medData.invoiceNumber,
+      remarks: medData.notes,
+      client_txn_id: medData.clientTxnId,
+      allow_duplicate: medData.allowDuplicate || undefined,
+    });
 
     const res = await requestApi('/pharmacy/medicines', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Server returned ${res.status}: ${err}`);
-    }
+    if (!res.ok) throw await apiError(res);
 
     const created = await res.json();
     invalidateInventoryQueries();
@@ -1579,10 +1779,7 @@ export async function addMedicineBatch(medId, batchData) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(batchData),
     });
-    if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Server returned ${res.status}: ${err}`);
-    }
+    if (!res.ok) throw await apiError(res);
     const result = await res.json();
     invalidateInventoryQueries();
     return result;
@@ -1701,26 +1898,22 @@ export async function importMedicines(file, previewOnly = false) {
 
 export async function receiveStockIn(stockInData) {
   try {
-    const cost = stockInData.purchasePrice !== undefined && stockInData.purchasePrice !== ''
-      ? parseFloat(stockInData.purchasePrice)
-      : (stockInData.unitCost !== undefined && stockInData.unitCost !== '' ? parseFloat(stockInData.unitCost) : undefined);
-
-    const payload = {
+    const payload = entered({
       medicine_id: stockInData.medicineId || stockInData.medicine_id,
-      quantity: parseInt(stockInData.quantity, 10),
-      free_quantity: stockInData.freeQuantity ? parseInt(stockInData.freeQuantity, 10) : 0,
-      batch_no: stockInData.batchNumber || stockInData.batch_no,
-      expiry_date: stockInData.expiryDate || stockInData.expiry_date,
-      manufacturing_date: stockInData.manufacturingDate || stockInData.manufacturing_date,
-      cost_price: cost,
-      purchase_price: cost,
-      selling_price: stockInData.sellingPrice ? parseFloat(stockInData.sellingPrice) : undefined,
-      mrp: stockInData.mrp ? parseFloat(stockInData.mrp) : undefined,
-      supplier_name: stockInData.supplier || stockInData.supplier_name || stockInData.supplierName,
-      invoice_no: stockInData.invoiceNumber || stockInData.invoice_no,
-      notes: stockInData.notes,
-      performed_by: stockInData.receivedBy || stockInData.performed_by || 'Pharmacist',
-    };
+      quantity: num(stockInData.quantity),
+      free_quantity: num(stockInData.freeQuantity),
+      batch_no: stockInData.batchNumber,
+      expiry_date: stockInData.expiryDate,
+      manufacturing_date: stockInData.manufacturingDate,
+      purchase_price: num(stockInData.purchasePrice),
+      selling_price: num(stockInData.sellingPrice),
+      mrp: num(stockInData.mrp),
+      gst_rate: num(stockInData.gstRate),
+      supplier_name: stockInData.supplierName,
+      invoice_no: stockInData.invoiceNumber,
+      remarks: stockInData.notes,
+      client_txn_id: stockInData.clientTxnId,
+    });
 
     const res = await requestApi('/pharmacy/stock-in', {
       method: 'POST',
@@ -1728,7 +1921,7 @@ export async function receiveStockIn(stockInData) {
       body: JSON.stringify(payload),
     });
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) throw await apiError(res);
     const result = await res.json();
     invalidateInventoryQueries();
     return result;
@@ -1769,18 +1962,23 @@ export async function dispenseMedicines(dispenseData) {
   try {
     const payload = {
       patient_id: dispenseData.patientId || dispenseData.patient_id || 'WALK-IN',
-      patient_name: dispenseData.patientName || dispenseData.patient_name || 'Walk-in Patient',
-      doctor_name: dispenseData.doctorName || dispenseData.doctor_name || 'Consulting Doctor',
+      patient_name: dispenseData.patientName || dispenseData.patient_name || 'Walk-in Customer',
+      doctor_name: dispenseData.doctorName || dispenseData.doctor_name || 'OTC / Walk-in',
       items: (dispenseData.items || []).map((item) => ({
         medicine_id: item.medicineId || item.medicine_id,
-        quantity: parseInt(item.quantity, 10),
-        unit_price: item.unitPrice ? parseFloat(item.unitPrice) : undefined,
+        // Whole packs + loose units (total = packs x pack size + loose, computed by the server),
+        // or the older quantity + unit_type form.
+        ...(item.packQuantity !== undefined || item.unitQuantity !== undefined
+          ? { pack_quantity: Number(item.packQuantity) || 0, unit_quantity: Number(item.unitQuantity) || 0 }
+          : { quantity: Number(item.quantity), unit_type: item.unitType || item.unit_type || 'unit' }),
+        pack_price: item.packPrice !== undefined && item.packPrice !== null && item.packPrice !== '' ? Number(item.packPrice) : undefined,
         batch_id: item.batchId || item.batch_id || undefined,
-        batch_no: item.batchNumber || item.batch_no || item.batch_number || undefined,
+        batch_no: item.batchId || item.batch_id ? undefined : item.batchNumber || item.batch_no || item.batch_number || undefined,
       })),
-      discount_amount: parseFloat(dispenseData.discountAmount || 0),
+      discount_amount: Number(dispenseData.discountAmount ?? dispenseData.discount ?? 0) || 0,
       payment_mode: dispenseData.paymentMode || 'Cash',
       notes: dispenseData.notes,
+      client_txn_id: dispenseData.clientTxnId || undefined,
     };
 
     const res = await requestApi('/pharmacy/dispense', {
@@ -1790,8 +1988,13 @@ export async function dispenseMedicines(dispenseData) {
     });
 
     if (!res.ok) {
-      const err = await res.text();
-      throw new Error(`Server returned ${res.status}: ${err}`);
+      const errText = await res.text();
+      let detail = '';
+      try {
+        const parsed = JSON.parse(errText);
+        detail = typeof parsed?.detail === 'string' ? parsed.detail : '';
+      } catch (_) {}
+      throw new Error(detail || `Server returned ${res.status}: ${errText}`);
     }
 
     invalidateClientCache('invoices');
@@ -1803,6 +2006,30 @@ export async function dispenseMedicines(dispenseData) {
     console.error('Error dispensing medicines:', err);
     throw err;
   }
+}
+
+function normalizeStockMovement(m) {
+  const raw = m.movement_type || '';
+  const type = raw.startsWith('Stock In') || raw.includes('Batch Stock In') || raw === 'Initial Stock Entry'
+    ? 'Stock In'
+    : raw.startsWith('Dispens') ? 'Dispensed'
+    : raw.includes('Adjustment') ? 'Adjustment'
+    : raw.includes('Return') ? 'Return'
+    : raw;
+  // API timestamps are naive UTC.
+  const at = m.created_at ? new Date(/Z|[+-]\d\d:?\d\d$/.test(m.created_at) ? m.created_at : `${m.created_at}Z`) : null;
+  return {
+    ...m,
+    type,
+    // "Manual Entry" or "Purchase Bill" for stock typed in; '' for other movements.
+    source: raw.match(/\((Manual Entry|Purchase Bill)\)/)?.[1] || '',
+    date: at ? at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '',
+    medicineName: m.medicine_name || '',
+    batchNumber: m.batch_no || '',
+    quantity: m.quantity_change,
+    reference: m.reference_no || '',
+    performedBy: m.performed_by || '',
+  };
 }
 
 export async function getStockMovements(medicineId = null, options = {}) {
@@ -1817,7 +2044,7 @@ export async function getStockMovements(medicineId = null, options = {}) {
     const qs = `?${query.toString()}`;
     const res = await requestApi(`/pharmacy/movements${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+    const data = (await res.json()).map(normalizeStockMovement);
     if (!options.bypassCache) setCachedData(cacheKey, data, 15000);
     return data;
   } catch (err) {
@@ -1835,9 +2062,11 @@ export function normalizeDispensingRecord(rec) {
   const medicineName = medNames.length > 0 ? medNames.join(', ') : (rec.medicineName || rec.medicine_name || 'Dispensed Medicine');
 
   const batchNos = items.map((it) => it.batch_no || it.batchNumber || it.batch).filter(Boolean);
-  const batchNumber = batchNos.length > 0 ? batchNos.join(', ') : (rec.batchNumber || rec.batch_no || 'BT-2026-001');
+  const batchNumber = batchNos.length > 0 ? batchNos.join(', ') : (rec.batchNumber || rec.batch_no || '—');
 
-  const totalQty = items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0) || Number(rec.quantity) || 1;
+  // Total in stock units (strips and loose tablets can't be added to each other).
+  const totalQty = items.reduce((sum, it) => sum + (recordedUnits(it) ?? (Number(it.quantity) || 0)), 0) || Number(rec.quantity) || 0;
+  const quantityText = items.length === 1 ? lineQuantityText(items[0]) : `${totalQty} units`;
   const unitPrice = items[0]?.unit_price || items[0]?.unitPrice || rec.unitPrice || rec.unit_price || 0;
 
   const totalAmount = Number(rec.net_paid ?? rec.total_amount ?? rec.total ?? 0);
@@ -1894,6 +2123,7 @@ export function normalizeDispensingRecord(rec) {
     batchNumber,
     batch_no: batchNumber,
     quantity: totalQty,
+    quantityText,
     unitPrice: Number(unitPrice),
     items: items.map((it) => ({
       ...it,
@@ -2022,10 +2252,11 @@ export function normalizeInvoice(inv) {
     paymentDate: inv.payment_date || inv.paymentDate || inv.date,
     summaryService: inv.summary_service || inv.summaryService || (inv.items?.[0]?.description || 'General Consultation'),
     summaryItems: inv.summary_items || inv.summaryItems || `${(inv.items || []).length} items`,
-    receivedBy: inv.received_by || inv.receivedBy || (inv.created_by_name ? `${inv.created_by_name} (${(inv.created_by_role || 'Staff').replace('_', ' ')})` : 'Kavita Sen (Receptionist)'),
-    received_by: inv.received_by || inv.receivedBy || (inv.created_by_name ? `${inv.created_by_name} (${(inv.created_by_role || 'Staff').replace('_', ' ')})` : 'Kavita Sen (Receptionist)'),
-    createdByName: inv.created_by_name || inv.createdByName || 'Kavita Sen',
-    createdByRole: inv.created_by_role || inv.createdByRole || 'receptionist',
+    receivedBy: inv.received_by || inv.receivedBy || (inv.created_by_name ? `${inv.created_by_name} (${(inv.created_by_role || 'Staff').replace('_', ' ')})` : ''),
+    received_by: inv.received_by || inv.receivedBy || (inv.created_by_name ? `${inv.created_by_name} (${(inv.created_by_role || 'Staff').replace('_', ' ')})` : ''),
+    // Real values only: an invoice with no recorded staff member shows none.
+    createdByName: inv.created_by_name || inv.createdByName || '',
+    createdByRole: inv.created_by_role || inv.createdByRole || '',
     createdById: inv.created_by_id || inv.createdById || '',
     notes: inv.notes || '',
     createdAt: inv.created_at || inv.createdAt,
@@ -2033,7 +2264,7 @@ export function normalizeInvoice(inv) {
 }
 
 export async function getInvoices(params = {}) {
-  const { bypassCache = false, ...filters } = params || {};
+  const { bypassCache = false, strict = false, ...filters } = params || {};
   const cacheKey = `invoices:${JSON.stringify(filters)}`;
   const cached = bypassCache ? null : getCachedData(cacheKey);
   if (cached) return cached;
@@ -2052,12 +2283,16 @@ export async function getInvoices(params = {}) {
 
     const qs = query.toString() ? `?${query.toString()}` : '';
     const res = await requestApi(`/billing/${qs}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      strictFailure(res, strict, 'Invoices');
+      throw new Error(`HTTP ${res.status}`);
+    }
     const data = await res.json();
     const result = (data || []).map(normalizeInvoice);
     if (!bypassCache) setCachedData(cacheKey, result, 30000);
     return result;
   } catch (err) {
+    if (strict) throw err;
     console.error('Error fetching invoices:', err);
     return [];
   }
@@ -2678,22 +2913,36 @@ export async function getClinicalServiceAuditLogs(serviceId) {
   }
 }
 
+/**
+ * Dashboard metrics.
+ * - `bypassCache` skips this tab's in-memory cache only. The server's own cache is
+ *   cleared on every write, so it is always current and safe to use.
+ * - `serverRecompute` forces the server to recalculate (explicit manual refresh only;
+ *   it costs several seconds of database work).
+ * - `strict` throws on failure instead of returning null.
+ */
 export async function getDashboardMetrics(options = {}) {
   const cacheKey = 'dashboard:metrics';
   const bypass = Boolean(options && (options.bypassCache || options.forceRefresh));
+  const strict = Boolean(options && options.strict);
   if (!bypass) {
     const cached = getCachedData(cacheKey);
     if (cached) return cached;
   }
 
   try {
-    const endpoint = bypass ? '/dashboard/metrics?nocache=true' : '/dashboard/metrics';
-    const res = await requestApi(endpoint);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const endpoint = options?.serverRecompute ? '/dashboard/metrics?nocache=true' : '/dashboard/metrics';
+    // A cold server-side calculation can take 10s+ against the remote database;
+    // the default 15s timeout would abort it and the dashboard would show nothing.
+    const res = await requestApi(endpoint, { timeoutMs: 60000 });
+    if (res.status === 403) return null;
+    if (!res.ok) throw new Error(`Dashboard metrics failed: HTTP ${res.status}`);
     const data = await res.json();
-    setCachedData(cacheKey, data, 30000);
+    // A stale (last-known-good) server answer is shown but never cached as fresh.
+    if (!data?.stale) setCachedData(cacheKey, data, 30000);
     return data;
   } catch (err) {
+    if (strict) throw err;
     console.error('Error fetching dashboard metrics:', err);
     return null;
   }
@@ -3007,6 +3256,22 @@ export async function updateConsultation(id, payload) {
     console.error(`Error updating consultation ${id}:`, err);
     throw err;
   }
+}
+
+/**
+ * Edit history of one appointment or consultation, newest first:
+ * [{ edited_at, username, edited_by_name, edited_by_role, reason, changes: [{ field, previous, new }] }]
+ */
+export async function getAppointmentEditHistory(appointmentId) {
+  const res = await requestApi(`/appointments/${encodeURIComponent(appointmentId)}/edit-history`);
+  if (!res.ok) throw new Error('Could not load the appointment edit history.');
+  return res.json();
+}
+
+export async function getConsultationEditHistory(consultationId) {
+  const res = await requestApi(`/consultations/${encodeURIComponent(consultationId)}/edit-history`);
+  if (!res.ok) throw new Error('Could not load the consultation edit history.');
+  return res.json();
 }
 
 export async function completeConsultation(id) {

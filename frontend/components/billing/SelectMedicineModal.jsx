@@ -14,14 +14,19 @@ import {
   Percent,
   Tag,
 } from 'lucide-react';
-import { getMedicines } from '@/services/api';
-
-const getMedicinePriceINR = (med) => {
-  if (med.priceINR) return med.priceINR;
-  if (med.unitPrice) return med.unitPrice;
-  if (med.sellingPrice) return med.sellingPrice;
-  return 50;
-};
+import {
+  toPaise,
+  toRupees,
+  percentOfPaise,
+  lineAmountPaise,
+  unitPricePaise,
+  splitUnits,
+  quantityLabel,
+  sellableBatches,
+  batchPackPrice,
+} from '@/services/pharmacyPricing';
+import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import { getMedicines, getLocalTodayDate } from '@/services/api';
 
 export default function SelectMedicineModal({
   isOpen,
@@ -33,8 +38,8 @@ export default function SelectMedicineModal({
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedMed, setSelectedMed] = useState(null);
   const [selectedBatch, setSelectedBatch] = useState(null);
-  const [quantity, setQuantity] = useState(1);
-  const [billMode, setBillMode] = useState('strip'); // 'strip' | 'unit'
+  // Quantity in stock units (entered as packs + loose units).
+  const [billUnits, setBillUnits] = useState(1);
   const [discountPercent, setDiscountPercent] = useState(0);
   const [customDosage, setCustomDosage] = useState('1 tab after meals');
 
@@ -86,70 +91,87 @@ export default function SelectMedicineModal({
 
   if (!isOpen) return null;
 
+  // Prices come from the batch being sold (selling price, never above MRP).
+  const today = getLocalTodayDate();
+  const batchesOf = (med) => sellableBatches(med, today);
+  const batchFor = (med) =>
+    (selectedMed?.id === med.id && batchesOf(med).find((b) => b.id === selectedBatch?.id)) || batchesOf(med)[0] || null;
+  const packPriceOf = (med) => batchPackPrice(batchFor(med));
+
   const handleSelectMedicineRow = (med) => {
     setSelectedMed(med);
-    setBillMode(isStripMed(med) ? 'strip' : 'unit');
-    setQuantity(1);
+    setBillUnits(Math.max(1, Number(med.pack_size || med.packSize || 1))); // one pack
     setDiscountPercent(0);
-    const firstBatch = (med?.batches && med.batches.length > 0) ? med.batches[0] : null;
-    setSelectedBatch(firstBatch);
+    setSelectedBatch(batchesOf(med)[0] || null);
+  };
+
+  const packSizeFor = (med) => Math.max(1, Math.floor(Number(med?.pack_size || med?.packSize || 1) || 1));
+
+  /**
+   * The bill's lines for `units` of a medicine: whole packs on one line (billed per strip)
+   * and the remainder on another (billed per loose unit). Each line is priced as
+   * round(units x pack price / pack size), so together they equal the price of all units.
+   * Used for both the preview and the lines added to the bill.
+   */
+  const priceParts = (med, units, discountPct) => {
+    const stripPrice = packPriceOf(med);
+    const ps = packSizeFor(med);
+    const [packs, loose] = splitUnits(units, ps);
+    const parts = [];
+    if (packs > 0) parts.push({ strip: true, qty: packs, units: packs * ps });
+    if (loose > 0) parts.push({ strip: false, qty: loose, units: loose });
+    return parts.map((part) => {
+      const grossPaise = lineAmountPaise(part.units, ps, toPaise(stripPrice));
+      const discountPaise = percentOfPaise(grossPaise, discountPct);
+      return {
+        ...part,
+        unitPrice: part.strip || ps === 1 ? stripPrice : toRupees(unitPricePaise(toPaise(stripPrice), ps)),
+        gross: toRupees(grossPaise),
+        discount: toRupees(discountPaise),
+        total: toRupees(grossPaise - discountPaise),
+      };
+    });
   };
 
   const handleConfirmAdd = (medToUse) => {
     const med = medToUse || selectedMed;
     if (!med) return;
 
-    const stripPrice = getMedicinePriceINR(med);
-    const ps = Number(med.pack_size || med.packSize || 1);
-    const medIsStrip = isStripMed(med);
-    const qty = Number(quantity) > 0 ? Number(quantity) : 1;
-
-    let effectivePrice = stripPrice;
-    let unitsToDeduct = qty;
-    let lineQty = qty;
-    let descSuffix = `${med.unit || 'units'}`;
-
-    if (medIsStrip) {
-      if (billMode === 'strip') {
-        effectivePrice = stripPrice;
-        unitsToDeduct = Math.round(qty * ps);
-        lineQty = qty;
-        descSuffix = `${qty} Strip(s) [${ps} Tab/Strip]`;
-      } else {
-        effectivePrice = ps > 1 ? Number((stripPrice / ps).toFixed(2)) : stripPrice;
-        unitsToDeduct = qty;
-        lineQty = qty;
-        descSuffix = `${qty} Tablet(s) [Loose · 1 Strip = ${ps}]`;
-      }
-    }
-
-    const rawLineTotal = medIsStrip && billMode === 'unit' && ps > 1
-      ? Math.round((qty / ps) * stripPrice * 100) / 100
-      : Math.round(qty * effectivePrice * 100) / 100;
-
+    const activeBatch = batchFor(med);
+    const stripPrice = batchPackPrice(activeBatch);
+    if (!activeBatch || !(stripPrice > 0)) return;
+    const ps = packSizeFor(med);
+    // The row's quick "Add" button adds one pack; the details panel uses the entered quantity.
+    const isSelected = selectedMed && selectedMed.id === med.id;
+    const units = isSelected ? billUnits : ps;
+    if (!units) return;
     const pct = Math.max(0, Math.min(100, Number(discountPercent) || 0));
-    const discountAmt = Math.round((rawLineTotal * pct) / 100);
-    const finalLineTotal = Math.max(0, Math.round((rawLineTotal - discountAmt) * 100) / 100);
 
-    const activeBatch = selectedBatch || (med.batches && med.batches.length > 0 ? med.batches[0] : null);
-    const batchNum = activeBatch?.batch_number || activeBatch?.batchNumber || med.batch_no || med.batchNumber || '';
-    const batchId = activeBatch?.id || null;
+    const batchNum = activeBatch.batch_number;
+    const batchId = activeBatch.id;
 
-    const lineItem = {
-      id: Date.now(),
-      description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'}) · ${descSuffix}`,
+    const stamp = Date.now();
+    const lines = priceParts(med, units, pct).map((part, index) => ({
+      id: stamp + index,
+      description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'}) · ${
+        ps === 1
+          ? `${part.qty} ${med.unit || 'units'}`
+          : part.strip
+          ? `${part.qty} Strip(s) [${ps} per strip]`
+          : `${part.qty} loose [1 Strip = ${ps}]`
+      }`,
       category: 'Medicines',
-      quantity: lineQty,
-      billedQty: qty,
-      billedUnit: medIsStrip ? (billMode === 'strip' ? 'Strip' : 'Unit') : (med.unit || 'Unit'),
-      unit_type: medIsStrip && billMode === 'strip' ? 'strip' : 'unit',
-      unitPrice: effectivePrice,
+      quantity: part.qty,
+      billedQty: part.qty,
+      billedUnit: ps === 1 ? med.unit || 'Unit' : part.strip ? 'Strip' : 'Unit',
+      unit_type: part.strip ? 'strip' : 'unit',
+      unitPrice: part.unitPrice,
       stripPrice: stripPrice,
       pack_size: ps,
-      units_to_deduct: unitsToDeduct,
+      units_to_deduct: part.units,
       discountPercent: pct,
-      discount: discountAmt,
-      total: finalLineTotal,
+      discount: part.discount,
+      total: part.total,
       medicineId: med.id,
       medicine_id: med.id,
       batch_number: batchNum,
@@ -158,14 +180,13 @@ export default function SelectMedicineModal({
       sku: med.sku,
       dosageInstructions: customDosage || 'As directed by physician',
       genericName: med.genericName,
-    };
+    }));
 
-    onAddMedicine(lineItem);
+    onAddMedicine(lines.length === 1 ? lines[0] : lines);
     setSelectedMed(null);
     setSelectedBatch(null);
-    setQuantity(1);
+    setBillUnits(1);
     setDiscountPercent(0);
-    setBillMode('strip');
     onClose();
   };
 
@@ -241,8 +262,8 @@ export default function SelectMedicineModal({
           ) : (
             filteredMedicines.map((med) => {
               const isSelected = selectedMed?.id === med.id;
-              const price = getMedicinePriceINR(med);
-              const isOutOfStock = med.stockQuantity === 0;
+              const price = packPriceOf(med);
+              const isOutOfStock = !(price > 0); // no unexpired, priced batch
 
               return (
                 <div
@@ -324,18 +345,15 @@ export default function SelectMedicineModal({
 
         {/* Selected Medicine Details & Quantity Controls */}
         {selectedMed && (() => {
-          const medIsStrip = isStripMed(selectedMed);
-          const ps = Number(selectedMed.pack_size || selectedMed.packSize || 10);
-          const stripPrice = getMedicinePriceINR(selectedMed);
-          const effectiveUnitPrice = medIsStrip && billMode === 'unit' && ps > 1
-            ? Number((stripPrice / ps).toFixed(2))
-            : stripPrice;
-          const rawTotal = medIsStrip && billMode === 'unit' && ps > 1
-            ? Math.round((quantity / ps) * stripPrice * 100) / 100
-            : Math.round(quantity * effectiveUnitPrice * 100) / 100;
+          const ps = packSizeFor(selectedMed);
+          const medIsStrip = ps > 1;
+          const stripPrice = packPriceOf(selectedMed);
           const discPct = Math.max(0, Math.min(100, Number(discountPercent) || 0));
-          const discAmt = Math.round((rawTotal * discPct) / 100);
-          const finalTotal = Math.max(0, Math.round((rawTotal - discAmt) * 100) / 100);
+          const parts = priceParts(selectedMed, billUnits || 0, discPct);
+          const sumRupees = (key) => toRupees(parts.reduce((sum, p) => sum + toPaise(p[key]), 0));
+          const rawTotal = sumRupees('gross');
+          const discAmt = sumRupees('discount');
+          const finalTotal = sumRupees('total');
 
           return (
             <div className="p-3.5 bg-slate-50 border-t border-slate-200/80 space-y-3">
@@ -354,80 +372,50 @@ export default function SelectMedicineModal({
                   )}
                 </div>
 
-                {/* Strip vs Unit Billing Mode Switcher for Strip Medicines */}
-                {medIsStrip && (
-                  <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-slate-200 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setBillMode('strip')}
-                      className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all cursor-pointer ${
-                        billMode === 'strip'
-                          ? 'bg-[#087E80] text-white shadow-2xs'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      Bill in Strips (₹{stripPrice}/strip)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setBillMode('unit')}
-                      className={`px-2.5 py-1 rounded-md font-bold text-[11px] transition-all cursor-pointer ${
-                        billMode === 'unit'
-                          ? 'bg-[#087E80] text-white shadow-2xs'
-                          : 'text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      Bill in Loose Tablets (₹{(stripPrice / ps).toFixed(2)}/tab)
-                    </button>
-                  </div>
+                {medIsStrip && billUnits > 0 && (
+                  <span className="text-[11px] text-slate-600 font-semibold">
+                    {quantityLabel(billUnits, ps, selectedMed.dosage_form || selectedMed.dosageForm)}
+                  </span>
                 )}
               </div>
 
               <div className="flex items-center gap-3 flex-wrap justify-between pt-1 border-t border-slate-200/60">
                 <div className="flex items-center gap-3 flex-wrap">
                   {/* Batch Selector if multiple batches exist */}
-                  {selectedMed.batches && selectedMed.batches.length > 1 ? (
+                  {batchesOf(selectedMed).length > 1 ? (
                     <div className="flex items-center gap-1 text-xs">
                       <span className="text-slate-500 text-[11px] font-medium">Batch:</span>
                       <select
-                        value={selectedBatch?.id || selectedBatch?.batch_number || ''}
+                        value={batchFor(selectedMed)?.id || ''}
                         onChange={(e) => {
-                          const found = selectedMed.batches.find((b) => (b.id || b.batch_number) === e.target.value);
+                          const found = batchesOf(selectedMed).find((b) => b.id === e.target.value);
                           if (found) setSelectedBatch(found);
                         }}
                         className="px-2 py-1 text-xs border border-slate-200 rounded-md bg-white font-mono font-medium focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                       >
-                        {selectedMed.batches.map((b) => (
-                          <option key={b.id || b.batch_number} value={b.id || b.batch_number}>
+                        {batchesOf(selectedMed).map((b) => (
+                          <option key={b.id} value={b.id}>
                             {b.batch_number} ({b.batch_quantity ?? b.quantity ?? 0} in stock)
                           </option>
                         ))}
                       </select>
                     </div>
-                  ) : (selectedMed.batch_no || selectedMed.batches?.[0]?.batch_number) ? (
+                  ) : batchFor(selectedMed) ? (
                     <span className="text-[11px] text-slate-500 font-mono">
-                      Batch: <strong>{selectedMed.batches?.[0]?.batch_number || selectedMed.batch_no}</strong>
+                      Batch: <strong>{batchFor(selectedMed).batch_number}</strong>
                     </span>
                   ) : null}
 
-                  {/* Quantity input */}
-                  <div className="flex items-center gap-1.5 text-xs">
-                    <span className="text-slate-600 text-[11px] font-semibold">
-                      {medIsStrip && billMode === 'strip' ? 'Strips:' : 'Quantity:'}
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      max="500"
-                      value={quantity}
-                      onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
-                      className="w-16 px-2 py-1 text-xs border border-slate-200 rounded-md bg-white text-center font-bold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  {/* Quantity: packs + loose units */}
+                  <div className="w-56">
+                    <PackUnitQuantityInput
+                      key={selectedMed.id}
+                      label={null}
+                      packSize={ps}
+                      dosageForm={selectedMed.dosage_form || selectedMed.dosageForm}
+                      units={billUnits}
+                      onChange={setBillUnits}
                     />
-                    {medIsStrip && (
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        {billMode === 'strip' ? `(= ${quantity * ps} tabs)` : `(= ${(quantity / ps).toFixed(2)} strips)`}
-                      </span>
-                    )}
                   </div>
 
                   {/* Dynamic Discount Input */}
@@ -439,8 +427,13 @@ export default function SelectMedicineModal({
                       type="number"
                       min="0"
                       max="100"
+                      step="0.01"
                       value={discountPercent}
-                      onChange={(e) => setDiscountPercent(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                      onChange={(e) => {
+                        // Keep the typed text so decimals can be entered; clamp the range only.
+                        const n = Number(e.target.value);
+                        setDiscountPercent(n > 100 ? 100 : n < 0 ? 0 : e.target.value);
+                      }}
                       placeholder="0"
                       className="w-14 px-1.5 py-1 text-xs border border-slate-200 rounded-md bg-white text-center font-bold font-mono focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                     />
@@ -451,7 +444,7 @@ export default function SelectMedicineModal({
                           type="button"
                           onClick={() => setDiscountPercent(pct)}
                           className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-colors ${
-                            discountPercent === pct
+                            Number(discountPercent) === pct
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                               : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-700'
                           }`}

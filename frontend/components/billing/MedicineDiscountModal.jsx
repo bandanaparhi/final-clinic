@@ -10,6 +10,7 @@ import {
   Pill,
   Sparkles,
 } from 'lucide-react';
+import { percentLine, invoiceTotals, discountError } from '@/services/billingMath';
 
 export default function MedicineDiscountModal({
   isOpen,
@@ -32,13 +33,15 @@ export default function MedicineDiscountModal({
     ? medicineItems
     : medicineItems.filter((it) => it.id === targetScope);
 
-  const medicineSubtotal = targetItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-  const calculatedSavings = Math.round((medicineSubtotal * Math.max(0, Math.min(100, activePercent || 0))) / 100);
-  const discountedTotal = Math.max(0, medicineSubtotal - calculatedSavings);
+  const percentProblem = discountError(activePercent, 'percent', 0);
+  const preview = invoiceTotals(targetItems.map((it) => percentLine(it, percentProblem ? 0 : activePercent)), 0);
+  const medicineSubtotal = preview.subtotal;
+  const calculatedSavings = preview.discount;
+  const discountedTotal = preview.total;
 
   const handleApply = () => {
-    const finalPercent = Math.max(0, Math.min(100, activePercent || 0));
-    onApplyDiscount(finalPercent, targetScope);
+    if (percentProblem) return;
+    onApplyDiscount(Number(activePercent) || 0, targetScope);
     onClose();
   };
 
@@ -103,6 +106,7 @@ export default function MedicineDiscountModal({
                 % OFF
               </span>
             </div>
+            {percentProblem && <p className="text-[11px] font-semibold text-rose-600">{percentProblem}</p>}
             <p className="text-[11px] text-slate-500">
               Enter any dynamic percentage as per patient need or pharmacy concession.
             </p>

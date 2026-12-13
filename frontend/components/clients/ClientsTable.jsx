@@ -3,14 +3,10 @@
 import React from 'react';
 import Link from 'next/link';
 import { Eye, Edit2, Trash2, Phone, MessageCircle, CalendarPlus, UserPlus, Users } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI } from '@/context/AppContext';
 
 export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }) {
-  const {
-    setSelectedClientForDetails,
-    setSelectedClientForEdit,
-    setSelectedClientForDelete,
-  } = useApp();
+  const { setSelectedClientForDetails, setSelectedClientForEdit, setSelectedClientForDelete } = useUI();
 
   return (
     <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">

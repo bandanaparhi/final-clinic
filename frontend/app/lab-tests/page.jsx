@@ -11,7 +11,7 @@ import {
   deleteLabTest,
   toggleLabTestStatus,
 } from '@/services/api';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   FlaskConical,
   Search,
@@ -37,12 +37,15 @@ import {
   ShieldCheck,
   Building,
 } from 'lucide-react';
-import LabTestDetailModal from '@/components/lab-tests/LabTestDetailModal';
-import LabTestFormModal from '@/components/lab-tests/LabTestFormModal';
 import LabTestDeleteModal from '@/components/lab-tests/LabTestDeleteModal';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const LabTestDetailModal = dynamic(() => import('@/components/lab-tests/LabTestDetailModal'), { ssr: false, loading: () => null });
+const LabTestFormModal = dynamic(() => import('@/components/lab-tests/LabTestFormModal'), { ssr: false, loading: () => null });
 
 export default function LabTestsPage() {
-  const { user: currentUser } = useApp() || {};
+  const { user: currentUser } = useAuth();
   const isSuperAdmin = Boolean(
     currentUser?.is_super_admin ||
       currentUser?.role === 'super_admin' ||

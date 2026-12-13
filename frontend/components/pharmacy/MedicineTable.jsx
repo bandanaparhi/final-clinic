@@ -2,6 +2,8 @@
 
 import React, { useState } from 'react';
 import { Eye, Edit2, PlusCircle, Trash2, ArrowUpDown, Pill, PackagePlus, AlertCircle } from 'lucide-react';
+import { packUnitsText } from '@/services/pharmacyPricing';
+import { formatSignedRupees, formatPercent, profitTone } from '@/services/inventoryValuation';
 
 export default function MedicineTable({
   medicines = [],
@@ -124,7 +126,7 @@ export default function MedicineTable({
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap text-right">UNIT MRP</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right text-slate-800">INVESTMENT (₹)</th>
-                <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800">PROFIT (₹)</th>
+                <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800">POTENTIAL PROFIT (₹)</th>
                 <th className="py-3 px-3 whitespace-nowrap">
                   <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
                     <span>EXPIRY DATE</span>
@@ -144,28 +146,12 @@ export default function MedicineTable({
                 const isZero = stock === 0;
                 const unitRate = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? med.unit_price ?? 0);
                 const buyRate = Number(med.costPrice ?? med.cost_price ?? med.purchasePrice ?? med.purchase_price ?? 0);
-                const pkg = String(med.packagingBreakdown || med.packaging_breakdown || '').toLowerCase();
-                const ps = Number(med.pack_size || med.packSize || 1);
-                let mult = stock;
-                if (ps > 1) {
-                  mult = stock / ps;
-                } else if (pkg.includes('strip')) {
-                  const match = pkg.match(/(\d+)\s*strip/);
-                  const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
-                  if (match) {
-                    const strips = parseFloat(match[1]);
-                    const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
-                    mult = ps > 1 ? strips + (loose / ps) : strips;
-                  }
-                }
-
-                const investment = med.purchase_value != null ? Number(med.purchase_value) : mult * buyRate;
-                const retailVal = med.retail_value != null ? Number(med.retail_value) : mult * unitRate;
-                const profit = med.gross_margin != null ? Number(med.gross_margin) : Math.max(0, retailVal - investment);
-                const marginPct = med.margin_percent != null && Number(med.margin_percent) > 0
-                  ? Number(med.margin_percent)
-                  : (retailVal > 0 ? (profit / retailVal) * 100 : 0);
+                // Server figures per batch (app/core/inventory_valuation.py); nothing estimated here.
+                const pot = med.potential || null;
+                const profit = pot?.potential_profit ?? null;
+                const marginPct = pot?.margin_percent ?? null;
                 const expiry = med.expiryDate || med.expiry_date || 'N/A';
+                const ps = Math.max(1, Number(med.pack_size ?? med.packSize ?? 1) || 1); // units per pack
 
                 return (
                   <tr
@@ -232,9 +218,7 @@ export default function MedicineTable({
                           }`}
                         >
                           {ps > 1 ? (
-                            <span>
-                              {(stock / ps) % 1 === 0 ? (stock / ps) : (stock / ps).toFixed(1)} strips
-                            </span>
+                            <span>{packUnitsText(stock, ps, med.dosage_form || med.dosageForm)}</span>
                           ) : (
                             <span>{stock} units</span>
                           )}
@@ -254,14 +238,17 @@ export default function MedicineTable({
 
                     {/* Total Investment Amount */}
                     <td className="py-3 px-3 font-mono font-black text-slate-800 whitespace-nowrap text-right text-xs sm:text-sm">
-                      ₹{Math.round(investment).toLocaleString('en-IN')}
+                      {pot ? formatSignedRupees(pot.purchase_value) : '—'}
                     </td>
 
                     {/* Total Profit with Margin Badge */}
-                    <td className="py-3 px-3 font-mono font-black text-emerald-700 whitespace-nowrap text-right text-xs sm:text-sm">
+                    <td className={`py-3 px-3 font-mono font-black whitespace-nowrap text-right text-xs sm:text-sm ${profitTone(profit)}`}>
                       <div className="flex flex-col items-end">
-                        <span>+₹{Math.round(profit).toLocaleString('en-IN')}</span>
-                        <span className="text-[10px] text-emerald-600 font-bold">({marginPct.toFixed(1)}%)</span>
+                        <span>{formatSignedRupees(profit)}</span>
+                        <span className="text-[10px] font-bold">({formatPercent(marginPct)})</span>
+                        {pot?.missing_cost?.batches > 0 && (
+                          <span className="text-[10px] text-amber-700 font-semibold">Cost missing</span>
+                        )}
                       </div>
                     </td>
 
@@ -334,7 +321,7 @@ export default function MedicineTable({
           {Math.min(startIndex + itemsPerPage, totalItems)} of {totalItems} medicines
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-center gap-1">
           <button
             onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
             disabled={currentPage === 1}

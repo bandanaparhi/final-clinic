@@ -137,8 +137,13 @@ class DoctorResponse(DoctorBase):
                 data["daySlots"] = slot1["day_slots"]
 
         day_slots = getattr(data, "day_slots", None)
-        if day_slots and hasattr(data, "__dict__"):
-            data.__dict__["daySlots"] = day_slots
+        if day_slots is None and isinstance(data, dict):
+            day_slots = data.get("day_slots")
+        if day_slots:
+            if hasattr(data, "__dict__"):
+                data.__dict__["daySlots"] = day_slots
+            elif isinstance(data, dict):
+                data["daySlots"] = day_slots
 
         fee = getattr(data, "consultation_fee", None)
         if fee is None and isinstance(data, dict):

@@ -2,45 +2,42 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Pill, AlertCircle, Save, CheckCircle } from 'lucide-react';
-import { initialSuppliers } from '@/data/mockSuppliers';
-import { medicineCategories } from '@/data/mockMedicines';
+import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import StockValueSummary from '@/components/pharmacy/StockValueSummary';
+import { newTxnId, batchProblem } from '@/services/stockEntry';
+
+// What a new medicine starts with: only real defaults, never sample values.
+const BATCH_FIELDS = [
+  'batchNumber', 'purchasePrice', 'mrp', 'sellingPrice', 'cgstPercent', 'sgstPercent', 'igstPercent',
+  'manufacturingDate', 'expiryDate',
+];
+
+const EMPTY_FORM = {
+  name: '', genericName: '', brandName: '', sku: '', hsnCode: '', manufacturer: '',
+  category: 'Tablets', dosageForm: 'Tablet', strength: '', unit: 'Strip', packSize: '10',
+  batchNumber: '', stockQuantity: '', freeQuantity: '', minimumStock: '20',
+  purchasePrice: '', mrp: '', sellingPrice: '', gstPercent: '',
+  cgstPercent: '0', sgstPercent: '0', igstPercent: '0',
+  manufacturingDate: '', expiryDate: '', supplierName: '', invoiceNumber: '',
+  rackLocation: '', storageInstructions: '', notes: '',
+};
 
 export default function AddMedicineDrawer({
   isOpen,
   onClose,
   onSave,
   initialData = null, // null for add, object for edit
+  medicines = [], // existing records, to add stock to one instead of creating it again
+  onUseExisting,
 }) {
   const isEdit = Boolean(initialData);
 
-  const [formData, setFormData] = useState({
-    name: '',
-    genericName: '',
-    brandName: '',
-    sku: '',
-    hsnCode: '',
-    category: 'Tablets',
-    dosageForm: 'Tablet',
-    strength: '500mg',
-    unit: 'Strip',
-    packSize: '10',
-    batchNumber: '',
-    stockQuantity: '',
-    freeQuantity: '0',
-    minimumStock: '20',
-    purchasePrice: '',
-    mrp: '',
-    sellingPrice: '',
-    cgstPercent: '0',
-    sgstPercent: '0',
-    igstPercent: '0',
-    manufacturingDate: '2026-01-15',
-    expiryDate: '2028-01-15',
-    supplierId: 'SUP-001',
-    invoiceNumber: '',
-    storageInstructions: 'Store in a cool and dry place away from direct sunlight',
-    notes: '',
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [units, setUnits] = useState(null); // quantity of the first batch, in units
+  const [txnId, setTxnId] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [allowDuplicate, setAllowDuplicate] = useState(false);
 
   const [errors, setErrors] = useState({});
 
@@ -58,6 +55,7 @@ export default function AddMedicineDrawer({
         unit: initialData.unit || 'Strip',
         packSize: initialData.packSize !== undefined ? initialData.packSize.toString() : (initialData.pack_size !== undefined ? initialData.pack_size.toString() : '10'),
         batchNumber: initialData.batchNumber || initialData.batch_no || '',
+        ...{ supplierName: '', invoiceNumber: '', gstPercent: '', rackLocation: '' },
         stockQuantity: initialData.stockQuantity !== undefined ? initialData.stockQuantity.toString() : (initialData.stock_qty !== undefined ? initialData.stock_qty.toString() : '0'),
         freeQuantity: initialData.freeQuantity !== undefined ? initialData.freeQuantity.toString() : (initialData.free_qty !== undefined ? initialData.free_qty.toString() : '0'),
         minimumStock: initialData.minimumStock !== undefined ? initialData.minimumStock.toString() : (initialData.min_stock_level !== undefined ? initialData.min_stock_level.toString() : '20'),
@@ -67,55 +65,40 @@ export default function AddMedicineDrawer({
         cgstPercent: initialData.cgstPercent !== undefined ? initialData.cgstPercent.toString() : (initialData.cgst_percent !== undefined ? initialData.cgst_percent.toString() : '0'),
         sgstPercent: initialData.sgstPercent !== undefined ? initialData.sgstPercent.toString() : (initialData.sgst_percent !== undefined ? initialData.sgst_percent.toString() : '0'),
         igstPercent: initialData.igstPercent !== undefined ? initialData.igstPercent.toString() : (initialData.igst_percent !== undefined ? initialData.igst_percent.toString() : '0'),
-        manufacturingDate: initialData.manufacturingDate || initialData.manufacturing_date || '2026-01-15',
-        expiryDate: initialData.expiryDate || initialData.expiry_date || '2028-01-15',
-        supplierId: initialData.supplierId || 'SUP-001',
-        invoiceNumber: initialData.invoiceNumber || '',
-        storageInstructions: initialData.storageInstructions || 'Store in a cool and dry place',
+        manufacturingDate: initialData.manufacturingDate || initialData.manufacturing_date || '',
+        expiryDate: initialData.expiryDate || initialData.expiry_date || '',
+        manufacturer: initialData.manufacturer || '',
+        storageInstructions: initialData.storageInstructions || '',
         notes: initialData.notes || '',
       });
     } else {
-      // Generate unique mock ID
-      const randomSuffix = Math.floor(100 + Math.random() * 900);
-      setFormData({
-        name: '',
-        genericName: '',
-        brandName: '',
-        sku: `MED-${randomSuffix}`,
-        hsnCode: '',
-        category: 'Tablets',
-        dosageForm: 'Tablet',
-        strength: '500mg',
-        unit: 'Strip',
-        packSize: '10',
-        batchNumber: `BT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`,
-        stockQuantity: '100',
-        freeQuantity: '0',
-        minimumStock: '20',
-        purchasePrice: '4.50',
-        mrp: '6.00',
-        sellingPrice: '6.00',
-        cgstPercent: '0',
-        sgstPercent: '0',
-        igstPercent: '5',
-        manufacturingDate: '2026-01-15',
-        expiryDate: '2028-06-30',
-        supplierId: 'SUP-001',
-        invoiceNumber: `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        storageInstructions: 'Store below 25°C in a dry place protected from light',
-        notes: '',
-      });
+      setFormData(EMPTY_FORM);
+      setUnits(null);
+      setTxnId(newTxnId());
+      setAllowDuplicate(false);
     }
+    setSubmitError('');
     setErrors({});
   }, [initialData, isOpen]);
 
   if (!isOpen) return null;
 
+  const packSize = Math.max(1, Math.floor(Number(formData.packSize) || 1));
+  const freeUnits = Number(formData.freeQuantity) || 0;
+  const hasStock = (units || 0) + freeUnits > 0 || Boolean(formData.batchNumber.trim());
+  // A medicine with several batches is edited batch by batch (Inventory > Edit / Adjust).
+  const multiBatch = isEdit && (initialData.batches?.length || 0) > 1;
+  const query = formData.name.trim().toLowerCase();
+  const matches = !isEdit && query.length >= 2
+    ? medicines.filter((m) => `${m.name} ${m.genericName || ''}`.toLowerCase().includes(query)).slice(0, 5)
+    : [];
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: null }));
+    setSubmitError('');
+    if (errors[name] || errors.batch) {
+      setErrors((prev) => ({ ...prev, [name]: null, batch: null }));
     }
   };
 
@@ -124,97 +107,91 @@ export default function AddMedicineDrawer({
 
     if (!formData.name.trim()) newErrors.name = 'Medicine name is required';
     if (!formData.category) newErrors.category = 'Category is required';
-    if (!formData.batchNumber.trim()) newErrors.batchNumber = 'Batch number is required';
-
-    const stock = Number(formData.stockQuantity);
-    if (formData.stockQuantity === '' || isNaN(stock) || stock < 0) {
-      newErrors.stockQuantity = 'Enter a valid stock quantity (0 or greater)';
-    }
 
     const minStock = Number(formData.minimumStock);
     if (formData.minimumStock === '' || isNaN(minStock) || minStock < 0) {
       newErrors.minimumStock = 'Enter a valid minimum threshold';
     }
 
-    const sellPrice = Number(formData.sellingPrice);
-    if (formData.sellingPrice === '' || isNaN(sellPrice) || sellPrice <= 0) {
-      newErrors.sellingPrice = 'Enter a valid selling price greater than 0';
-    }
-
-    if (formData.manufacturingDate && formData.expiryDate) {
-      const mfg = new Date(formData.manufacturingDate);
-      const exp = new Date(formData.expiryDate);
-      if (exp <= mfg) {
-        newErrors.expiryDate = 'Expiry date must be later than manufacturing date';
+    if (isEdit) {
+      if (!formData.batchNumber.trim()) newErrors.batchNumber = 'Batch number is required';
+      const stock = Number(formData.stockQuantity);
+      if (formData.stockQuantity === '' || isNaN(stock) || stock < 0) {
+        newErrors.stockQuantity = 'Enter a valid stock quantity (0 or greater)';
       }
+      const sellPrice = Number(formData.sellingPrice);
+      if (formData.sellingPrice === '' || isNaN(sellPrice) || sellPrice <= 0) {
+        newErrors.sellingPrice = 'Enter a valid selling price greater than 0';
+      } else if (Number(formData.mrp) > 0 && sellPrice > Number(formData.mrp)) {
+        newErrors.sellingPrice = "Selling price can't be above the MRP";
+      }
+    } else if (hasStock) {
+      if (!formData.batchNumber.trim()) newErrors.batchNumber = 'Batch number is required';
+      if (!((units || 0) + freeUnits > 0)) newErrors.quantity = 'Enter the quantity received';
+      const problem = batchProblem(formData);
+      if (problem) newErrors.batch = problem;
     }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (isSaving || !validate()) return;
 
-    const stock = Number(formData.stockQuantity);
-    const freeStock = Number(formData.freeQuantity) || 0;
-    const minStock = Number(formData.minimumStock);
-    const sellPrice = Number(formData.sellingPrice);
-    const purchPrice = Number(formData.purchasePrice) || (sellPrice * 0.7);
-    const mrpPrice = Number(formData.mrp) || sellPrice;
-    const pack = Number(formData.packSize) || 10;
-    const cgst = Number(formData.cgstPercent) || 0;
-    const sgst = Number(formData.sgstPercent) || 0;
-    const igst = Number(formData.igstPercent) || 0;
-
-    // Calculate status
-    let status = 'In Stock';
-    const expDate = new Date(formData.expiryDate);
-    const today = new Date();
-    if (expDate < today) {
-      status = 'Expired';
-    } else if (stock + freeStock === 0) {
-      status = 'Out of Stock';
-    } else if (stock + freeStock <= minStock) {
-      status = 'Low Stock';
+    let record;
+    if (isEdit) {
+      const number = (v) => (v === '' ? undefined : Number(v));
+      const changed = (field, original) => String(formData[field]) !== String(original ?? 0);
+      record = {
+        ...formData,
+        id: initialData.id,
+        packSize,
+        // Only send quantities that were changed: they overwrite a batch, not add to it.
+        stockQuantity: !multiBatch && changed('stockQuantity', initialData.stockQuantity ?? initialData.stock_qty)
+          ? Number(formData.stockQuantity) : undefined,
+        freeQuantity: !multiBatch && changed('freeQuantity', initialData.freeQuantity ?? initialData.free_qty)
+          ? Number(formData.freeQuantity) || 0 : undefined,
+        batchNumber: multiBatch ? undefined : formData.batchNumber,
+        minimumStock: Number(formData.minimumStock),
+        purchasePrice: number(formData.purchasePrice),
+        mrp: number(formData.mrp),
+        sellingPrice: number(formData.sellingPrice),
+        cgstPercent: Number(formData.cgstPercent) || 0,
+        sgstPercent: Number(formData.sgstPercent) || 0,
+        igstPercent: Number(formData.igstPercent) || 0,
+      };
+      delete record.gstPercent;
+      if (multiBatch) {
+        // The server writes these onto one batch, so they are changed per batch from Inventory.
+        BATCH_FIELDS.forEach((field) => delete record[field]);
+      }
+    } else {
+      record = {
+        ...formData,
+        packSize,
+        sellingPrice: formData.sellingPrice || formData.mrp,
+        stockQuantity: units || 0,
+        freeQuantity: freeUnits,
+        minimumStock: Number(formData.minimumStock),
+        gstRate: formData.gstPercent,
+        gstPercent: undefined,
+        clientTxnId: txnId,
+        allowDuplicate,
+      };
     }
 
-    const medicineRecord = {
-      id: isEdit ? initialData.id : (formData.sku || `MED-${Date.now().toString().slice(-4)}`),
-      name: formData.name,
-      genericName: formData.genericName || formData.name,
-      brandName: formData.brandName || formData.name,
-      sku: formData.sku || (isEdit ? initialData.sku : `MED-${Date.now().toString().slice(-4)}`),
-      hsnCode: formData.hsnCode || '',
-      category: formData.category,
-      dosageForm: formData.dosageForm,
-      strength: formData.strength,
-      unit: formData.unit,
-      packSize: pack,
-      batchNumber: formData.batchNumber,
-      stockQuantity: stock,
-      freeQuantity: freeStock,
-      minimumStock: minStock,
-      purchasePrice: purchPrice,
-      mrp: mrpPrice,
-      sellingPrice: sellPrice,
-      cgstPercent: cgst,
-      sgstPercent: sgst,
-      igstPercent: igst,
-      manufacturingDate: formData.manufacturingDate,
-      expiryDate: formData.expiryDate,
-      supplierId: formData.supplierId,
-      supplier: initialSuppliers.find((s) => s.id === formData.supplierId)?.name || 'Direct Supplier',
-      invoiceNumber: formData.invoiceNumber,
-      storageInstructions: formData.storageInstructions,
-      notes: formData.notes,
-      status: status,
-      image: isEdit && initialData.image ? initialData.image : null,
-    };
-
-    onSave(medicineRecord);
-    onClose();
+    setIsSaving(true);
+    setSubmitError('');
+    try {
+      await onSave(record);
+      onClose();
+    } catch (err) {
+      setSubmitError(err.message || 'Could not save the medicine.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -282,6 +259,39 @@ export default function AddMedicineDrawer({
                       <AlertCircle className="w-3 h-3" /> {errors.name}
                     </p>
                   )}
+                  {matches.length > 0 && (
+                    <div className="mt-1.5 border border-amber-200 bg-amber-50/50 rounded-lg p-2 space-y-1">
+                      <p className="text-[11px] font-semibold text-amber-800">
+                        Already in inventory. Add stock to it instead of creating it again:
+                      </p>
+                      {matches.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => onUseExisting?.(m)}
+                          disabled={!onUseExisting}
+                          className="w-full text-left text-[11px] px-2 py-1 rounded-md bg-white border border-slate-200 hover:border-[#087E80] flex justify-between gap-2"
+                        >
+                          <span className="font-semibold text-slate-800 truncate">
+                            {m.name} {m.strength} · {m.dosageForm}
+                          </span>
+                          <span className="text-[#087E80] font-semibold shrink-0">Add stock →</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Manufacturer</label>
+                  <input
+                    type="text"
+                    name="manufacturer"
+                    value={formData.manufacturer}
+                    onChange={handleChange}
+                    disabled={isEdit}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] disabled:bg-slate-50"
+                  />
                 </div>
 
                 <div>
@@ -315,7 +325,7 @@ export default function AddMedicineDrawer({
                     name="sku"
                     value={formData.sku}
                     onChange={handleChange}
-                    placeholder="e.g. MED-012"
+                    placeholder="Optional"
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-slate-50/60 font-mono text-slate-700"
                   />
                 </div>
@@ -434,6 +444,7 @@ export default function AddMedicineDrawer({
                   </label>
                   <input
                     type="text"
+                    disabled={multiBatch}
                     name="batchNumber"
                     value={formData.batchNumber}
                     onChange={handleChange}
@@ -447,6 +458,7 @@ export default function AddMedicineDrawer({
                   )}
                 </div>
 
+                {isEdit ? (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Initial Stock Quantity <span className="text-rose-500">*</span>
@@ -454,6 +466,7 @@ export default function AddMedicineDrawer({
                   <input
                     type="number"
                     name="stockQuantity"
+                    disabled={multiBatch}
                     value={formData.stockQuantity}
                     onChange={handleChange}
                     min="0"
@@ -466,12 +479,25 @@ export default function AddMedicineDrawer({
                     <p className="text-[11px] text-rose-500 mt-1">{errors.stockQuantity}</p>
                   )}
                 </div>
+                ) : (
+                  <div className="sm:col-span-2">
+                    <PackUnitQuantityInput
+                      packSize={packSize}
+                      dosageForm={formData.dosageForm}
+                      units={units}
+                      onChange={setUnits}
+                      label="Quantity Received"
+                    />
+                    {errors.quantity && <p className="text-[11px] text-rose-500 mt-1">{errors.quantity}</p>}
+                  </div>
+                )}
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Free Quantity</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Free Quantity (units)</label>
                   <input
                     type="number"
                     name="freeQuantity"
+                    disabled={multiBatch}
                     value={formData.freeQuantity}
                     onChange={handleChange}
                     min="0"
@@ -502,7 +528,7 @@ export default function AddMedicineDrawer({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Selling Price (₹) <span className="text-rose-500">*</span>
+                    Selling Price per Pack (₹) {isEdit && <span className="text-rose-500">*</span>}
                   </label>
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-xs text-slate-400">₹</span>
@@ -510,9 +536,10 @@ export default function AddMedicineDrawer({
                       type="number"
                       step="0.01"
                       name="sellingPrice"
+                      disabled={multiBatch}
                       value={formData.sellingPrice}
                       onChange={handleChange}
-                      placeholder="0.00"
+                      placeholder={isEdit ? '0.00' : 'Same as MRP'}
                       className={`w-full text-xs pl-7 pr-3 py-2 border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] ${
                         errors.sellingPrice ? 'border-rose-400 bg-rose-50/30' : 'border-slate-200'
                       }`}
@@ -524,13 +551,14 @@ export default function AddMedicineDrawer({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">MRP (₹)</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">MRP per Pack (₹) {!isEdit && <span className="text-rose-500">*</span>}</label>
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-xs text-slate-400">₹</span>
                     <input
                       type="number"
                       step="0.01"
                       name="mrp"
+                      disabled={multiBatch}
                       value={formData.mrp}
                       onChange={handleChange}
                       placeholder="0.00"
@@ -540,27 +568,31 @@ export default function AddMedicineDrawer({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Purchase Price (₹)</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Purchase Price per Pack (₹)</label>
                   <div className="relative">
                     <span className="absolute left-3 top-2 text-xs text-slate-400">₹</span>
                     <input
                       type="number"
                       step="0.01"
                       name="purchasePrice"
+                      disabled={multiBatch}
                       value={formData.purchasePrice}
                       onChange={handleChange}
-                      placeholder="Cost price"
+                      placeholder="Leave empty if unknown"
                       className="w-full text-xs pl-7 pr-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                     />
                   </div>
                 </div>
 
+                {isEdit ? (
+                  <>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">CGST (%)</label>
                   <input
                     type="number"
                     step="0.01"
                     name="cgstPercent"
+                    disabled={multiBatch}
                     value={formData.cgstPercent}
                     onChange={handleChange}
                     placeholder="0.00"
@@ -574,6 +606,7 @@ export default function AddMedicineDrawer({
                     type="number"
                     step="0.01"
                     name="sgstPercent"
+                    disabled={multiBatch}
                     value={formData.sgstPercent}
                     onChange={handleChange}
                     placeholder="0.00"
@@ -587,18 +620,37 @@ export default function AddMedicineDrawer({
                     type="number"
                     step="0.01"
                     name="igstPercent"
+                    disabled={multiBatch}
                     value={formData.igstPercent}
                     onChange={handleChange}
                     placeholder="0.00"
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
                 </div>
+                  </>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">GST (%)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="100"
+                      name="gstPercent"
+                      value={formData.gstPercent}
+                      onChange={handleChange}
+                      placeholder="0"
+                      className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Manufacturing Date</label>
                   <input
                     type="date"
                     name="manufacturingDate"
+                    disabled={multiBatch}
                     value={formData.manufacturingDate}
                     onChange={handleChange}
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
@@ -612,6 +664,7 @@ export default function AddMedicineDrawer({
                   <input
                     type="date"
                     name="expiryDate"
+                    disabled={multiBatch}
                     value={formData.expiryDate}
                     onChange={handleChange}
                     className={`w-full text-xs px-3 py-2 border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] ${
@@ -624,46 +677,62 @@ export default function AddMedicineDrawer({
                     </p>
                   )}
                 </div>
+
+                {!isEdit && (
+                  <div className="sm:col-span-2">
+                    <StockValueSummary
+                      units={units}
+                      freeUnits={freeUnits}
+                      packSize={packSize}
+                      purchasePrice={formData.purchasePrice}
+                      mrp={formData.mrp}
+                      gstPercent={formData.gstPercent}
+                    />
+                  </div>
+                )}
+                {multiBatch && (
+                  <p className="sm:col-span-2 text-[11px] text-slate-500">
+                    This medicine has {initialData.batches.length} batches. Change stock, prices and expiry from
+                    Inventory, per batch.
+                  </p>
+                )}
               </div>
             </div>
 
             {/* Section 3: Supplier Information */}
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3 flex items-center gap-1.5 pb-1 border-b border-slate-100">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#087E80]"></span>
-                Supplier Information
-              </h4>
+            {!isEdit && (
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider mb-3 flex items-center gap-1.5 pb-1 border-b border-slate-100">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#087E80]"></span>
+                  Supplier & Purchase Bill (optional)
+                </h4>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Supplier</label>
-                  <select
-                    name="supplierId"
-                    value={formData.supplierId}
-                    onChange={handleChange}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] bg-white"
-                  >
-                    {initialSuppliers.map((sup) => (
-                      <option key={sup.id} value={sup.id}>
-                        {sup.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Supplier</label>
+                    <input
+                      type="text"
+                      name="supplierName"
+                      value={formData.supplierName}
+                      onChange={handleChange}
+                      className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    />
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Invoice / Ref Number</label>
-                  <input
-                    type="text"
-                    name="invoiceNumber"
-                    value={formData.invoiceNumber}
-                    onChange={handleChange}
-                    placeholder="e.g. INV-2026-904"
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                  />
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Purchase Bill Number</label>
+                    <input
+                      type="text"
+                      name="invoiceNumber"
+                      value={formData.invoiceNumber}
+                      onChange={handleChange}
+                      placeholder="Empty = Manual Entry"
+                      className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Section 4: Storage & Notes */}
             <div>
@@ -674,19 +743,19 @@ export default function AddMedicineDrawer({
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Storage Instructions</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{isEdit ? 'Storage Instructions' : 'Rack / Shelf Location'}</label>
                   <input
                     type="text"
-                    name="storageInstructions"
-                    value={formData.storageInstructions}
+                    name={isEdit ? 'storageInstructions' : 'rackLocation'}
+                    value={isEdit ? formData.storageInstructions : formData.rackLocation}
                     onChange={handleChange}
-                    placeholder="e.g. Store below 25°C in a dry place"
+                    placeholder={isEdit ? 'e.g. Store below 25°C in a dry place' : 'e.g. Shelf A-1'}
                     className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Clinical / Handling Notes</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{isEdit ? 'Clinical / Handling Notes' : 'Remarks'}</label>
                   <textarea
                     name="notes"
                     value={formData.notes}
@@ -700,6 +769,20 @@ export default function AddMedicineDrawer({
             </div>
           </form>
 
+          {(submitError || errors.batch) && (
+            <div className="px-6 py-2 border-t border-rose-200 bg-rose-50 text-[11px] text-rose-700 space-y-1">
+              <p className="flex items-center gap-1 font-semibold">
+                <AlertCircle className="w-3 h-3 shrink-0" /> {submitError || errors.batch}
+              </p>
+              {submitError.includes('already exists') && (
+                <label className="flex items-center gap-1.5 text-slate-700">
+                  <input type="checkbox" checked={allowDuplicate} onChange={(e) => setAllowDuplicate(e.target.checked)} />
+                  Create a separate record anyway
+                </label>
+              )}
+            </div>
+          )}
+
           {/* Footer Actions */}
           <div className="p-4 px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
             <button
@@ -712,10 +795,11 @@ export default function AddMedicineDrawer({
             <button
               type="submit"
               form="medicine-form"
-              className="px-5 py-2 text-xs font-semibold text-white bg-[#087E80] hover:bg-[#066567] rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+              disabled={isSaving}
+              className="px-5 py-2 text-xs font-semibold text-white bg-[#087E80] hover:bg-[#066567] rounded-lg shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
-              {isEdit ? 'Update Medicine' : 'Save Medicine'}
+              {isSaving ? 'Saving...' : isEdit ? 'Update Medicine' : 'Save Medicine'}
             </button>
           </div>
         </div>

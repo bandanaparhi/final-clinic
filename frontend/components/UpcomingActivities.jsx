@@ -3,10 +3,10 @@
 import React from 'react';
 import Link from 'next/link';
 import { Clock, ArrowRight, Calendar, UserCheck } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useClinicData } from '@/context/AppContext';
 
 export default function UpcomingActivities() {
-  const { upcomingActivities, jobs } = useApp();
+  const { upcomingActivities, jobs } = useClinicData();
 
   // Combine or format upcoming activities from backend appointments/activities
   const rawList =

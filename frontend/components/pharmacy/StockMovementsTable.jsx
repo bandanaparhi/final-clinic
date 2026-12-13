@@ -153,6 +153,9 @@ export default function StockMovementsTable({
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       {getMovementBadge(m.type, m.quantity)}
+                      {m.source && (
+                        <span className="block mt-0.5 text-[10px] font-semibold text-slate-500">{m.source}</span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-center">
                       <span

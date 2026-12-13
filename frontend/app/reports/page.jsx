@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { onClinicDataChange } from '@/services/realtime';
 import DashboardLayout from '@/components/DashboardLayout';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 import {
   BarChart3,
   TrendingUp,
@@ -19,15 +20,7 @@ import {
 } from 'lucide-react';
 
 import ReportFilters from '@/components/reports/ReportFilters';
-import OverviewTab from '@/components/reports/OverviewTab';
-import FinancialTab from '@/components/reports/FinancialTab';
-import PatientTab from '@/components/reports/PatientTab';
-import AppointmentTab from '@/components/reports/AppointmentTab';
-import PharmacyTab from '@/components/reports/PharmacyTab';
-import InventoryTab from '@/components/reports/InventoryTab';
-import DoctorPerformanceTab from '@/components/reports/DoctorPerformanceTab';
 import ReportExportModal from '@/components/reports/ReportExportModal';
-import InvoiceDetailsDrawer from '@/components/billing/InvoiceDetailsDrawer';
 
 import {
   getReportFilters,
@@ -39,9 +32,20 @@ import {
   getDoctorPerformanceReports,
   getCachedData,
 } from '@/services/api';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const OverviewTab = dynamic(() => import('@/components/reports/OverviewTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const FinancialTab = dynamic(() => import('@/components/reports/FinancialTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const PatientTab = dynamic(() => import('@/components/reports/PatientTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const AppointmentTab = dynamic(() => import('@/components/reports/AppointmentTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const PharmacyTab = dynamic(() => import('@/components/reports/PharmacyTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const InventoryTab = dynamic(() => import('@/components/reports/InventoryTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const DoctorPerformanceTab = dynamic(() => import('@/components/reports/DoctorPerformanceTab'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const InvoiceDetailsDrawer = dynamic(() => import('@/components/billing/InvoiceDetailsDrawer'), { ssr: false, loading: () => null });
 
 export default function ReportsPage() {
-  const { user, role, hasRole } = useApp();
+  const { user, role, hasRole } = useAuth();
 
   const [activeTab, setActiveTab] = useState('overview');
   const [filterOptions, setFilterOptions] = useState(() => (typeof window !== 'undefined' ? getCachedData('reports:filters') : null) || {});
@@ -126,6 +130,8 @@ export default function ReportsPage() {
 
   useEffect(() => {
     fetchReportData();
+    // New sales, payments and stock changes refresh the open report (no polling).
+    return onClinicDataChange(() => fetchReportData());
   }, [fetchReportData]);
 
   // Handle Filter Changes

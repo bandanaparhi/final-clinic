@@ -3,10 +3,11 @@
 import React from 'react';
 import Link from 'next/link';
 import { AlertTriangle, ArrowRight, Package } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useClinicData } from '@/context/AppContext';
 
 export default function LowStockAlerts() {
-  const { stockAlerts, user } = useApp();
+  const { user } = useAuth();
+  const { stockAlerts } = useClinicData();
   const roleSlug = (user?.role || '').toLowerCase();
 
   if (roleSlug === 'receptionist') return null;

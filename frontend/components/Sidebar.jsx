@@ -33,22 +33,13 @@ import {
   AlertCircle,
   User as UserIcon,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useUI } from '@/context/AppContext';
 
 export default function Sidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const {
-    user,
-    logout,
-    hasPermission,
-    isSidebarCollapsed,
-    isMobileSidebarOpen,
-    closeMobileSidebar,
-    toggleSidebar,
-    activeBranch,
-    latestFollowUp,
-  } = useApp();
+  const { user, logout, hasPermission } = useAuth();
+  const { isSidebarCollapsed, isMobileSidebarOpen, closeMobileSidebar, toggleSidebar, activeBranch, latestFollowUp } = useUI();
 
   const isCollapsed = isSidebarCollapsed && !isMobileSidebarOpen;
   const roleSlug = (user?.role || '').toLowerCase();

@@ -4,11 +4,12 @@ import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Plus, Calendar, Clock, UserCheck, Stethoscope } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI, useClinicData } from '@/context/AppContext';
 
 export default function ScheduleTable() {
   const router = useRouter();
-  const { jobs, searchQuery } = useApp();
+  const { searchQuery } = useUI();
+  const { jobs } = useClinicData();
 
   // Filter jobs by search query with complete null safety
   const filteredJobs = (jobs || []).filter((job) => {

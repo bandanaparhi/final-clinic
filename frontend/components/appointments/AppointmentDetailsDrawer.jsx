@@ -331,16 +331,18 @@ export default function AppointmentDetailsDrawer({
                 </button>
               )}
 
-              <button
-                onClick={() => {
-                  onEdit(appointment);
-                  onClose();
-                }}
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-semibold text-xs shadow-xs transition-colors"
-              >
-                <Pen className="w-3.5 h-3.5" />
-                <span>Edit</span>
-              </button>
+              {onEdit && (
+                <button
+                  onClick={() => {
+                    onEdit(appointment);
+                    onClose();
+                  }}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white font-semibold text-xs shadow-xs transition-colors"
+                >
+                  <Pen className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              )}
 
               <button
                 onClick={() => {

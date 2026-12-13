@@ -36,6 +36,7 @@ import {
   updateUserAccount,
 } from '@/services/api';
 
+import { onClinicDataChange } from '@/services/realtime';
 export default function DoctorDashboardView({ user }) {
   const router = useRouter();
   const [appointments, setAppointments] = useState([]);
@@ -244,34 +245,17 @@ export default function DoctorDashboardView({ user }) {
   useEffect(() => {
     fetchDoctorAppointments();
 
-    const handleRealtime = () => {
-      fetchDoctorAppointments(true);
-    };
+    // Pushed on every change anywhere: no polling needed.
+    const unsubscribe = onClinicDataChange(() => fetchDoctorAppointments(true));
 
-    window.addEventListener('clinic:appointment_created', handleRealtime);
-    window.addEventListener('clinic:appointment_updated', handleRealtime);
-    window.addEventListener('clinic:appointment_deleted', handleRealtime);
-    window.addEventListener('clinic:consultation_saved', handleRealtime);
-
-    // SSE handles normal updates; keep a low-frequency foreground fallback.
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') fetchDoctorAppointments();
-    }, 30000);
-
-    const handleFocus = () => {
+    const handleVisible = () => {
       if (document.visibilityState === 'visible') fetchDoctorAppointments();
     };
-    window.addEventListener('focus', handleFocus);
-    document.addEventListener('visibilitychange', handleFocus);
+    document.addEventListener('visibilitychange', handleVisible);
 
     return () => {
-      window.removeEventListener('clinic:appointment_created', handleRealtime);
-      window.removeEventListener('clinic:appointment_updated', handleRealtime);
-      window.removeEventListener('clinic:appointment_deleted', handleRealtime);
-      window.removeEventListener('clinic:consultation_saved', handleRealtime);
-      clearInterval(interval);
-      window.removeEventListener('focus', handleFocus);
-      document.removeEventListener('visibilitychange', handleFocus);
+      unsubscribe();
+      document.removeEventListener('visibilitychange', handleVisible);
     };
   }, [fetchDoctorAppointments]);
 

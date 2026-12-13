@@ -5,16 +5,12 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
 import KPICards from '@/components/KPICards';
-import DoctorRevenueChart from '@/components/revenue/DoctorRevenueChart';
-import MedicineRevenueChart from '@/components/revenue/MedicineRevenueChart';
-import ServiceRevenueChart from '@/components/revenue/ServiceRevenueChart';
 import ScheduleTable from '@/components/ScheduleTable';
-import JobDistributionChart from '@/components/JobDistributionChart';
 import UpcomingActivities from '@/components/UpcomingActivities';
 import LowStockAlerts from '@/components/LowStockAlerts';
 import NearExpiryAlerts from '@/components/NearExpiryAlerts';
-import DoctorDashboardView from '@/components/dashboard/DoctorDashboardView';
-import { useApp } from '@/context/AppContext';
+import QuickActions from '@/components/dashboard/QuickActions';
+import { useAuth, useClinicData } from '@/context/AppContext';
 import {
   ShieldCheck,
   Stethoscope,
@@ -30,14 +26,80 @@ import {
   PackagePlus,
   Receipt,
   X,
+  RefreshCw,
+  CloudOff,
 } from 'lucide-react';
+import dynamic from 'next/dynamic';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const DoctorRevenueChart = dynamic(() => import('@/components/revenue/DoctorRevenueChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const MedicineRevenueChart = dynamic(() => import('@/components/revenue/MedicineRevenueChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const ServiceRevenueChart = dynamic(() => import('@/components/revenue/ServiceRevenueChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const JobDistributionChart = dynamic(() => import('@/components/JobDistributionChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const DoctorDashboardView = dynamic(() => import('@/components/dashboard/DoctorDashboardView'), { ssr: false, loading: () => null });
+
+function formatSyncAge(ts) {
+  if (!ts) return '';
+  const secs = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (secs < 60) return 'just now';
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} h ago`;
+  return new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+/** Small status pill: is what's on screen confirmed against the database? */
+function DashboardSyncBadge({ sync, onRetry }) {
+  const [, forceTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => forceTick((n) => n + 1), 30000);
+    return () => clearInterval(id);
+  }, []);
+  if (!sync || sync.status === 'idle') return null;
+
+  if (sync.status === 'syncing') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700" role="status">
+        <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
+        {sync.fromCache && sync.lastSyncedAt
+          ? `Showing saved data from ${formatSyncAge(sync.lastSyncedAt)} · updating…`
+          : 'Updating…'}
+      </span>
+    );
+  }
+  if (sync.status === 'error') {
+    return (
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-800 hover:text-amber-950 cursor-pointer"
+        title="Retry loading the latest data"
+      >
+        <CloudOff className="w-3.5 h-3.5" />
+        {sync.lastSyncedAt
+          ? `Couldn't refresh · showing data from ${formatSyncAge(sync.lastSyncedAt)} · Retry`
+          : "Couldn't load the latest data · Retry"}
+      </button>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800" role="status">
+      <CheckCircle2 className="w-3.5 h-3.5" />
+      Up to date · {formatSyncAge(sync.lastSyncedAt)}
+    </span>
+  );
+}
 
 function DashboardContent() {
-  const { user, hasPermission, refreshDashboardData } = useApp();
+  const { user, hasPermission } = useAuth();
+  const { refreshDashboardData, dashboardSync } = useClinicData();
 
+  // Re-check on every visit. Cheap: the server's cache is always current (cleared on
+  // each write), and saved/cached data is already on screen while this runs.
   useEffect(() => {
     if (typeof refreshDashboardData === 'function') {
-      refreshDashboardData(true);
+      refreshDashboardData();
     }
   }, [refreshDashboardData]);
 
@@ -47,58 +109,6 @@ function DashboardContent() {
   const bookedParam = searchParams?.get('booked') === 'true';
   const patientNameParam = searchParams?.get('patientName');
   const [showBookedAlert, setShowBookedAlert] = useState(true);
-
-  // Role metadata banner
-  const getRoleHeader = () => {
-    switch (role) {
-      case 'doctor':
-        return {
-          title: `Dr. ${user?.full_name?.replace('Dr. ', '') || 'Clinician'} — OPD Console`,
-          subtitle: 'Active consultation queue, clinical triage and electronic prescription hub.',
-          icon: Stethoscope,
-          color: 'text-teal-700 bg-teal-50 border-teal-200',
-        };
-      case 'pharmacist':
-        return {
-          title: 'Pharmacy Dispensing & Inventory Roster',
-          subtitle: 'FEFO batch dispensing, inventory replenishment, and expiry risk monitoring.',
-          icon: Pill,
-          color: 'text-amber-700 bg-amber-50 border-amber-200',
-        };
-      case 'receptionist':
-        return {
-          title: 'Front Desk OPD Token & Appointment Desk',
-          subtitle: 'Patient registration, real-time doctor availability and walk-in scheduling.',
-          icon: UserCheck,
-          color: 'text-blue-700 bg-blue-50 border-blue-200',
-        };
-      case 'billing_staff':
-        return {
-          title: 'Cashier Desk & Invoices Ledger',
-          subtitle: 'Daily collections, GST tax invoices, pending receivables and payments.',
-          icon: CreditCard,
-          color: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-        };
-      case 'clinic_admin':
-        return {
-          title: 'Clinic Operations & Administration',
-          subtitle: 'Complete departmental overview, staff scheduling, and facility utilization.',
-          icon: Building2,
-          color: 'text-indigo-700 bg-indigo-50 border-indigo-200',
-        };
-      case 'super_admin':
-      default:
-        return {
-          title: 'Executive Healthcare Administration',
-          subtitle: 'Multi-departmental telemetry, financial performance and RBAC security monitoring.',
-          icon: ShieldCheck,
-          color: 'text-rose-700 bg-rose-50 border-rose-200',
-        };
-    }
-  };
-
-  const headerInfo = getRoleHeader();
-  const HeaderIcon = headerInfo.icon;
 
   return (
     <DashboardLayout title="Clinical Dashboard">
@@ -139,97 +149,17 @@ function DashboardContent() {
           </div>
         )}
 
-        {/* Role-Specific Operational Greeting Banner */}
-        <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={`w-11 h-11 rounded-xl flex items-center justify-center border shrink-0 ${headerInfo.color}`}>
-              <HeaderIcon className="w-6 h-6" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-black text-black leading-tight">
-                  {headerInfo.title}
-                </h2>
-                <span className="text-xs font-black px-2 py-0.5 rounded border capitalize bg-slate-200 text-black border-slate-300">
-                  {user?.role_name || user?.role || 'Staff'}
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm font-bold text-slate-800 mt-1">{headerInfo.subtitle}</p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 flex-wrap">
-            {role === 'doctor' ? (
-              <>
-                <Link
-                  href="/consultation"
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#087E80] hover:bg-[#06696B] active:bg-[#055657] text-white text-xs sm:text-sm font-black shadow-sm transition-all"
-                >
-                  <Stethoscope className="w-4 h-4 stroke-[2.5]" />
-                  <span>Start Consultation</span>
-                </Link>
-                <Link
-                  href="/appointments"
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs sm:text-sm font-black transition-colors"
-                >
-                  <Calendar className="w-4 h-4 text-black stroke-[2.5]" />
-                  <span>My Appointments</span>
-                </Link>
-              </>
-            ) : role === 'pharmacist' ? (
-              <>
-                <Link
-                  href="/invoices/new"
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs sm:text-sm font-black shadow-sm transition-colors"
-                  title="Create patient invoice or prescription bill"
-                >
-                  <Receipt className="w-4 h-4 stroke-[2.5]" />
-                  <span>Create Invoice</span>
-                </Link>
-                <Link
-                  href="/pharmacy?tab=dispense"
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs sm:text-sm font-black transition-colors"
-                >
-                  <Pill className="w-4 h-4 text-black stroke-[2.5]" />
-                  <span>Dispense Medicine (POS)</span>
-                </Link>
-                <Link
-                  href="/inventory"
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-black text-xs sm:text-sm font-black transition-colors"
-                >
-                  <PackagePlus className="w-4 h-4 text-black stroke-[2.5]" />
-                  <span>Stock Management</span>
-                </Link>
-              </>
-            ) : (
-              <>
-                {hasPermission('users:create') && (
-                  <Link
-                    href="/users?create=true"
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs sm:text-sm font-black shadow-sm transition-colors"
-                    title="Create staff or clinician account"
-                  >
-                    <UserPlus className="w-4 h-4 stroke-[2.5]" />
-                    <span>Create User</span>
-                  </Link>
-                )}
-                {hasPermission('appointments:create') && (
-                  <Link
-                    href="/appointments/new"
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-black shadow-sm transition-colors ${
-                      hasPermission('users:create')
-                        ? 'border border-slate-300 bg-white hover:bg-slate-100 text-black'
-                        : 'bg-[#087E80] hover:bg-[#06696B] text-white'
-                    }`}
-                  >
-                    <Plus className="w-4 h-4 stroke-[3]" />
-                    <span>Book Appointment</span>
-                  </Link>
-                )}
-              </>
-            )}
-          </div>
-        </div>
+        {/* Role-specific shortcuts (replaces the old greeting banner) */}
+        <QuickActions
+          user={user}
+          role={role}
+          hasPermission={hasPermission}
+          statusSlot={
+            role !== 'doctor' ? (
+              <DashboardSyncBadge sync={dashboardSync} onRetry={() => refreshDashboardData(true)} />
+            ) : null
+          }
+        />
 
         {/* Conditional View: Doctor OPD Console vs Executive Dashboard */}
         {role === 'doctor' ? (
@@ -251,7 +181,7 @@ function DashboardContent() {
             <section aria-label="Row 2 Revenue Overview" className="w-full">
               <div
                 className={`grid grid-cols-1 ${
-                  role === 'receptionist' ? 'md:grid-cols-2' : 'md:grid-cols-3'
+                  role === 'receptionist' ? 'md:grid-cols-2' : 'md:grid-cols-2 xl:grid-cols-3'
                 } gap-2.5 sm:gap-3 items-stretch w-full`}
               >
                 <DoctorRevenueChart />

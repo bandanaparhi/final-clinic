@@ -1,8 +1,36 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { X, PackagePlus, AlertCircle, ArrowDownRight, Layers } from 'lucide-react';
-import { initialSuppliers } from '@/data/mockSuppliers';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, PackagePlus, AlertCircle } from 'lucide-react';
+import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import StockValueSummary from '@/components/pharmacy/StockValueSummary';
+import { gstRatePercent, packUnitsText } from '@/services/pharmacyPricing';
+import { newTxnId, optionalNumber, findBatch, batchProblem } from '@/services/stockEntry';
+
+const EMPTY_FORM = {
+  medicineId: '', batchNumber: '', freeQuantity: '', expiryDate: '', manufacturingDate: '',
+  purchasePrice: '', mrp: '', sellingPrice: '', gstRate: '', supplierName: '', invoiceNumber: '', notes: '',
+};
+
+const INPUT =
+  'w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]';
+
+/** The GST rate of a medicine's latest batch, or '' when it has none recorded. */
+const usualGst = (med) => {
+  const last = (med?.batches || [])[(med?.batches?.length || 0) - 1];
+  return last ? String(gstRatePercent(last)) : '';
+};
+
+function Field({ label, required, className = '', children }) {
+  return (
+    <label className={`block text-xs font-medium text-slate-700 ${className}`}>
+      <span className="block mb-1">
+        {label} {required && <span className="text-rose-500">*</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
 
 export default function StockInDrawer({
   isOpen,
@@ -11,95 +39,91 @@ export default function StockInDrawer({
   selectedMedicineId = null,
   onSubmitStockIn,
 }) {
-  const [formData, setFormData] = useState({
-    medicineId: '',
-    batchNumber: '',
-    quantity: '50',
-    purchasePrice: '',
-    supplierId: 'SUP-001',
-    invoiceNumber: '',
-    stockInDate: '2026-10-26',
-    notes: 'Regular batch procurement',
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [units, setUnits] = useState(null);
+  const [search, setSearch] = useState('');
+  const [txnId, setTxnId] = useState('');
+  const [error, setError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const medicinesRef = useRef(medicines);
+  medicinesRef.current = medicines;
 
-  const [errors, setErrors] = useState({});
-
+  // Reset only when the drawer is opened, so a live data refresh keeps what was typed
+  // (and the same submission id).
   useEffect(() => {
-    if (isOpen) {
-      const activeMed = medicines.find((m) => m.id === selectedMedicineId) || medicines[0];
-      setFormData({
-        medicineId: activeMed ? activeMed.id : '',
-        batchNumber: activeMed ? `BT-2026-${Math.floor(1000 + Math.random() * 9000)}` : '',
-        quantity: '50',
-        purchasePrice: activeMed ? (activeMed.purchasePrice || activeMed.sellingPrice * 0.7).toFixed(2) : '5.00',
-        supplierId: activeMed ? activeMed.supplierId || 'SUP-001' : 'SUP-001',
-        invoiceNumber: `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        stockInDate: '2026-10-26',
-        notes: 'Replenishment order received in good condition',
-      });
-      setErrors({});
-    }
-  }, [isOpen, selectedMedicineId, medicines]);
+    if (!isOpen) return;
+    const med = medicinesRef.current.find((m) => m.id === selectedMedicineId);
+    setFormData({ ...EMPTY_FORM, medicineId: selectedMedicineId || '', gstRate: usualGst(med) });
+    setUnits(null);
+    setSearch('');
+    setTxnId(newTxnId());
+    setError('');
+  }, [isOpen, selectedMedicineId]);
 
   if (!isOpen) return null;
 
-  const currentMedicine = medicines.find((m) => m.id === formData.medicineId);
+  const medicine = medicines.find((m) => m.id === formData.medicineId);
+  const packSize = Math.max(1, Math.floor(Number(medicine?.packSize) || 1));
+  const batch = findBatch(medicine, formData.batchNumber);
+  const needsCost = !batch || !(Number(batch.purchase_price) > 0);
+  const needsExpiry = !batch || !batch.expiry_date;
+  const freeUnits = Number(formData.freeQuantity) || 0;
+  const query = search.trim().toLowerCase();
+  const options = medicines.filter(
+    (m) => m.id === formData.medicineId || `${m.name} ${m.genericName || ''} ${m.id}`.toLowerCase().includes(query)
+  );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => {
-      const updated = { ...prev, [name]: value };
-      if (name === 'medicineId') {
-        const med = medicines.find((m) => m.id === value);
-        if (med) {
-          updated.purchasePrice = (med.purchasePrice || med.sellingPrice * 0.7).toFixed(2);
-          updated.supplierId = med.supplierId || 'SUP-001';
-        }
-      }
-      return updated;
-    });
-    if (errors[name]) {
-      setErrors((prev) => ({ ...prev, [name]: null }));
-    }
+    setError('');
+    setFormData((prev) =>
+      name === 'medicineId'
+        ? { ...prev, medicineId: value, batchNumber: '', gstRate: usualGst(medicines.find((m) => m.id === value)) }
+        : { ...prev, [name]: value }
+    );
+    if (name === 'medicineId') setUnits(null);
   };
 
-  const validate = () => {
-    const newErrors = {};
-    if (!formData.medicineId) newErrors.medicineId = 'Please select a medicine';
-    if (!formData.batchNumber.trim()) newErrors.batchNumber = 'Batch number is required';
-
-    const qty = Number(formData.quantity);
-    if (!formData.quantity || isNaN(qty) || qty <= 0) {
-      newErrors.quantity = 'Quantity received must be greater than 0';
-    }
-
-    const price = Number(formData.purchasePrice);
-    if (formData.purchasePrice && (isNaN(price) || price < 0)) {
-      newErrors.purchasePrice = 'Enter a valid purchase price';
-    }
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
+  const problem = () => {
+    if (!medicine) return 'Please select a medicine.';
+    if (!formData.batchNumber.trim()) return 'Batch number is required.';
+    if (!((units || 0) + freeUnits > 0)) return 'Enter the quantity received.';
+    if (!batch) return batchProblem(formData);
+    return null;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (isSaving) return;
+    const invalid = problem();
+    if (invalid) return setError(invalid);
 
-    onSubmitStockIn({
-      medicineId: formData.medicineId,
-      medicineName: currentMedicine?.name || 'Medicine',
-      batchNumber: formData.batchNumber,
-      quantity: Number(formData.quantity),
-      purchasePrice: Number(formData.purchasePrice) || 0,
-      supplierId: formData.supplierId,
-      supplierName: initialSuppliers.find((s) => s.id === formData.supplierId)?.name || 'Supplier',
-      invoiceNumber: formData.invoiceNumber || `INV-${Date.now().toString().slice(-5)}`,
-      date: formData.stockInDate,
-      notes: formData.notes,
-    });
-
-    onClose();
+    setIsSaving(true);
+    try {
+      await onSubmitStockIn({
+        medicineId: medicine.id,
+        medicineName: medicine.name,
+        batchNumber: formData.batchNumber.trim(),
+        quantity: units || 0,
+        freeQuantity: freeUnits,
+        // An existing batch keeps its own expiry and prices: only fill what it lacks.
+        expiryDate: needsExpiry ? formData.expiryDate : undefined,
+        manufacturingDate: batch ? undefined : formData.manufacturingDate,
+        purchasePrice: needsCost ? optionalNumber(formData.purchasePrice) : undefined,
+        mrp: batch ? undefined : optionalNumber(formData.mrp),
+        sellingPrice: batch ? undefined : optionalNumber(formData.sellingPrice),
+        gstRate: batch ? undefined : optionalNumber(formData.gstRate),
+        supplierName: formData.supplierName.trim(),
+        invoiceNumber: formData.invoiceNumber.trim(),
+        notes: formData.notes.trim(),
+        clientTxnId: txnId,
+      });
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Could not record the stock.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -139,190 +163,130 @@ export default function StockInDrawer({
           {/* Form Content */}
           <form id="stock-in-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
             {/* Medicine Selection */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-700">
                 Select Medicine <span className="text-rose-500">*</span>
-              </label>
-              <select
-                name="medicineId"
-                value={formData.medicineId}
-                onChange={handleChange}
-                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] bg-white font-medium"
-              >
-                {medicines.map((med) => (
+              </span>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name, generic name or ID"
+                aria-label="Search medicines"
+                className={INPUT}
+              />
+              <select name="medicineId" value={formData.medicineId} onChange={handleChange} className={`${INPUT} font-medium`}>
+                <option value="">Choose a medicine ({options.length})</option>
+                {options.map((med) => (
                   <option key={med.id} value={med.id}>
-                    {med.name} ({med.category}) — Curr: {med.stockQuantity} {med.unit}s
+                    {med.name} {med.strength} ({med.category}) — {packUnitsText(med.stockQuantity, med.packSize, med.dosageForm)}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* Current Stock Banner */}
-            {currentMedicine && (
-              <div className="p-3 bg-slate-50 border border-slate-200/80 rounded-lg flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-slate-500">Current Stock:</span>{' '}
-                  <span className={`font-bold ${currentMedicine.stockQuantity <= 15 ? 'text-amber-600' : 'text-slate-900'}`}>
-                    {currentMedicine.stockQuantity} {currentMedicine.unit}s
-                  </span>
-                  <span className="text-slate-400 ml-2">(Min: {currentMedicine.minimumStock})</span>
+            {medicine && (
+              <>
+                <div className="grid grid-cols-2 gap-3.5">
+                  <Field label="Batch Number" required>
+                    <input
+                      type="text"
+                      name="batchNumber"
+                      list="stock-in-batches"
+                      value={formData.batchNumber}
+                      onChange={handleChange}
+                      className={`${INPUT} font-mono`}
+                    />
+                    <datalist id="stock-in-batches">
+                      {(medicine.batches || []).map((b) => (
+                        <option key={b.id} value={b.batch_number} />
+                      ))}
+                    </datalist>
+                  </Field>
+                  <Field label="Free Quantity (units)">
+                    <input type="number" min="0" step="1" name="freeQuantity" value={formData.freeQuantity} onChange={handleChange} className={INPUT} />
+                  </Field>
                 </div>
-                <div className="text-right">
-                  <span className="text-slate-500">Unit Cost:</span>{' '}
-                  <span className="font-semibold text-slate-800">
-                    ₹{(currentMedicine.purchasePrice || currentMedicine.sellingPrice * 0.7).toFixed(2)}
-                  </span>
-                </div>
-              </div>
-            )}
 
-            {/* Batch & Quantity */}
-            <div className="grid grid-cols-2 gap-3.5 pt-2">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Batch Number <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  name="batchNumber"
-                  value={formData.batchNumber}
-                  onChange={handleChange}
-                  placeholder="BT-2026-XXXX"
-                  className={`w-full text-xs px-3 py-2 border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] font-mono ${
-                    errors.batchNumber ? 'border-rose-400 bg-rose-50/30' : 'border-slate-200'
-                  }`}
+                <PackUnitQuantityInput
+                  packSize={packSize}
+                  dosageForm={medicine.dosageForm}
+                  units={units}
+                  onChange={(v) => {
+                    setUnits(v);
+                    setError('');
+                  }}
+                  label="Quantity Received"
                 />
-                {errors.batchNumber && (
-                  <p className="text-[11px] text-rose-500 mt-1">{errors.batchNumber}</p>
+
+                {batch && (
+                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-700">
+                    Adding to existing batch <strong>{batch.batch_number}</strong>: expiry {batch.expiry_date || 'not recorded'},
+                    cost {Number(batch.purchase_price) > 0 ? `₹${Number(batch.purchase_price).toFixed(2)}` : 'not recorded'}, MRP ₹
+                    {Number(batch.mrp || 0).toFixed(2)} per pack. Use a new batch number if any of these differ.
+                  </div>
                 )}
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Quantity Received <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  name="quantity"
-                  value={formData.quantity}
-                  onChange={handleChange}
-                  className={`w-full text-xs px-3 py-2 border rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] font-semibold ${
-                    errors.quantity ? 'border-rose-400 bg-rose-50/30' : 'border-slate-200'
-                  }`}
-                />
-                {errors.quantity && (
-                  <p className="text-[11px] text-rose-500 mt-1">{errors.quantity}</p>
-                )}
-              </div>
-            </div>
-
-            {/* Pricing & Supplier */}
-            <div className="grid grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Purchase Price / Unit (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-2 text-xs text-slate-400">₹</span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    name="purchasePrice"
-                    value={formData.purchasePrice}
-                    onChange={handleChange}
-                    className="w-full text-xs pl-7 pr-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                  />
+                <div className="grid grid-cols-2 gap-3.5">
+                  {needsExpiry && (
+                    <Field label="Expiry Date" required={!batch}>
+                      <input type="date" name="expiryDate" value={formData.expiryDate} onChange={handleChange} className={INPUT} />
+                    </Field>
+                  )}
+                  {!batch && (
+                    <Field label="Manufacturing Date">
+                      <input type="date" name="manufacturingDate" value={formData.manufacturingDate} onChange={handleChange} className={INPUT} />
+                    </Field>
+                  )}
+                  {needsCost && (
+                    <Field label="Purchase Price per Pack (₹)">
+                      <input type="number" min="0" step="0.01" name="purchasePrice" value={formData.purchasePrice} onChange={handleChange} placeholder="Leave empty if unknown" className={INPUT} />
+                    </Field>
+                  )}
+                  {!batch && (
+                    <>
+                      <Field label="MRP per Pack (₹)" required>
+                        <input type="number" min="0" step="0.01" name="mrp" value={formData.mrp} onChange={handleChange} className={INPUT} />
+                      </Field>
+                      <Field label="Selling Price per Pack (₹)">
+                        <input type="number" min="0" step="0.01" name="sellingPrice" value={formData.sellingPrice} onChange={handleChange} placeholder="Same as MRP" className={INPUT} />
+                      </Field>
+                      <Field label="GST (%)">
+                        <input type="number" min="0" max="100" step="0.01" name="gstRate" value={formData.gstRate} onChange={handleChange} className={INPUT} />
+                      </Field>
+                    </>
+                  )}
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Supplier</label>
-                <select
-                  name="supplierId"
-                  value={formData.supplierId}
-                  onChange={handleChange}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] bg-white"
-                >
-                  {initialSuppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Invoice & Date */}
-            <div className="grid grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Invoice Number</label>
-                <input
-                  type="text"
-                  name="invoiceNumber"
-                  value={formData.invoiceNumber}
-                  onChange={handleChange}
-                  placeholder="e.g. INV-2026-891"
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Stock-In Date</label>
-                <input
-                  type="date"
-                  name="stockInDate"
-                  value={formData.stockInDate}
-                  onChange={handleChange}
-                  className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Notes / Remarks</label>
-              <textarea
-                name="notes"
-                value={formData.notes}
-                onChange={handleChange}
-                rows="2"
-                placeholder="Shipment inspection notes or remarks"
-                className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
-              ></textarea>
-            </div>
-
-            {/* Projected Summary Box */}
-            {currentMedicine && (
-              <div className="p-3 bg-emerald-50/60 border border-emerald-200/70 rounded-lg">
-                <div className="text-xs font-semibold text-emerald-900 mb-1 flex items-center gap-1.5">
-                  <ArrowDownRight className="w-3.5 h-3.5 text-emerald-600" />
-                  Inventory Update Preview
+                <div className="grid grid-cols-2 gap-3.5">
+                  <Field label="Supplier (optional)">
+                    <input type="text" name="supplierName" value={formData.supplierName} onChange={handleChange} className={INPUT} />
+                  </Field>
+                  <Field label="Purchase Bill Number">
+                    <input type="text" name="invoiceNumber" value={formData.invoiceNumber} onChange={handleChange} placeholder="Empty = Manual Entry" className={INPUT} />
+                  </Field>
+                  <Field label="Remarks (optional)" className="col-span-2">
+                    <textarea name="notes" value={formData.notes} onChange={handleChange} rows="2" className={INPUT} />
+                  </Field>
                 </div>
-                <div className="text-[11px] text-emerald-800 space-y-0.5">
-                  <p>
-                    New Stock Total:{' '}
-                    <strong>
-                      {currentMedicine.stockQuantity + (Number(formData.quantity) || 0)} {currentMedicine.unit}s
-                    </strong>{' '}
-                    (Status:{' '}
-                    {currentMedicine.stockQuantity + (Number(formData.quantity) || 0) > currentMedicine.minimumStock
-                      ? 'In Stock'
-                      : 'Low Stock'}
-                    )
-                  </p>
-                  <p>
-                    Total Batch Cost:{' '}
-                    <strong>
-                      ₹
-                      {((Number(formData.quantity) || 0) * (Number(formData.purchasePrice) || 0)).toLocaleString('en-IN', {
-                        minimumFractionDigits: 2,
-                      })}
-                    </strong>
-                  </p>
-                </div>
-              </div>
+
+                <StockValueSummary
+                  units={units}
+                  freeUnits={freeUnits}
+                  packSize={packSize}
+                  purchasePrice={needsCost ? formData.purchasePrice : batch.purchase_price}
+                  mrp={batch ? batch.mrp : formData.mrp}
+                  gstPercent={batch ? gstRatePercent(batch) : formData.gstRate}
+                />
+              </>
             )}
           </form>
+
+          {error && (
+            <p className="px-6 py-2 border-t border-rose-200 bg-rose-50 text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+              <AlertCircle className="w-3 h-3 shrink-0" /> {error}
+            </p>
+          )}
 
           {/* Footer Actions */}
           <div className="p-4 px-6 border-t border-slate-200 bg-slate-50 flex items-center justify-between shrink-0">
@@ -336,10 +300,11 @@ export default function StockInDrawer({
             <button
               type="submit"
               form="stock-in-form"
-              className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+              disabled={isSaving}
+              className="px-5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5 disabled:opacity-60"
             >
               <PackagePlus className="w-3.5 h-3.5" />
-              Confirm Stock In
+              {isSaving ? 'Saving...' : 'Confirm Stock In'}
             </button>
           </div>
         </div>

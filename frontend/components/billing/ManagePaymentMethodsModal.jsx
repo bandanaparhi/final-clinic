@@ -2,12 +2,11 @@
 
 import React, { useState } from 'react';
 import { CreditCard, X, Check, QrCode, Banknote, Building, MoreHorizontal, Save } from 'lucide-react';
-import { initialPaymentMethods } from '@/data/mockPaymentMethods';
 
 export default function ManagePaymentMethodsModal({
   isOpen,
   onClose,
-  methods = initialPaymentMethods,
+  methods = [],
   onSaveMethods,
 }) {
   const [methodList, setMethodList] = useState(methods);

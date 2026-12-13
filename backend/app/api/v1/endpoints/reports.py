@@ -2,7 +2,7 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, date, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy import or_, and_, func, desc
 import io
 import csv
@@ -12,13 +12,17 @@ from app.models.patient import Patient
 from app.models.doctor import Doctor
 from app.models.appointment import Appointment
 from app.models.billing import Invoice, Payment
-from app.models.pharmacy import Medicine, StockMovement, DispensingRecord
+from app.models.pharmacy import Medicine, MedicineBatch, StockMovement, DispensingRecord
 from app.models.consultation import Consultation
 from app.models.service import ClinicalService
 from app.models.auth import User
 from app.api.deps import get_current_user, require_permission
+from app.db.parallel import run_parallel_reads, result_or_raise
+from app.core.medicine_sales import analyse_invoice, is_sale_invoice, medicine_and_patient_summaries
 
 router = APIRouter()
+
+IST = timezone(timedelta(hours=5, minutes=30))
 
 
 # ---------------------------------------------------------
@@ -33,8 +37,10 @@ def resolve_date_ranges(
     """
     Resolve active date range and the equivalent previous period for comparative metrics.
     Returns: (start_date, end_date, prev_start_date, prev_end_date)
+    "Today" is the clinic's date (IST), the same calendar the bills are dated in; the
+    server itself runs in UTC.
     """
-    today = date.today()
+    today = datetime.now(IST).date()
 
     if preset == "today":
         start = today
@@ -324,17 +330,12 @@ def get_reports_overview(
 
     # Pharmacy Sales (Medicines line items from invoices + dispensing records)
     def calc_pharmacy_sales(inv_list):
-        total = 0.0
+        """Medicine sales billed (same figure as the Pharmacy report; refunds and cancellations excluded)."""
+        total = medicine_and_patient_summaries(inv_list, {})["totals"]["billed_amount"]
         for inv in inv_list:
-            if inv.payment_status == "Cancelled":
-                continue
-            if inv.items:
-                for it in inv.items:
-                    if (it.get("category") or "").strip().lower() in ("medicines", "pharmacy"):
-                        total += float(it.get("total") or 0.0)
-            elif inv.subtotal_medicines:
+            if not inv.items and inv.subtotal_medicines and inv.payment_status not in ("Cancelled", "Refunded", "Draft"):
                 total += float(inv.subtotal_medicines or 0.0)
-        return total
+        return round(total, 2)
 
     curr_pharmacy_sales = calc_pharmacy_sales(curr_invoices)
     prev_pharmacy_sales = calc_pharmacy_sales(prev_invoices)
@@ -618,37 +619,30 @@ def get_financial_reports(
         d["procedure_fees"] = round(d["procedure_fees"], 2)
         d["medicine_fees"] = round(d["medicine_fees"], 2)
 
-    # 2. Medicine Revenue Report
-    med_stats: Dict[str, Dict[str, Any]] = {}
-    for inv in invoices:
-        for it in (inv.items or []):
-            cat = (it.get("category") or "").strip().lower()
-            if cat in ("medicines", "pharmacy"):
-                name = it.get("description") or "Medicine"
-                qty = int(it.get("quantity") or 1)
-                unit_p = float(it.get("unitPrice") or it.get("unit_price") or 0.0)
-                disc = float(it.get("discount") or 0.0)
-                tot = float(it.get("total") or 0.0)
-
-                if name not in med_stats:
-                    med_stats[name] = {
-                        "medicine_name": name,
-                        "category": "Prescription / OTC",
-                        "quantity_sold": 0,
-                        "sales_value": 0.0,
-                        "discount": 0.0,
-                        "net_sales": 0.0,
-                    }
-                med_stats[name]["quantity_sold"] += qty
-                med_stats[name]["sales_value"] += (unit_p * qty)
-                med_stats[name]["discount"] += disc
-                med_stats[name]["net_sales"] += tot
-
-    medicine_revenue_list = sorted(list(med_stats.values()), key=lambda x: x["net_sales"], reverse=True)
-    for m in medicine_revenue_list:
-        m["sales_value"] = round(m["sales_value"], 2)
-        m["discount"] = round(m["discount"], 2)
-        m["net_sales"] = round(m["net_sales"], 2)
+    # 2. Medicine Revenue Report: same line maths as the pharmacy report and the dashboard
+    # (app/core/medicine_sales.py). Cancelled, refunded and draft bills are excluded; cost is
+    # the batch purchase cost recorded at the time of sale, never an assumed margin.
+    fin_meds_by_id = {m.id: m for m in db.query(Medicine).all()}
+    fin_sales = medicine_and_patient_summaries(invoices, fin_meds_by_id)
+    medicine_revenue_list = [
+        {
+            "medicine_id": m["medicine_id"],
+            "medicine_name": m["name"],
+            "category": getattr(fin_meds_by_id.get(m["medicine_id"]), "category", None) or "Prescription / OTC",
+            "quantity_sold": m["units_sold"],
+            "pack_size": m["pack_size"],
+            "sales_value": m["gross_sales"],
+            "discount": m["discount"],
+            "gst": m["gst"],
+            "billed_amount": m["billed_amount"],
+            "net_sales": m["net_sales"],  # after discounts, excluding GST
+            "cost": m["cost"],
+            "profit": m["profit"],
+            "margin_percent": m["margin_percent"],
+            "lines_without_cost": m["lines_without_cost"],
+        }
+        for m in fin_sales["medicine_sales"]
+    ]
 
     # 3. Clinical Services Revenue Report
     srv_stats: Dict[str, Dict[str, Any]] = {}
@@ -704,8 +698,9 @@ def get_financial_reports(
     payment_methods_list.sort(key=lambda x: x["amount"], reverse=True)
 
     # 4b. Receptionist Cash Collections for Admin Tracking
-    receptionist_users = db.query(User).filter(User.role == "receptionist").all()
-    default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
+    receptionist_users = db.query(User).options(defer(User.profile_photo)).filter(User.role == "receptionist").all()
+    # Payments with no recorded staff member are shown as such, never credited to someone.
+    default_recep_name = "Unattributed"
     recep_stats = {}
     for r in receptionist_users:
         recep_stats[r.id] = {
@@ -834,105 +829,44 @@ def get_financial_reports(
             "processed_by": "Billing Staff",
         })
 
-    # 7. Patient-wise Medicine Profit Report (How much patient pay, clinic acquisition cost, clinic profit)
-    all_med_records = db.query(Medicine).all()
-    med_cost_map = {}
-    for m in all_med_records:
-        cost = float(m.cost_price or m.purchase_price or 0.0)
-        sell = float(m.selling_price or m.mrp or 0.0)
-        if cost <= 0 and sell > 0:
-            cost = sell * 0.70
-        med_cost_map[m.name.lower().strip()] = cost
-
-    patient_med_stats: Dict[str, Dict[str, Any]] = {}
-    for inv in invoices:
-        if inv.payment_status in ("Cancelled",):
-            continue
-        p_id = inv.patient_id or "PT-WALKIN"
-        p_name = inv.patient_name or "Walk-in Patient"
-        p_phone = inv.patient_phone or ""
-
-        med_items = []
-        if inv.items:
-            for it in inv.items:
-                cat = str(it.get("category", "")).lower()
-                if "med" in cat or "pharm" in cat or inv.invoice_type in ("Pharmacy", "Medicines"):
-                    tot = float(it.get("total") or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
-                    qty = float(it.get("quantity") or 1.0)
-                    desc = str(it.get("description", "Medicine")).strip()
-
-                    matched_cost = None
-                    desc_lower = desc.lower()
-                    for mn, mc in med_cost_map.items():
-                        if mn in desc_lower or desc_lower in mn:
-                            matched_cost = mc * qty
-                            break
-                    cost = matched_cost if matched_cost is not None else (tot * 0.70)
-                    profit = max(0.0, tot - cost)
-
-                    med_items.append({
-                        "name": desc,
-                        "quantity": int(qty),
-                        "paid": round(tot, 2),
-                        "cost": round(cost, 2),
-                        "profit": round(profit, 2),
-                        "margin_percent": round((profit / tot * 100) if tot > 0 else 0.0, 1),
-                        "date": inv.date or "",
-                        "invoice_number": inv.invoice_number or inv.id,
-                    })
-        elif inv.invoice_type in ("Pharmacy", "Medicines") or (inv.subtotal_medicines and inv.subtotal_medicines > 0):
-            tot = float(inv.subtotal_medicines or inv.amount_paid or inv.total or 0.0)
-            cost = tot * 0.70
-            profit = max(0.0, tot - cost)
-            med_items.append({
-                "name": "Dispensed Medications",
-                "quantity": 1,
-                "paid": round(tot, 2),
-                "cost": round(cost, 2),
-                "profit": round(profit, 2),
-                "margin_percent": round((profit / tot * 100) if tot > 0 else 0.0, 1),
-                "date": inv.date or "",
-                "invoice_number": inv.invoice_number or inv.id,
-            })
-
-        if med_items:
-            if p_id not in patient_med_stats:
-                patient_med_stats[p_id] = {
-                    "patient_id": p_id,
-                    "patient_name": p_name,
-                    "patient_phone": p_phone,
-                    "total_medicine_paid": 0.0,
-                    "total_medicine_cost": 0.0,
-                    "total_profit": 0.0,
-                    "invoices_count": 0,
-                    "items": [],
-                    "latest_date": inv.date or "",
-                }
-            patient_med_stats[p_id]["invoices_count"] += 1
-            for item in med_items:
-                patient_med_stats[p_id]["total_medicine_paid"] += item["paid"]
-                patient_med_stats[p_id]["total_medicine_cost"] += item["cost"]
-                patient_med_stats[p_id]["total_profit"] += item["profit"]
-                patient_med_stats[p_id]["items"].append(item)
-            if inv.date and inv.date > patient_med_stats[p_id]["latest_date"]:
-                patient_med_stats[p_id]["latest_date"] = inv.date
-
-    patient_wise_profit_list = list(patient_med_stats.values())
-    tot_med_paid_sum = 0.0
-    tot_med_cost_sum = 0.0
-    tot_med_profit_sum = 0.0
-
-    for r in patient_wise_profit_list:
-        r["total_medicine_paid"] = round(r["total_medicine_paid"], 2)
-        r["total_medicine_cost"] = round(r["total_medicine_cost"], 2)
-        r["total_profit"] = round(r["total_profit"], 2)
-        r["margin_percent"] = round((r["total_profit"] / r["total_medicine_paid"] * 100) if r["total_medicine_paid"] > 0 else 0.0, 1)
-        tot_med_paid_sum += r["total_medicine_paid"]
-        tot_med_cost_sum += r["total_medicine_cost"]
-        tot_med_profit_sum += r["total_profit"]
-
-    patient_wise_profit_list.sort(key=lambda x: x["total_profit"], reverse=True)
-    overall_profit_margin = round((tot_med_profit_sum / tot_med_paid_sum * 100) if tot_med_paid_sum > 0 else 0.0, 1)
+    # 7. Patient-wise Medicine Profit Report: what each patient paid for medicines, the
+    # recorded purchase cost and the profit (net sales ex-GST - cost), from the same
+    # summaries as above. Lines without a recorded cost show no cost/profit and are counted.
+    patient_wise_profit_list = []
+    for p in fin_sales["patient_purchases"]:
+        items = []
+        for inv_row in p["invoices"]:
+            for it in inv_row["items"]:
+                items.append({
+                    "name": it["name"],
+                    "quantity": it["units"],
+                    "batch_numbers": it["batch_numbers"],
+                    "paid": it["amount"],
+                    "net_sales": it["net_sales"],
+                    "gst": it["gst"],
+                    "cost": it["cost"],
+                    "profit": it["profit"],
+                    "margin_percent": it["margin_percent"],
+                    "date": inv_row["date"] or "",
+                    "invoice_number": inv_row["invoice_id"],
+                })
+        patient_wise_profit_list.append({
+            "patient_id": p["patient_id"],
+            "patient_name": p["patient_name"],
+            "patient_phone": p["patient_phone"],
+            "total_medicine_paid": p["medicine_amount"],
+            "total_medicine_net_sales": p["medicine_net_sales"],
+            "total_medicine_net_sales_with_cost": p["medicine_net_sales_with_cost"],
+            "total_medicine_cost": p["medicine_cost"],
+            "total_profit": p["medicine_profit"],
+            "margin_percent": p["margin_percent"],
+            "lines_without_cost": p["lines_without_cost"],
+            "invoices_count": p["invoice_count"],
+            "items": items,
+            "latest_date": p["last_purchase"] or "",
+        })
+    patient_wise_profit_list.sort(key=lambda x: x["total_profit"] or 0.0, reverse=True)
+    fin_totals = fin_sales["totals"]
 
     return {
         "summary": {
@@ -965,10 +899,12 @@ def get_financial_reports(
         "patient_wise_profit": {
             "summary": {
                 "total_patients": len(patient_wise_profit_list),
-                "total_medicine_paid": round(tot_med_paid_sum, 2),
-                "total_medicine_cost": round(tot_med_cost_sum, 2),
-                "total_profit": round(tot_med_profit_sum, 2),
-                "overall_margin_percent": overall_profit_margin,
+                "total_medicine_paid": fin_totals["billed_amount"],
+                "total_medicine_net_sales": fin_totals["net_sales"],
+                "total_medicine_cost": fin_totals["cost"],
+                "total_profit": fin_totals["profit"],
+                "overall_margin_percent": fin_totals["margin_percent"],
+                "lines_without_cost": fin_totals["lines_without_cost"],
             },
             "records": patient_wise_profit_list,
         },
@@ -1305,39 +1241,48 @@ def get_pharmacy_reports(
         preset, start_date, end_date
     )
 
-    medicines = db.query(Medicine).all()
-    movements = db.query(StockMovement).order_by(StockMovement.created_at.desc()).all()
-    dispensing_records = db.query(DispensingRecord).order_by(DispensingRecord.created_at.desc()).all()
-    invoices = db.query(Invoice).all()
+    # Only the period's rows are loaded (filtered in SQL), and the four reads run at once.
+    start_dt = datetime.fromisoformat(start_str)
+    end_dt = datetime.fromisoformat(end_str) + timedelta(days=1)
+    prefetched = run_parallel_reads({
+        "medicines": lambda s: s.query(Medicine).all(),
+        "movements": lambda s: s.query(StockMovement)
+            .filter(StockMovement.created_at >= start_dt, StockMovement.created_at < end_dt)
+            .order_by(StockMovement.created_at.desc()).all(),
+        "dispensing": lambda s: s.query(DispensingRecord)
+            .filter(DispensingRecord.created_at >= start_dt, DispensingRecord.created_at < end_dt)
+            .order_by(DispensingRecord.created_at.desc()).all(),
+        "invoices": lambda s: s.query(Invoice)
+            .filter(or_(
+                func.substr(Invoice.date, 1, 10).between(start_str, end_str),
+                and_(Invoice.created_at >= start_dt, Invoice.created_at < end_dt),
+            )).all(),
+        # Printed MRP per batch, for sales recorded before the sale line stored it.
+        "batch_mrps": lambda s: s.query(MedicineBatch.id, MedicineBatch.mrp).all(),
+    })
+    medicines = result_or_raise(prefetched, "medicines")
+    curr_movements = result_or_raise(prefetched, "movements")
+    curr_dispensing = result_or_raise(prefetched, "dispensing")
+    # An invoice belongs to the period of its bill date (its creation time only if it has none).
+    curr_invoices = [
+        inv for inv in result_or_raise(prefetched, "invoices")
+        if (is_in_range(inv.date, start_str, end_str) if inv.date else is_dt_in_range(inv.created_at, start_str, end_str))
+    ]
+    medicines_by_id = {m.id: m for m in medicines}
 
     if category and category != "All":
         medicines = [m for m in medicines if m.category == category]
 
-    # Filter movements by date range
-    curr_movements = [
-        m for m in movements
-        if is_dt_in_range(m.created_at, start_str, end_str)
-    ]
-
-    # Filter dispensing by date range
-    curr_dispensing = [
-        d for d in dispensing_records
-        if is_dt_in_range(d.created_at, start_str, end_str)
-    ]
-
-    # Also capture invoice medicine items in date range
-    curr_invoices = [
-        inv for inv in invoices
-        if is_in_range(inv.date, start_str, end_str) or is_dt_in_range(inv.created_at, start_str, end_str)
-    ]
-
-    total_sales = 0.0
-    units_sold = 0
-    for inv in curr_invoices:
-        for it in (inv.items or []):
-            if (it.get("category") or "").strip().lower() in ("medicines", "pharmacy"):
-                units_sold += int(it.get("quantity") or 1)
-                total_sales += float(it.get("total") or 0.0)
+    # Medicine-wise sales and patient-wise purchases from the invoice lines (cancelled,
+    # refunded and draft bills excluded). Same maths as the dashboard: app/core/medicine_sales.py
+    sales = medicine_and_patient_summaries(
+        curr_invoices, medicines_by_id,
+        only_medicine_ids={m.id for m in medicines} if category and category != "All" else None,
+        batches_by_id={row.id: row for row in result_or_raise(prefetched, "batch_mrps")},
+    )
+    sales_totals = sales["totals"]
+    total_sales = sales_totals["billed_amount"]
+    units_sold = sales_totals["units_sold"]
 
     # 1. Current Inventory & Valuation
     today_str = date.today().isoformat()
@@ -1353,7 +1298,8 @@ def get_pharmacy_reports(
     for m in medicines:
         qty = m.stock_qty or 0
         u_price = m.unit_price or 0.0
-        val = round(qty * u_price, 2)
+        # Batch-based stock value at selling price (kept up to date on every stock change).
+        val = round(float(m.total_mrp), 2) if m.total_mrp is not None else round(qty * u_price, 2)
         total_valuation += val
 
         # Dynamic Status
@@ -1436,10 +1382,37 @@ def get_pharmacy_reports(
             "performed_by": mov.performed_by,
             "date": mov.created_at.strftime("%Y-%m-%d %I:%M %p") if mov.created_at else "—",
         }
-        for mov in (curr_movements if curr_movements else movements[:20])
+        for mov in curr_movements
     ]
 
-    # 3. Dispensing History
+    # 3. Dispensing History, each sale with its actual profit from its DSP invoice (same
+    # id), worked out by app/core/medicine_sales.py like every other profit figure. A
+    # cancelled or refunded sale is not a sale: it shows its status and no profit.
+    invoices_by_id = {inv.id: inv for inv in result_or_raise(prefetched, "invoices")}
+
+    def _sale_profit(d) -> dict:
+        inv = invoices_by_id.get(d.id)
+        if inv is None:
+            return {"invoice_status": None, "net_sales": None, "cost": None, "profit": None,
+                    "margin_percent": None, "lines_without_cost": 0}
+        if not is_sale_invoice(inv):
+            return {"invoice_status": inv.payment_status, "net_sales": None, "cost": None, "profit": None,
+                    "margin_percent": None, "lines_without_cost": 0}
+        lines = analyse_invoice(inv, medicines_by_id)
+        taxable = sum(ln["taxable"] for ln in lines)
+        missing = sum(1 for ln in lines if ln["cost"] is None)
+        cost = sum(ln["cost"] for ln in lines if ln["cost"] is not None)
+        known_taxable = sum(ln["taxable"] for ln in lines if ln["cost"] is not None)
+        profit = (known_taxable - cost) if missing < len(lines) else None
+        return {
+            "invoice_status": inv.payment_status,
+            "net_sales": round(taxable / 100.0, 2),
+            "cost": round(cost / 100.0, 2) if profit is not None else None,
+            "profit": round(profit / 100.0, 2) if profit is not None else None,
+            "margin_percent": round(profit * 100.0 / known_taxable, 1) if profit is not None and known_taxable > 0 else None,
+            "lines_without_cost": missing,
+        }
+
     dispensing_history = [
         {
             "id": d.id,
@@ -1452,8 +1425,9 @@ def get_pharmacy_reports(
             "payment_mode": d.payment_mode,
             "date": d.created_at.strftime("%Y-%m-%d %I:%M %p") if d.created_at else "—",
             "items": d.items or [],
+            **_sale_profit(d),
         }
-        for d in (curr_dispensing if curr_dispensing else dispensing_records[:15])
+        for d in curr_dispensing
     ]
 
     # 4. Batch-wise Inventory
@@ -1474,6 +1448,19 @@ def get_pharmacy_reports(
         "summary": {
             "total_sales": round(total_sales, 2),
             "units_sold": units_sold,
+            "gross_sales": sales_totals["gross_sales"],
+            "discount": sales_totals["discount"],
+            "net_sales": sales_totals["net_sales"],
+            "gst": sales_totals["gst"],
+            "cost": sales_totals["cost"],
+            "profit": sales_totals["profit"],
+            "margin_percent": sales_totals["margin_percent"],
+            "lines_without_cost": sales_totals["lines_without_cost"],
+            "net_sales_without_cost": sales_totals["net_sales_without_cost"],
+            "profit_complete": sales_totals["profit_complete"],
+            "bill_amount": sales_totals["bill_amount"],
+            "paid": sales_totals["paid"],
+            "due": sales_totals["due"],
             "total_medicines": len(medicines),
             "total_valuation": round(total_valuation, 2),
             "low_stock_count": len(low_stock_list),
@@ -1485,6 +1472,8 @@ def get_pharmacy_reports(
         "stock_movements": stock_movements_data,
         "dispensing_history": dispensing_history,
         "batches": batches,
+        "medicine_sales": sales["medicine_sales"],
+        "patient_purchases": sales["patient_purchases"],
     }
 
 
@@ -1679,7 +1668,7 @@ def export_report_csv(
             writer.writerow([
                 m.id, m.name, m.generic_name or "", m.category,
                 m.batch_no or "", qty, m.reorder_level or 20,
-                f"{u_p:.2f}", f"{qty * u_p:.2f}",
+                f"{u_p:.2f}", f"{qty * u_p / max(1, m.pack_size or 1):.2f}",  # unit_price is per pack
                 m.expiry_date or "", m.status,
             ])
 

@@ -23,10 +23,15 @@ import {
   Receipt,
   Trash2,
 } from 'lucide-react';
-import SelectMedicineModal from './SelectMedicineModal';
-import SelectServiceModal from './SelectServiceModal';
-import MedicineDiscountModal from './MedicineDiscountModal';
 import { getInvoiceLayoutSettings, DEFAULT_INVOICE_LAYOUT } from '@/services/api';
+import dynamic from 'next/dynamic';
+import { lineQuantityText } from '@/services/pharmacyPricing';
+
+// Loaded on demand: charts and dialogs aren't needed for the first paint.
+const SelectMedicineModal = dynamic(() => import('./SelectMedicineModal'), { ssr: false, loading: () => null });
+const SelectServiceModal = dynamic(() => import('./SelectServiceModal'), { ssr: false, loading: () => null });
+import { percentLine, invoiceTotals, keepStoredGst } from '@/services/billingMath';
+const MedicineDiscountModal = dynamic(() => import('./MedicineDiscountModal'), { ssr: false, loading: () => null });
 
 export default function InvoiceDetailsDrawer({
   isOpen,
@@ -104,22 +109,33 @@ export default function InvoiceDetailsDrawer({
     window.print();
   };
 
+  // Totals after a change to the lines. A bill with its own GST rate keeps it applied.
+  const recalculated = (updatedItems) => {
+    // Lines already on the saved bill keep the GST treatment they were billed with.
+    const stored = keepStoredGst(invoice.items);
+    const lines = updatedItems.map((it) => (stored.find((s) => s.id === it.id)?.gst_on_top ? { ...it, gst_on_top: true } : it));
+    const rate = Number(invoice.taxPercentage ?? invoice.tax_percentage) || 0;
+    const totals = invoiceTotals(lines, rate);
+    const tax = rate > 0 ? totals.tax : Number(invoice.tax) || 0;
+    const total = Math.round((totals.taxable + tax) * 100) / 100;
+    return {
+      subtotal: totals.subtotal,
+      discount: totals.discount,
+      tax,
+      total,
+      balanceDue: Math.max(0, Math.round((total - (invoice.amountPaid || 0)) * 100) / 100),
+    };
+  };
+
   const handleAddMedicineToBill = (medicineItem) => {
     if (!onUpdateInvoice) return;
     const currentItems = invoice.items || [];
-    const updatedItems = [...currentItems, medicineItem];
-    const newSubtotal = updatedItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-    const newDiscount = updatedItems.reduce((acc, it) => acc + (Number(it.discount) || 0), 0);
-    const newTotal = newSubtotal - newDiscount;
-    const newBalance = Math.max(0, newTotal - (invoice.amountPaid || 0));
+    const updatedItems = [...currentItems, ...[].concat(medicineItem)]; // one line, or packs + loose
 
     const updatedInvoice = {
       ...invoice,
       items: updatedItems,
-      subtotal: newSubtotal,
-      discount: newDiscount,
-      total: newTotal,
-      balanceDue: newBalance,
+      ...recalculated(updatedItems),
       summaryItems: `${updatedItems.length} items (incl. Medicines)`,
     };
     onUpdateInvoice(updatedInvoice);
@@ -129,18 +145,11 @@ export default function InvoiceDetailsDrawer({
     if (!onUpdateInvoice) return;
     const currentItems = invoice.items || [];
     const updatedItems = [...currentItems, serviceItem];
-    const newSubtotal = updatedItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-    const newDiscount = updatedItems.reduce((acc, it) => acc + (Number(it.discount) || 0), 0);
-    const newTotal = newSubtotal - newDiscount;
-    const newBalance = Math.max(0, newTotal - (invoice.amountPaid || 0));
 
     const updatedInvoice = {
       ...invoice,
       items: updatedItems,
-      subtotal: newSubtotal,
-      discount: newDiscount,
-      total: newTotal,
-      balanceDue: newBalance,
+      ...recalculated(updatedItems),
       summaryItems: `${updatedItems.length} items`,
     };
     onUpdateInvoice(updatedInvoice);
@@ -152,32 +161,16 @@ export default function InvoiceDetailsDrawer({
     const updatedItems = currentItems.map((item) => {
       const isMed = item.category === 'Medicines' || item.category === 'Pharmacy';
       if (isMed && (targetScope === 'ALL' || item.id === targetScope)) {
-        const qty = Number(item.quantity) || 0;
-        const price = Number(item.unitPrice) || 0;
-        const pct = Math.max(0, Math.min(100, Number(percent) || 0));
-        const discountAmt = Math.round((qty * price * pct) / 100);
-        return {
-          ...item,
-          discountPercent: pct,
-          discount: discountAmt,
-          total: Math.max(0, qty * price - discountAmt),
-        };
+        return percentLine(item, percent);
       }
       return item;
     });
 
-    const newSubtotal = updatedItems.reduce((acc, it) => acc + (it.quantity * it.unitPrice), 0);
-    const newDiscount = updatedItems.reduce((acc, it) => acc + (Number(it.discount) || 0), 0);
-    const newTotal = newSubtotal - newDiscount;
-    const newBalance = Math.max(0, newTotal - (invoice.amountPaid || 0));
 
     const updatedInvoice = {
       ...invoice,
       items: updatedItems,
-      subtotal: newSubtotal,
-      discount: newDiscount,
-      total: newTotal,
-      balanceDue: newBalance,
+      ...recalculated(updatedItems),
     };
     onUpdateInvoice(updatedInvoice);
   };
@@ -531,7 +524,7 @@ export default function InvoiceDetailsDrawer({
                               )}
                             </td>
                             <td className="py-2 px-2.5 text-center font-bold text-slate-800">
-                              {item.quantity} {item.unit_type ? item.unit_type : ''}
+                              {lineQuantityText(item)}
                             </td>
                             <td className="py-2 px-2.5 text-right font-mono text-slate-700">
                               ₹{Number(item.unitPrice).toFixed(2)}

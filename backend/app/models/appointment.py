@@ -1,15 +1,22 @@
-from sqlalchemy import Column, String, Integer, DateTime, JSON
+from sqlalchemy import Column, String, Integer, DateTime, JSON, ForeignKey, Index
 from datetime import datetime
 from app.db.base import Base
 
 
 class Appointment(Base):
     __tablename__ = "appointments"
+    # Queue tokens and daily schedules are looked up by date + doctor.
+    __table_args__ = (Index("ix_appointments_date_doctor_id", "date", "doctor_id"),)
 
-    id = Column(String, primary_key=True, index=True)  # 'APT-501'
+    id = Column(String, primary_key=True)  # 'APT-501'
     serial_no = Column(Integer, nullable=False, default=1)
     token = Column(String, nullable=False, default="#1")
-    patient_id = Column(String, nullable=True, index=True)
+    patient_id = Column(
+        String,
+        ForeignKey("patients.id", ondelete="CASCADE", deferrable=True, initially="DEFERRED"),
+        nullable=True,
+        index=True,
+    )
     patient_name = Column(String, nullable=False, index=True)
     patient_phone = Column(String, nullable=True)
     patient_dob = Column(String, nullable=True)

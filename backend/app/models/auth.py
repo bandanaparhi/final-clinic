@@ -37,7 +37,7 @@ class RolePermission(Base):
 
     id = Column(String, primary_key=True)
     role_id = Column(String, ForeignKey("roles.id", ondelete="CASCADE"), nullable=False)
-    permission_id = Column(String, ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False)
+    permission_id = Column(String, ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False, index=True)
 
     role = relationship("Role", back_populates="role_permissions")
     permission = relationship("Permission", back_populates="role_permissions")
@@ -46,18 +46,18 @@ class RolePermission(Base):
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(String, primary_key=True, index=True)  # e.g. 'usr_1001'
+    id = Column(String, primary_key=True)  # e.g. 'usr_1001'
     username = Column(String, unique=True, index=True, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     full_name = Column(String, nullable=False)
     phone = Column(String, nullable=True)
     role = Column(String, nullable=False, default="receptionist")  # primary role slug
-    doctor_id = Column(String, ForeignKey("doctors.id", ondelete="SET NULL"), nullable=True)
+    doctor_id = Column(String, ForeignKey("doctors.id", ondelete="SET NULL"), nullable=True, index=True)
     is_active = Column(Boolean, default=True, nullable=False)
     is_super_admin = Column(Boolean, default=False, nullable=False)
     must_change_password = Column(Boolean, default=False, nullable=False)
-    created_by_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     profile_photo = Column(Text, nullable=True)
     gender = Column(String(30), nullable=True)
     dob = Column(String(30), nullable=True)
@@ -82,7 +82,7 @@ class UserRole(Base):
 
     id = Column(String, primary_key=True)
     user_id = Column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    role_id = Column(String, ForeignKey("roles.id", ondelete="CASCADE"), nullable=False)
+    role_id = Column(String, ForeignKey("roles.id", ondelete="CASCADE"), nullable=False, index=True)
 
     user = relationship("User", back_populates="user_roles")
     role = relationship("Role", back_populates="user_roles")
@@ -92,7 +92,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id = Column(String, primary_key=True)
-    user_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    user_id = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     username = Column(String, nullable=True)
     action = Column(String, index=True, nullable=False)  # 'USER_LOGIN', 'USER_CREATE', 'PASSWORD_RESET', etc.
     resource = Column(String, index=True, nullable=False)  # 'users', 'auth', 'billing', etc.

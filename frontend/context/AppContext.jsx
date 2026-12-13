@@ -2,19 +2,13 @@
 
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
-  initialUpcomingActivities,
-  revenueChartData as fallbackRevenueChartData,
-  jobDistributionData,
-} from '@/data/mockData';
-import { initialCleaningJobs } from '@/data/mockJobs';
-import { initialClients } from '@/data/mockClients';
-import { mockDoctors } from '@/data/mockDoctors';
+  loadDashboardSnapshotWithin,
+  saveDashboardSnapshot,
+  clearDashboardSnapshots,
+} from '@/services/dashboardCache';
 import {
   getAppointments,
   invalidateClientCache,
-  createAppointment,
-  updateAppointment,
-  deleteAppointment,
   getMedicines,
   getDashboardMetrics,
   getPatients,
@@ -32,9 +26,52 @@ import {
   refreshAuthToken,
   changeUserPassword,
 } from '@/services/api';
-import { initRealtimeSSE, subscribeToRealtime } from '@/services/realtime';
+import { initRealtimeSSE, subscribeToRealtime, resourceOfEvent } from '@/services/realtime';
 
-const AppContext = createContext(null);
+// Dashboard parts (keys of runDashboardSync) a write under each API section can change,
+// following WRITE_INVALIDATES in backend/app/core/cache.py. After a pharmacy sale only
+// metrics, medicines, invoices and patients are fetched again, not the appointment and
+// doctor lists. A section not listed here (or '*') refreshes everything.
+const ALL_DASHBOARD_KEYS = ['metrics', 'apts', 'pts', 'meds', 'docs', 'invs'];
+const DASHBOARD_KEYS_FOR_RESOURCE = {
+  appointments: ['metrics', 'apts', 'pts'],
+  consultations: ['metrics', 'apts', 'pts'],
+  billing: ['metrics', 'invs', 'pts', 'meds', 'apts'],
+  invoices: ['metrics', 'invs', 'pts', 'meds', 'apts'],
+  pharmacy: ['metrics', 'meds', 'invs', 'pts'],
+  doctors: ['metrics', 'docs', 'apts'],
+  users: ['metrics', 'docs'],
+  services: ['metrics'],
+  'lab-tests': ['metrics'],
+};
+// Named realtime events and the section they belong to (data_changed names its own).
+const EVENT_SECTION = {
+  invoice_created: 'billing',
+  invoice_updated: 'billing',
+  invoice_deleted: 'billing',
+  payment_recorded: 'billing',
+  patient_created: 'patients',
+  patient_updated: 'patients',
+};
+
+/** Keys to refetch for a set of changed sections; null means all of them. */
+function dashboardKeysFor(resources) {
+  const keys = new Set();
+  for (const resource of resources) {
+    const forResource = DASHBOARD_KEYS_FOR_RESOURCE[resource];
+    if (!forResource) return null;
+    forResource.forEach((k) => keys.add(k));
+  }
+  return keys;
+}
+
+// Three contexts instead of one, so a component re-renders only when the part it
+// reads changes: signing in/out (auth), layout and dialog state (ui), or clinic
+// data from the server (data). A dashboard refresh no longer re-renders every
+// component that only needs the current user.
+const AuthContext = createContext(null);
+const UIContext = createContext(null);
+const ClinicDataContext = createContext(null);
 
 function appointmentToJob(apt) {
   const patientName = apt.patient_name || apt.patientName || 'Patient';
@@ -101,41 +138,28 @@ export function AppProvider({ children }) {
 
   const [jobs, setJobs] = useState([]);
   const [clients, setClients] = useState([]);
-  const [doctors, setDoctors] = useState(mockDoctors);
+  // Starts empty (never sample doctors); filled from the saved snapshot or the database.
+  const [doctors, setDoctors] = useState([]);
+  const [medicines, setMedicines] = useState([]);
+  // Dashboard sync status for the UI: 'idle' | 'syncing' | 'synced' | 'error'.
+  // lastSyncedAt = when the shown data was last confirmed against the database;
+  // fromCache = what is shown came from the saved snapshot and is being refreshed.
+  const [dashboardSync, setDashboardSync] = useState({ status: 'idle', lastSyncedAt: null, fromCache: false });
   const [stockAlerts, setStockAlerts] = useState([]);
   const [upcomingActivities, setUpcomingActivities] = useState([]);
   const [dashboardMetrics, setDashboardMetrics] = useState(null);
   const [invoices, setInvoices] = useState([]);
-  const [revenueChartData, setRevenueChartData] = useState(fallbackRevenueChartData);
   const [searchQuery, setSearchQuery] = useState('');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [isNewJobModalOpen, setIsNewJobModalOpen] = useState(false);
   const [revenuePeriod, setRevenuePeriod] = useState('Month');
   const [activeBranch, setActiveBranch] = useState('New Life Clinic');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
-  // Appointments / Jobs Page States
-  const [activeView, setActiveView] = useState('list'); // 'list' | 'calendar'
-  const [selectedDate, setSelectedDate] = useState('26/10/2026');
-  const [statusFilter, setStatusFilter] = useState('All statuses');
-  const [serviceFilter, setServiceFilter] = useState('All services');
-  const [searchKeyword, setSearchKeyword] = useState('');
-
-  // Modals for Jobs
-  const [selectedJobForDetails, setSelectedJobForDetails] = useState(null);
-  const [selectedJobForEdit, setSelectedJobForEdit] = useState(null);
-  const [selectedJobForAssign, setSelectedJobForAssign] = useState(null);
-  const [selectedJobForDelete, setSelectedJobForDelete] = useState(null);
-
   // Modals / Drawers for Clients
-  const [isNewClientDrawerOpen, setIsNewClientDrawerOpen] = useState(false);
   const [selectedClientForDetails, setSelectedClientForDetails] = useState(null);
   const [selectedClientForEdit, setSelectedClientForEdit] = useState(null);
   const [selectedClientForDelete, setSelectedClientForDelete] = useState(null);
-
-  // Blank Form / Agreement Viewers
-  const [activeDocPreview, setActiveDocPreview] = useState(null); // 'registration' | 'agreement' | null
 
   const [notifications, setNotifications] = useState([]);
 
@@ -212,47 +236,23 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  const refreshStockAlerts = () => {
-    getMedicines()
-      .then((data) => {
-        if (Array.isArray(data)) {
-          const alerts = data
-            .filter((m) => (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10))
-            .map((m) => ({
-              id: m.id,
-              name: m.name,
-              current: m.stockQuantity ?? 0,
-              min: m.minimumStock ?? 10,
-              severity:
-                (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10) * 0.25
-                  ? 'critical'
-                  : 'warning',
-            }));
-          setStockAlerts(alerts);
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to load stock alerts into AppContext:', err);
-      });
-  };
+  // Latest raw dashboard data (what gets persisted), and the signed-in user's id.
+  const lastRawDashboardRef = useRef(null);
+  const userIdRef = useRef(null);
+  // pendingKeys: dashboard parts a queued follow-up sync must fetch (null = all).
+  const refreshStateRef = useRef({ inFlight: null, pending: false, pendingKeys: new Set() });
+  // Sections changed since the last scheduled refresh (coalesced over 350 ms).
+  const scheduledResourcesRef = useRef(new Set());
+  const lastSuccessfulSyncRef = useRef(0);
+  const scheduledRefreshRef = useRef(null);
+  const retryRef = useRef({ attempt: 0, timer: null });
 
-  const isRefreshingDashboardRef = useRef(false);
-
-  const refreshDashboardData = useCallback(async (forceRefresh = false) => {
-    if (isRefreshingDashboardRef.current) return;
-    isRefreshingDashboardRef.current = true;
-    try {
-      const opts = forceRefresh ? { bypassCache: true } : {};
-      const [metrics, apts, pts, meds, docs, invs] = await Promise.all([
-        getDashboardMetrics(opts),
-        getAppointments(opts, opts),
-        getPatients(opts),
-        getMedicines(opts),
-        getDoctors(opts),
-        getInvoices(opts),
-      ]);
-
-      if (Array.isArray(docs) && docs.length > 0) {
+  /**
+   * Push raw dashboard data into React state. Used for both the saved snapshot
+   * (instant first paint) and fresh database results, so both render identically.
+   */
+  const applyDashboardData = useCallback(({ metrics, apts, pts, meds, docs, invs } = {}) => {
+      if (Array.isArray(docs)) {
         setDoctors(docs);
       }
 
@@ -262,10 +262,7 @@ export function AppProvider({ children }) {
 
       if (metrics) {
         setDashboardMetrics(metrics);
-        if (metrics.revenue_chart_data) {
-          setRevenueChartData(metrics.revenue_chart_data);
-        }
-        if (Array.isArray(metrics.upcoming_activities) && metrics.upcoming_activities.length > 0) {
+        if (Array.isArray(metrics.upcoming_activities)) {
           setUpcomingActivities(metrics.upcoming_activities);
         }
       }
@@ -348,6 +345,7 @@ export function AppProvider({ children }) {
       }
 
       if (Array.isArray(meds)) {
+        setMedicines(meds);
         const alerts = meds
           .filter((m) => (m.stockQuantity ?? 0) <= (m.minimumStock ?? 10))
           .map((m) => ({
@@ -362,12 +360,128 @@ export function AppProvider({ children }) {
           }));
         setStockAlerts(alerts);
       }
-    } catch (err) {
-      console.error('Error refreshing dashboard data in AppContext:', err);
-    } finally {
-      isRefreshingDashboardRef.current = false;
-    }
   }, []);
+
+  /** Show the saved snapshot for this user, if any. Resolves true when one was applied. */
+  const hydrateFromSnapshot = useCallback(async (userId) => {
+    const snapshot = await loadDashboardSnapshotWithin(userId);
+    if (!snapshot) return false;
+    lastRawDashboardRef.current = snapshot.data;
+    applyDashboardData(snapshot.data);
+    setDashboardSync({ status: 'syncing', lastSyncedAt: snapshot.savedAt, fromCache: true });
+    return true;
+  }, [applyDashboardData]);
+
+  /** One full fetch from the database. Failed parts keep their previous values. */
+  const runDashboardSync = useCallback(async (force, onlyKeys = null) => {
+    setDashboardSync((prev) => ({ ...prev, status: 'syncing' }));
+    const opts = force ? { bypassCache: true, strict: true } : { strict: true };
+    const fetchers = {
+      metrics: () => getDashboardMetrics(opts),
+      apts: () => getAppointments({}, opts),
+      pts: () => getPatients(opts),
+      meds: () => getMedicines(opts),
+      docs: () => getDoctors(opts),
+      invs: () => getInvoices(opts),
+    };
+    // A partial sync fetches only the parts a write changed and keeps the others; a part
+    // never loaded yet is always fetched.
+    const previous = lastRawDashboardRef.current || {};
+    const keys = ALL_DASHBOARD_KEYS.filter((k) => !onlyKeys || onlyKeys.has(k) || previous[k] === undefined);
+    const results = await Promise.allSettled(keys.map((k) => fetchers[k]()));
+
+    const merged = { ...(lastRawDashboardRef.current || {}) };
+    let failures = 0;
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled') merged[keys[i]] = r.value;
+      else {
+        failures += 1;
+        console.warn(`Dashboard sync: ${keys[i]} failed`, r.reason);
+      }
+    });
+    const complete = failures === 0 && !merged.metrics?.stale;
+
+    lastRawDashboardRef.current = merged;
+    applyDashboardData(merged);
+
+    if (complete) {
+      retryRef.current.attempt = 0;
+      const now = Date.now();
+      lastSuccessfulSyncRef.current = now;
+      setDashboardSync({ status: 'synced', lastSyncedAt: now, fromCache: false });
+      // Only fully successful syncs are persisted, so a failed request can never
+      // overwrite good saved data with blanks.
+      if (userIdRef.current) saveDashboardSnapshot(userIdRef.current, merged);
+    } else {
+      setDashboardSync((prev) => ({ ...prev, status: 'error' }));
+    }
+    return complete;
+  }, [applyDashboardData]);
+
+  /**
+   * Refresh dashboard data from the database.
+   * Only one sync runs at a time. Calls arriving during a sync are not dropped:
+   * they queue exactly one follow-up sync, which bypasses this tab's cache because
+   * the data it reacts to may have changed after the running sync's requests left.
+   * Accepts `true` or `{ force: true }` to bypass this tab's in-memory cache.
+   */
+  const refreshDashboardData = useCallback((arg) => {
+    const force = arg === true || Boolean(arg && arg.force);
+    // { only: Set of keys } refreshes just those parts; anything else refreshes all.
+    const onlyKeys = arg && typeof arg === 'object' && arg.only instanceof Set ? arg.only : null;
+    const state = refreshStateRef.current;
+    if (state.inFlight) {
+      state.pending = true;
+      if (!onlyKeys) state.pendingKeys = null;
+      else if (state.pendingKeys) onlyKeys.forEach((k) => state.pendingKeys.add(k));
+      return state.inFlight;
+    }
+    const loop = async (useForce, keys) => {
+      let complete = false;
+      try {
+        complete = await runDashboardSync(useForce, keys);
+      } catch (err) {
+        console.error('Error refreshing dashboard data in AppContext:', err);
+        setDashboardSync((prev) => ({ ...prev, status: 'error' }));
+      }
+      if (state.pending) {
+        state.pending = false;
+        const nextKeys = state.pendingKeys;
+        state.pendingKeys = new Set();
+        await loop(true, nextKeys);
+        return;
+      }
+      // Retry failed syncs automatically: 5s, 10s, 20s, 40s, then every 60s.
+      const retry = retryRef.current;
+      if (retry.timer) clearTimeout(retry.timer);
+      retry.timer = null;
+      if (!complete && userIdRef.current) {
+        const delay = Math.min(60000, 5000 * 2 ** retry.attempt);
+        retry.attempt += 1;
+        retry.timer = setTimeout(() => {
+          retry.timer = null;
+          refreshDashboardData();
+        }, delay);
+      }
+    };
+    state.inFlight = loop(force, onlyKeys).finally(() => {
+      state.inFlight = null;
+    });
+    return state.inFlight;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runDashboardSync]);
+
+  /** Coalesce bursts of change events (e.g. local write + server echo) into one sync. */
+  const scheduleDashboardRefresh = useCallback((resource = '*') => {
+    scheduledResourcesRef.current.add(resource);
+    if (scheduledRefreshRef.current) clearTimeout(scheduledRefreshRef.current);
+    scheduledRefreshRef.current = setTimeout(() => {
+      scheduledRefreshRef.current = null;
+      const keys = dashboardKeysFor(scheduledResourcesRef.current);
+      scheduledResourcesRef.current = new Set();
+      refreshDashboardData(keys ? { only: keys } : undefined);
+    }, 350);
+  }, [refreshDashboardData]);
 
   // RBAC Permission & Role Checkers
   const hasPermission = useCallback(
@@ -414,11 +528,13 @@ export function AppProvider({ children }) {
         localStorage.setItem('arogya_refresh_token', data.refresh_token);
         localStorage.setItem('arogya_user', JSON.stringify(data.user));
       }
+      userIdRef.current = data.user?.id || null;
+      await hydrateFromSnapshot(userIdRef.current);
       setUser(data.user);
       setIsAuthenticated(true);
       return data.user;
     },
-    []
+    [hydrateFromSnapshot]
   );
 
   const logout = useCallback(async () => {
@@ -426,6 +542,11 @@ export function AppProvider({ children }) {
       await logoutUser();
     } catch (_) {}
     invalidateClientCache();
+    // Saved snapshots hold patient data: never leave them on a shared computer.
+    await clearDashboardSnapshots();
+    userIdRef.current = null;
+    lastRawDashboardRef.current = null;
+    if (retryRef.current.timer) clearTimeout(retryRef.current.timer);
     setUser(null);
     setIsAuthenticated(false);
     if (typeof window !== 'undefined') {
@@ -454,6 +575,9 @@ export function AppProvider({ children }) {
             if (cachedUser) {
               try {
                 const parsed = JSON.parse(cachedUser);
+                userIdRef.current = parsed?.id || null;
+                // Load the saved dashboard before the first render so it never starts at zero.
+                await hydrateFromSnapshot(userIdRef.current);
                 setUser(parsed);
                 setIsAuthenticated(true);
                 // Immediately render app with cached session to eliminate time-consuming loading screen
@@ -499,6 +623,10 @@ export function AppProvider({ children }) {
     initAuth();
   }, []);
 
+  useEffect(() => {
+    if (user?.id) userIdRef.current = user.id;
+  }, [user]);
+
   // Fetch clinical & dashboard data whenever authenticated & initialize realtime sync
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -506,8 +634,9 @@ export function AppProvider({ children }) {
     refreshDashboardData();
     initRealtimeSSE();
 
-    const unsubscribe = subscribeToRealtime((eventType) => {
+    const unsubscribe = subscribeToRealtime((eventType, eventData) => {
       if (
+        eventType === 'data_changed' ||
         eventType === 'appointment_created' ||
         eventType === 'appointment_updated' ||
         eventType === 'appointment_deleted' ||
@@ -520,158 +649,33 @@ export function AppProvider({ children }) {
         eventType === 'patient_updated' ||
         eventType === 'doctor_updated'
       ) {
-        refreshDashboardData();
+        scheduleDashboardRefresh(EVENT_SECTION[eventType] || resourceOfEvent(eventType, eventData));
       }
     });
 
-    const handleFocus = () => {
-      refreshDashboardData();
-    };
-
-    window.addEventListener('focus', handleFocus);
+    // Changes are pushed by events, so returning to the tab only needs a check when the
+    // data may have been missed (events can't arrive while the device sleeps).
+    const RESYNC_AFTER_HIDDEN_MS = 60000;
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        refreshDashboardData();
+      if (
+        document.visibilityState === 'visible' &&
+        Date.now() - lastSuccessfulSyncRef.current > RESYNC_AFTER_HIDDEN_MS
+      ) {
+        scheduleDashboardRefresh();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       unsubscribe();
-      window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
+      if (scheduledRefreshRef.current) clearTimeout(scheduledRefreshRef.current);
     };
-  }, [isAuthenticated, refreshDashboardData]);
+  }, [isAuthenticated, refreshDashboardData, scheduleDashboardRefresh]);
 
-
-  const addJob = (jobData) => {
-    const initials = (jobData.client || 'NC')
-      .split(' ')
-      .map((n) => n[0])
-      .join('')
-      .toUpperCase()
-      .slice(0, 2);
-
-    const colors = [
-      'bg-purple-600',
-      'bg-teal-600',
-      'bg-amber-500',
-      'bg-rose-500',
-      'bg-indigo-600',
-      'bg-emerald-600',
-    ];
-    const randomBg = colors[Math.floor(Math.random() * colors.length)];
-
-    // Compute next sequential serial number (every newly created = serial + 1)
-    const maxSerial = jobs.reduce((max, job) => {
-      const match = (job.token || '').match(/\d+/);
-      const tokenNum = match ? parseInt(match[0], 10) : 0;
-      return Math.max(max, tokenNum, job.serialNo || 0);
-    }, 0);
-    const assignedSerial = maxSerial > 0 ? maxSerial + 1 : jobs.length + 1;
-
-    const newJob = {
-      id: `APT-${100 + assignedSerial}`,
-      token: `#${assignedSerial}`,
-      serialNo: assignedSerial,
-      client: jobData.client || 'New Patient',
-      clientAgeGender: jobData.clientAgeGender || '30y M',
-      phone: jobData.phone || '+91 98450 12345',
-      avatar: initials,
-      avatarBg: randomBg,
-      location: jobData.location || 'Cabin OPD-101',
-      team: jobData.team || 'Unassigned Doctor',
-      service: jobData.service || 'OPD Consultation',
-      source: jobData.source || 'OPD Walk-in',
-      paymentStatus: jobData.paymentStatus || 'Paid',
-      status: jobData.status || 'Scheduled',
-      statusColor:
-        jobData.status === 'Completed'
-          ? 'emerald'
-          : jobData.status === 'In Progress'
-          ? 'amber'
-          : jobData.status === 'Cancelled'
-          ? 'rose'
-          : 'blue',
-      price: jobData.price ? (jobData.price.startsWith('₹') ? jobData.price : `₹${jobData.price}`) : '₹800',
-      date: jobData.date || getLocalTodayDate(),
-      time: jobData.time || '10:00 AM',
-      formattedDateTime: `${jobData.date || getLocalTodayDate()} · ${jobData.time || '10:00 AM'}`,
-      notes: jobData.notes || 'Routine consultation and clinical review.',
-      checklist: [
-        { task: 'Vital signs recording & triage', done: true },
-        { task: 'Doctor clinical consultation', done: false },
-        { task: 'Electronic prescription & diagnosis note', done: false },
-        { task: 'Dispensing & next review scheduling', done: false },
-      ],
-    };
-
-    setJobs((prev) => [newJob, ...prev]);
-
-    // Persist permanently to PostgreSQL database
-    createAppointment({
-      patientName: jobData.client,
-      patientPhone: jobData.phone,
-      doctorName: jobData.team,
-      date: jobData.date,
-      startTime: jobData.time,
-      appointmentType: jobData.service,
-      notes: jobData.notes,
-      status: jobData.status || 'Scheduled',
-    })
-      .then((saved) => {
-        if (saved && saved.id) {
-          setJobs((prev) =>
-            prev.map((j) =>
-              j.id === newJob.id ? { ...j, id: saved.id, token: saved.token } : j
-            )
-          );
-        }
-      })
-      .catch((err) => {
-        console.error('Failed to persist job to database:', err);
-      });
-
-    setNotifications((prev) => [
-      {
-        id: Date.now(),
-        title: 'New Consultation Booked',
-        message: `${newJob.service} for ${newJob.client} with ${newJob.team}.`,
-        time: 'Just now',
-        unread: true,
-        type: 'info',
-      },
-      ...prev,
-    ]);
-  };
-
-  const updateJob = (updatedJob) => {
-    setJobs((prev) => prev.map((j) => (j.id === updatedJob.id ? { ...j, ...updatedJob } : j)));
-    updateAppointment(updatedJob.id, {
-      status: updatedJob.status,
-      date: updatedJob.date,
-      startTime: updatedJob.time,
-      notes: updatedJob.notes,
-    }).catch((err) => {
-      console.error('Failed to update job in database:', err);
-    });
-  };
-
-  const deleteJob = (jobId) => {
-    setJobs((prev) => prev.filter((j) => j.id !== jobId));
-    deleteAppointment(jobId).catch((err) => {
-      console.error('Failed to delete job from database:', err);
-    });
-  };
-
-  const assignTeam = (jobId, newTeam) => {
-    setJobs((prev) =>
-      prev.map((j) => (j.id === jobId ? { ...j, team: newTeam } : j))
-    );
-  };
 
   // Client Management Handlers
-  const addClient = (clientData) => {
+  const addClient = useCallback((clientData) => {
     const initials = (clientData.name || 'NC')
       .split(' ')
       .map((n) => n[0])
@@ -765,9 +769,9 @@ export function AppProvider({ children }) {
       },
       ...prev,
     ]);
-  };
+  }, [clients, refreshDashboardData]);
 
-  const updateClient = async (updatedClient) => {
+  const updateClient = useCallback(async (updatedClient) => {
     // Optimistic UI update
     setClients((prev) => prev.map((c) => (c.id === updatedClient.id ? { ...c, ...updatedClient } : c)));
 
@@ -788,164 +792,170 @@ export function AppProvider({ children }) {
         email: updatedClient.email || null,
         address: updatedClient.address || null,
       });
-      await refreshDashboardData();
+      refreshDashboardData();
     } catch (err) {
       console.error('Failed to update patient in database:', err);
       refreshDashboardData();
     }
-  };
+  }, [refreshDashboardData]);
 
-  const deleteClient = async (clientId) => {
+  const deleteClient = useCallback(async (clientId) => {
     // Optimistically update frontend state
     setClients((prev) => prev.filter((c) => c.id !== clientId));
     setJobs((prev) => prev.filter((j) => j.patientId !== clientId && j.id !== clientId));
 
     try {
       await deletePatient(clientId);
-      // Synchronize dashboard counts and metric cards with database
-      await refreshDashboardData();
+      // Dashboard counts resync in the background (the delete also emits a change
+      // event); the caller doesn't wait for that full refresh.
     } catch (err) {
       console.error('Failed to delete patient from database:', err);
-      await refreshDashboardData();
+      refreshDashboardData(); // restore the optimistically removed rows
       throw err;
     }
-  };
+  }, [refreshDashboardData]);
 
-  const toggleSidebar = () => {
+  const toggleSidebar = useCallback(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setIsMobileSidebarOpen((prev) => !prev);
     } else {
       setIsSidebarCollapsed((prev) => !prev);
     }
-  };
+  }, []);
 
-  const closeMobileSidebar = () => {
+  const closeMobileSidebar = useCallback(() => {
     setIsMobileSidebarOpen(false);
-  };
+  }, []);
 
-  const toggleNotifications = () => {
+  const toggleNotifications = useCallback(() => {
     setIsNotificationsOpen((prev) => !prev);
-  };
+  }, []);
 
-  const markAllNotificationsRead = () => {
+  const markAllNotificationsRead = useCallback(() => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
-  };
+  }, []);
 
-  const nextJobSerial = useMemo(() => {
-    const max = jobs.reduce((highest, job) => {
-      const match = (job.token || '').match(/\d+/);
-      const tokenNum = match ? parseInt(match[0], 10) : 0;
-      return Math.max(highest, tokenNum, job.serialNo || 0);
-    }, 0);
-    return max > 0 ? max + 1 : jobs.length + 1;
-  }, [jobs]);
+  const authValue = useMemo(
+    () => ({
+      user,
+      setUser,
+      isAuthenticated,
+      isAuthLoading,
+      login,
+      logout,
+      changePassword,
+      hasPermission,
+      hasRole,
+      canAccess,
+      role: user?.role,
+      permissions: user?.permissions || EMPTY_LIST,
+    }),
+    [user, isAuthenticated, isAuthLoading, login, logout, changePassword, hasPermission, hasRole, canAccess]
+  );
+
+  const uiValue = useMemo(
+    () => ({
+      searchQuery,
+      setSearchQuery,
+      isSidebarCollapsed,
+      isMobileSidebarOpen,
+      setIsMobileSidebarOpen,
+      closeMobileSidebar,
+      toggleSidebar,
+      revenuePeriod,
+      setRevenuePeriod,
+      activeBranch,
+      setActiveBranch,
+      isNotificationsOpen,
+      setIsNotificationsOpen,
+      toggleNotifications,
+      notifications,
+      markAllNotificationsRead,
+      selectedClientForDetails,
+      setSelectedClientForDetails,
+      selectedClientForEdit,
+      setSelectedClientForEdit,
+      selectedClientForDelete,
+      setSelectedClientForDelete,
+      // Follow-ups synchronization
+      latestFollowUp,
+      setLatestFollowUp,
+      scheduleFollowUp,
+      calculateDaysLeft,
+    }),
+    [
+      searchQuery, isSidebarCollapsed, isMobileSidebarOpen, closeMobileSidebar, toggleSidebar,
+      revenuePeriod, activeBranch, isNotificationsOpen, toggleNotifications, notifications,
+      markAllNotificationsRead, selectedClientForDetails, selectedClientForEdit,
+      selectedClientForDelete, latestFollowUp, scheduleFollowUp,
+    ]
+  );
+
+  const dataValue = useMemo(
+    () => ({
+      // `jobs` = appointments in the shape the dashboard schedule widgets use.
+      jobs,
+      setJobs,
+      doctors,
+      setDoctors,
+      clients,
+      setClients,
+      addClient,
+      updateClient,
+      deleteClient,
+      deletePatient: deleteClient,
+      stockAlerts,
+      upcomingActivities,
+      dashboardMetrics,
+      setDashboardMetrics,
+      invoices,
+      setInvoices,
+      refreshDashboardData,
+      dashboardSync,
+      medicines,
+    }),
+    [
+      jobs, doctors, clients, addClient, updateClient, deleteClient, stockAlerts,
+      upcomingActivities, dashboardMetrics, invoices, refreshDashboardData, dashboardSync, medicines,
+    ]
+  );
 
   return (
-    <AppContext.Provider
-      value={{
-        jobs,
-        setJobs,
-        nextJobSerial,
-        addJob,
-        updateJob,
-        deleteJob,
-        assignTeam,
-        doctors,
-        setDoctors,
-        clients,
-        setClients,
-        addClient,
-        updateClient,
-        deleteClient,
-        deletePatient: deleteClient,
-        stockAlerts,
-        upcomingActivities,
-        searchQuery,
-        setSearchQuery,
-        isSidebarCollapsed,
-        isMobileSidebarOpen,
-        setIsMobileSidebarOpen,
-        closeMobileSidebar,
-        toggleSidebar,
-        isNewJobModalOpen,
-        setIsNewJobModalOpen,
-        revenuePeriod,
-        setRevenuePeriod,
-        revenueChartData,
-        jobDistributionData,
-        activeBranch,
-        setActiveBranch,
-        isNotificationsOpen,
-        setIsNotificationsOpen,
-        toggleNotifications,
-        notifications,
-        markAllNotificationsRead,
-        // Appointments view states
-        activeView,
-        setActiveView,
-        selectedDate,
-        setSelectedDate,
-        statusFilter,
-        setStatusFilter,
-        serviceFilter,
-        setServiceFilter,
-        searchKeyword,
-        setSearchKeyword,
-        // Modal targets (Jobs)
-        selectedJobForDetails,
-        setSelectedJobForDetails,
-        selectedJobForEdit,
-        setSelectedJobForEdit,
-        selectedJobForAssign,
-        setSelectedJobForAssign,
-        selectedJobForDelete,
-        setSelectedJobForDelete,
-        // Modal targets (Clients)
-        isNewClientDrawerOpen,
-        setIsNewClientDrawerOpen,
-        selectedClientForDetails,
-        setSelectedClientForDetails,
-        selectedClientForEdit,
-        setSelectedClientForEdit,
-        selectedClientForDelete,
-        setSelectedClientForDelete,
-        activeDocPreview,
-        setActiveDocPreview,
-        // Auth & RBAC
-        user,
-        setUser,
-        isAuthenticated,
-        isAuthLoading,
-        login,
-        logout,
-        changePassword,
-        hasPermission,
-        hasRole,
-        canAccess,
-        role: user?.role,
-        permissions: user?.permissions || [],
-        refreshStockAlerts,
-        dashboardMetrics,
-        setDashboardMetrics,
-        invoices,
-        setInvoices,
-        refreshDashboardData,
-        // Follow-ups Synchronization
-        latestFollowUp,
-        setLatestFollowUp,
-        scheduleFollowUp,
-        calculateDaysLeft,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+    <AuthContext.Provider value={authValue}>
+      <UIContext.Provider value={uiValue}>
+        <ClinicDataContext.Provider value={dataValue}>{children}</ClinicDataContext.Provider>
+      </UIContext.Provider>
+    </AuthContext.Provider>
   );
 }
 
+const EMPTY_LIST = [];
+
+function useRequiredContext(ctx, name) {
+  const value = useContext(ctx);
+  if (!value) throw new Error(`${name} must be used within an AppProvider`);
+  return value;
+}
+
+/** Current user, sign-in state and permission checks. */
+export function useAuth() {
+  return useRequiredContext(AuthContext, 'useAuth');
+}
+
+/** Layout, search, dialog targets, chart period and follow-up banner state. */
+export function useUI() {
+  return useRequiredContext(UIContext, 'useUI');
+}
+
+/** Clinic data loaded from the server (dashboard metrics, patients, doctors, ...). */
+export function useClinicData() {
+  return useRequiredContext(ClinicDataContext, 'useClinicData');
+}
+
+/**
+ * Everything at once. Re-renders on ANY change in auth, UI or data, so prefer
+ * useAuth / useUI / useClinicData in components.
+ */
 export function useApp() {
-  const context = useContext(AppContext);
-  if (!context) {
-    throw new Error('useApp must be used within an AppProvider');
-  }
-  return context;
+  return { ...useAuth(), ...useUI(), ...useClinicData() };
 }

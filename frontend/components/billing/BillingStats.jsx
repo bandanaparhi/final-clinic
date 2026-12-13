@@ -2,14 +2,14 @@
 
 import React from 'react';
 import { Wallet, Stethoscope, Pill, Activity, ArrowUpRight, Banknote, QrCode, Receipt } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 
 export default function BillingStats({
   invoices = [],
   analytics = null,
   isDoctor = false,
 }) {
-  const { user } = useApp() || {};
+  const { user } = useAuth();
   const isReceptionist = (user?.role || '').toLowerCase() === 'receptionist';
   const isPharmacist = (user?.role || '').toLowerCase() === 'pharmacist';
   const isDoc = isDoctor || (user?.role || '').toLowerCase() === 'doctor';
@@ -135,9 +135,10 @@ export default function BillingStats({
         }, 0);
 
   // 5. Medicine Profit Created (Procurement cost vs Selling price)
-  const medicineProfit = analytics?.medicine_profit !== undefined
-    ? Number(analytics.medicine_profit || 0)
-    : Math.round(medicineRevenue * 0.582);
+  // Only the server's figure (net sales ex-GST minus the batch cost recorded at sale). It is
+  // absent while loading and for roles that may not see purchase costs: shown as "—", never estimated.
+  const medicineProfit = analytics?.medicine_profit != null ? Number(analytics.medicine_profit) : null;
+  const medicineProfitText = medicineProfit == null ? '—' : `₹${Math.round(medicineProfit).toLocaleString('en-IN')}`;
 
   // Cash & UPI Analytics calculations
   const cashReceivedToday = Number(
@@ -202,7 +203,7 @@ export default function BillingStats({
     }).length
   );
 
-  const receptionistName = analytics?.receptionist_name || 'Kavita Sen';
+  const receptionistName = analytics?.receptionist_name || 'Unattributed';
 
   if (isPharmacist) {
     const pharmCash = invoices
@@ -220,7 +221,7 @@ export default function BillingStats({
       .reduce((sum, inv) => sum + Number(inv.amountPaid ?? inv.total ?? 0), 0);
 
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-stretch">
         {/* Card 1: Pharmacy Revenue (This Month) */}
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
           <div className="flex items-center justify-between">
@@ -371,7 +372,7 @@ export default function BillingStats({
     );
 
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-stretch">
         {/* Card 1: My Consultation Revenue (Month) */}
         <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
           <div className="flex items-center justify-between">
@@ -479,7 +480,7 @@ export default function BillingStats({
   }
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5 items-stretch">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5 items-stretch">
       {/* Card 1: Total Revenue in this month with 3-Pillar Breakdown */}
       <div className="bg-white rounded-xl border border-slate-200/80 p-4 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between">
         <div>
@@ -508,7 +509,7 @@ export default function BillingStats({
           </div>
           <div className="bg-amber-50/90 border border-amber-100 rounded p-1 text-center" title={`Profit created in medicines (Gross Sales: ₹${Math.round(medicineRevenue).toLocaleString('en-IN')})`}>
             <span className="text-amber-800 font-bold block truncate">Med Profit</span>
-            <span className="text-amber-950 font-black block">₹{Math.round(medicineProfit).toLocaleString('en-IN')}</span>
+            <span className="text-amber-950 font-black block">{medicineProfitText}</span>
           </div>
           <div className="bg-sky-50/90 border border-sky-100 rounded p-1 text-center" title="Clinical services and consultations">
             <span className="text-sky-800 font-bold block truncate">Service</span>
@@ -575,7 +576,7 @@ export default function BillingStats({
                 <span className="truncate">Pharmacy Sales</span>
               </span>
               <span className="text-amber-800 font-extrabold text-[10.5px] bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200/70 shrink-0" title="Net profit generated from medicine sales">
-                Profit: ₹{Math.round(medicineProfit).toLocaleString('en-IN')}
+                Profit: {medicineProfitText}
               </span>
             </div>
           </div>

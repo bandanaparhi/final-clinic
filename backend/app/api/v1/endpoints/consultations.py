@@ -14,6 +14,8 @@ from app.models.patient import Patient
 from app.models.doctor import Doctor
 from app.core.realtime import realtime_manager
 from app.core.cache import fast_cache
+from app.core.audit import field_changes, record_edit, edit_history
+from app.core.dosage import prescription_dosage_error
 from app.schemas.consultation import (
     ConsultationCreate,
     ConsultationUpdate,
@@ -22,6 +24,12 @@ from app.schemas.consultation import (
 )
 
 router = APIRouter()
+
+
+def _check_dosages(prescriptions, stored=None) -> None:
+    error = prescription_dosage_error(prescriptions, stored)
+    if error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
 
 
 def generate_consultation_id(db: Session) -> str:
@@ -33,6 +41,50 @@ def generate_consultation_id(db: Session) -> str:
         count += 1
         cid = f"CNS-{year}-{1001 + count}"
     return cid
+
+
+def _sync_appointments_to_consultations(db: Session) -> bool:
+    """Create the missing consultation row for each appointment of a registered patient.
+    Returns False if it failed (it is retried on the next list request)."""
+    try:
+        unsynced_apts = (
+            db.query(Appointment)
+            .outerjoin(Consultation, Appointment.id == Consultation.appointment_id)
+            .filter(Consultation.id == None)
+            .all()
+        )
+        if unsynced_apts:
+            cns_count = db.query(Consultation).count()
+            for a in unsynced_apts:
+                if not a.patient_id:
+                    continue  # a consultation must belong to a registered patient
+                cns_count += 1
+                cns_id = f"CNS-{datetime.utcnow().year}-{1001 + cns_count}"
+                while db.query(Consultation).filter(Consultation.id == cns_id).first():
+                    cns_count += 1
+                    cns_id = f"CNS-{datetime.utcnow().year}-{1001 + cns_count}"
+                new_cns = Consultation(
+                    id=cns_id,
+                    appointment_id=a.id,
+                    patient_id=a.patient_id,
+                    patient_name=a.patient_name,
+                    patient_uhid=a.patient_id,
+                    patient_age=a.patient_age,
+                    patient_gender=a.patient_gender,
+                    patient_phone=a.patient_phone,
+                    doctor_id=a.doctor_id or "DOC-108",
+                    doctor_name=a.doctor_name or "Dr. Abhishek Anand",
+                    status="completed" if a.status == "Completed" else "draft",
+                    chief_complaints=a.notes or f"Doctor Consultation ({a.appointment_type or 'General OPD'})",
+                    created_at=datetime.utcnow(),
+                    updated_at=datetime.utcnow(),
+                )
+                db.add(new_cns)
+            db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        return False
 
 
 @router.get("", response_model=List[ConsultationResponse])
@@ -51,42 +103,13 @@ def list_consultations(
     List consultations with optional filters.
     Keeps all doctor consultations inside the consultation table.
     """
-    # Ensure all appointments have an entry in the consultations table
-    try:
-        unsynced_apts = (
-            db.query(Appointment)
-            .outerjoin(Consultation, Appointment.id == Consultation.appointment_id)
-            .filter(Consultation.id == None)
-            .all()
-        )
-        if unsynced_apts:
-            cns_count = db.query(Consultation).count()
-            for a in unsynced_apts:
-                cns_count += 1
-                cns_id = f"CNS-{datetime.utcnow().year}-{1001 + cns_count}"
-                while db.query(Consultation).filter(Consultation.id == cns_id).first():
-                    cns_count += 1
-                    cns_id = f"CNS-{datetime.utcnow().year}-{1001 + cns_count}"
-                new_cns = Consultation(
-                    id=cns_id,
-                    appointment_id=a.id,
-                    patient_id=a.patient_id or a.id,
-                    patient_name=a.patient_name,
-                    patient_uhid=a.patient_id,
-                    patient_age=a.patient_age,
-                    patient_gender=a.patient_gender,
-                    patient_phone=a.patient_phone,
-                    doctor_id=a.doctor_id or "DOC-108",
-                    doctor_name=a.doctor_name or "Dr. Abhishek Anand",
-                    status="completed" if a.status == "Completed" else "draft",
-                    chief_complaints=a.notes or f"Doctor Consultation ({a.appointment_type or 'General OPD'})",
-                    created_at=datetime.utcnow(),
-                    updated_at=datetime.utcnow(),
-                )
-                db.add(new_cns)
-            db.commit()
-    except Exception:
-        db.rollback()
+    # Ensure all appointments have an entry in the consultations table. The check is a
+    # full join, so it runs only when appointments may have changed: the marker below
+    # lives under the "appointments:" cache prefix, which every write that touches
+    # appointments clears (WRITE_INVALIDATES in app/core/cache.py).
+    sync_marker = "appointments:consultations-synced"
+    if not fast_cache.get(sync_marker) and _sync_appointments_to_consultations(db):
+        fast_cache.set(sync_marker, True)
 
     query = db.query(Consultation)
 
@@ -181,14 +204,17 @@ def create_or_save_consultation(
     Create a new consultation session or update an existing draft.
     Prevents duplicate consultations for the same appointment.
     """
-    # Verify patient exists
+    # Verify patient exists. Link by ID only: names aren't unique, and the
+    # consultations.patient_id foreign key needs a real patient row.
     patient = db.query(Patient).filter(Patient.id == payload.patient_id).first()
+    if not patient and payload.patient_uhid:
+        patient = db.query(Patient).filter(Patient.id == payload.patient_uhid).first()
     if not patient:
-        # Check by name or UHID
-        patient = db.query(Patient).filter(
-            (Patient.name == payload.patient_name) |
-            (Patient.id == payload.patient_uhid)
-        ).first()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Patient '{payload.patient_id}' is not registered. Register the patient before starting a consultation.",
+        )
+    resolved_patient_id = patient.id
 
     # If appointment is provided, check for existing draft
     existing = None
@@ -198,10 +224,18 @@ def create_or_save_consultation(
         ).first()
 
     now = datetime.utcnow()
+    _check_dosages(payload.prescriptions, existing.prescriptions if existing else None)
+
+    if existing and (existing.status or "").lower() == "completed":
+        # Re-saving would silently turn it back into a draft or book a second follow-up.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Consultation {existing.id} is already completed. Use Edit Consultation to correct it.",
+        )
 
     if existing:
         # Update existing consultation
-        existing.patient_id = payload.patient_id
+        existing.patient_id = resolved_patient_id
         existing.patient_name = payload.patient_name
         existing.patient_uhid = payload.patient_uhid or (patient.id if patient else None)
         existing.patient_age = payload.patient_age or (patient.age if patient else None)
@@ -229,7 +263,7 @@ def create_or_save_consultation(
         cns = Consultation(
             id=cns_id,
             appointment_id=payload.appointment_id,
-            patient_id=payload.patient_id,
+            patient_id=resolved_patient_id,
             patient_name=payload.patient_name,
             patient_uhid=payload.patient_uhid or (patient.id if patient else None),
             patient_age=payload.patient_age or (patient.age if patient else None),
@@ -303,14 +337,47 @@ def create_or_save_consultation(
     return cns
 
 
+# What a doctor may change on a consultation that is already completed. Patient and
+# doctor identity have their own flows (change-patient), and the status stays completed.
+CLINICAL_FIELDS = [
+    "chief_complaints", "vitals", "examination", "investigations",
+    "diagnosis", "prescriptions", "advice", "follow_up",
+]
+
+
+def _ensure_may_edit_consultation(db: Session, user: User, cns: Consultation) -> None:
+    """Doctors may edit only their own consultations; clinic and super admins may edit any
+    (all of them already passed the consultations:edit permission check)."""
+    if user.is_super_admin or (user.role or "").lower() != "doctor":
+        return
+    own_doctor_id = user.doctor_id
+    if not own_doctor_id and user.email:
+        doc = db.query(Doctor.id).filter(Doctor.email.ilike(user.email.strip())).first()
+        own_doctor_id = doc[0] if doc else None
+    if not own_doctor_id or own_doctor_id != cns.doctor_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the consulting doctor (or a clinic administrator) can edit this consultation.",
+        )
+
+
 @router.put("/{consultation_id}", response_model=ConsultationResponse)
 def update_consultation(
     consultation_id: str,
     payload: ConsultationUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_permission("consultations:edit")),
 ):
-    """Update consultation record."""
+    """
+    Update a consultation.
+
+    A draft is updated as before. A completed consultation can be corrected without
+    reopening it: only the clinical fields (vitals, complaints, examination,
+    investigations, diagnosis, prescriptions, advice, follow-up) may change, an
+    `edit_reason` is required, the status and completion time stay as they are, and each
+    changed field is written to the audit log. Invoices, payments, dispensed stock and
+    already-booked follow-up appointments are not touched.
+    """
     cns = db.query(Consultation).filter(Consultation.id == consultation_id).first()
     if not cns:
         raise HTTPException(
@@ -318,8 +385,13 @@ def update_consultation(
             detail=f"Consultation '{consultation_id}' not found.",
         )
 
+    if (cns.status or "").lower() == "completed":
+        return _edit_completed_consultation(db, current_user, cns, payload)
+
     now = datetime.utcnow()
+    _check_dosages(payload.prescriptions, cns.prescriptions)
     update_data = payload.model_dump(exclude_unset=True)
+    update_data.pop("edit_reason", None)
     for field, val in update_data.items():
         if val is not None:
             setattr(cns, field, val)
@@ -350,6 +422,81 @@ def update_consultation(
         "status": cns.status,
     })
     return cns
+
+
+
+def _edit_completed_consultation(db: Session, user: User, cns: Consultation, payload: ConsultationUpdate):
+    _ensure_may_edit_consultation(db, user, cns)
+
+    data = payload.model_dump(exclude_unset=True)
+    reason = (data.pop("edit_reason", None) or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Please give a reason for editing a completed consultation.",
+        )
+    if data.get("status") not in (None, "completed"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A completed consultation stays completed; only its clinical details can be edited.",
+        )
+    data.pop("status", None)
+
+    # Identity fields may be sent unchanged (the form sends everything); a real change is refused.
+    locked = [
+        field for field, value in data.items()
+        if field not in CLINICAL_FIELDS and value is not None and value != getattr(cns, field, None)
+    ]
+    if locked:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"These details can't be changed on a completed consultation: {', '.join(sorted(locked))}.",
+        )
+
+    _check_dosages(data.get("prescriptions"), cns.prescriptions)
+    edits = {field: data[field] for field in CLINICAL_FIELDS if field in data}
+    before = {field: getattr(cns, field) for field in CLINICAL_FIELDS}
+    after = {**before, **edits}
+    changes = field_changes(before, after, CLINICAL_FIELDS)
+    if not changes:
+        return cns
+
+    for field, value in edits.items():
+        setattr(cns, field, value)
+    cns.updated_at = datetime.utcnow()  # status and completed_at are deliberately left alone
+
+    record_edit(
+        db, user,
+        action="CONSULTATION_EDIT",
+        resource="consultations",
+        resource_id=cns.id,
+        changes=changes,
+        reason=reason,
+        extra={"patient_id": cns.patient_id, "appointment_id": cns.appointment_id, "status": cns.status},
+    )
+    db.commit()
+    db.refresh(cns)
+
+    realtime_manager.broadcast_sync("consultation_saved", {
+        "id": cns.id,
+        "appointment_id": cns.appointment_id,
+        "patient_id": cns.patient_id,
+        "patient_name": cns.patient_name,
+        "doctor_id": cns.doctor_id,
+        "status": cns.status,
+    })
+    return cns
+
+
+@router.get("/{consultation_id}/edit-history")
+def get_consultation_edit_history(
+    consultation_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("consultations:view")),
+):
+    """Edits made to this consultation after completion: who, when, why, and each field's
+    previous and new value."""
+    return edit_history(db, "consultations", consultation_id, ("CONSULTATION_EDIT",))
 
 
 @router.post("/{consultation_id}/complete", response_model=ConsultationResponse)

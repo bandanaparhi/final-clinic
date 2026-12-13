@@ -87,6 +87,19 @@ html {
   }
 }
 
+/* Short screens (landscape phones, small laptops): a centred dialog taller than
+   the screen scrolls instead of losing its top and bottom. */
+@media screen and (max-height: 700px) {
+  .fixed.inset-0.flex.items-center.justify-center {
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+  .fixed.inset-0.flex.items-center.justify-center > * {
+    margin-top: auto;
+    margin-bottom: auto;
+  }
+}
+
 /* Isolated Printing Engine for Prescription, Invoice, and Receipt */
 @media print {
   body.prescription-print-open > *:not(#rx-modal-portal),

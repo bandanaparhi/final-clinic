@@ -65,6 +65,8 @@ class AppointmentUpdate(BaseModel):
     examination: Optional[Dict[str, Any]] = None
     chief_complaint: Optional[str] = None
     recorded_by: Optional[str] = None
+    # Why the appointment was edited; stored in the audit log with each changed field.
+    edit_reason: Optional[str] = None
 
 
 class AppointmentResponse(AppointmentBase):

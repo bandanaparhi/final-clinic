@@ -3,11 +3,12 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Users, UserPlus, UserCheck, CalendarClock } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth, useClinicData } from '@/context/AppContext';
 import { getAppointments } from '@/services/api';
 
 export default function ClientStats({ clients: propClients, isDoctor: propIsDoctor }) {
-  const { clients: appClients, dashboardMetrics, user } = useApp();
+  const { user } = useAuth();
+  const { clients: appClients, dashboardMetrics } = useClinicData();
   const clients = propClients !== undefined ? propClients : appClients;
   const isDoctor = propIsDoctor !== undefined ? propIsDoctor : ((user?.role || '').toLowerCase() === 'doctor');
   const doctorId = user?.doctor_id;

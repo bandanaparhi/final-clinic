@@ -10,17 +10,24 @@ import {
   CreditCard,
   DollarSign,
   PackageCheck,
+  Users,
 } from 'lucide-react';
+import MedicineSalesTable from './MedicineSalesTable';
+import PatientPurchasesTable from './PatientPurchasesTable';
+import { formatProfit, profitClass } from './profitDisplay';
 
 export default function PharmacyTab({
   pharmacyData = {},
   isLoading = false,
 }) {
-  const [subTab, setSubTab] = useState('movements'); // 'movements' | 'dispensing'
+  const [subTab, setSubTab] = useState('medicines'); // 'medicines' | 'patients' | 'movements' | 'dispensing'
 
   const summary = pharmacyData?.summary || {};
   const movements = pharmacyData?.stock_movements || [];
   const dispensing = pharmacyData?.dispensing_history || [];
+  const medicineSales = pharmacyData?.medicine_sales || [];
+  const patientPurchases = pharmacyData?.patient_purchases || [];
+  const inr = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
   return (
     <div className="space-y-6">
@@ -29,7 +36,20 @@ export default function PharmacyTab({
         <div className="bg-white rounded-xl border border-slate-300 p-4 shadow-sm">
           <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">Pharmacy Sales Value</span>
           <div className="text-2xl font-black text-slate-900 mt-1">₹{Number(summary.total_sales || 0).toLocaleString()}</div>
-          <p className="text-[10px] font-semibold text-slate-500 mt-1">Revenue from dispensed drugs</p>
+          <p className="text-[10px] font-semibold text-slate-500 mt-1">
+            Revenue from dispensed drugs · Actual profit{' '}
+            <span className={`font-bold ${profitClass(summary.profit)}`}>{formatProfit(summary.profit, 'cost unknown')}</span>
+            {summary.margin_percent != null ? ` (${summary.margin_percent}%)` : ''}
+          </p>
+          {summary.lines_without_cost > 0 && (
+            <p className="text-[10px] font-bold text-amber-700">
+              {summary.lines_without_cost} sale line(s) without purchase cost (not in profit)
+            </p>
+          )}
+          <p className="text-[10px] font-semibold text-slate-500">
+            Discount {inr(summary.discount)} · GST {inr(summary.gst)}
+            {summary.due > 0 ? <span className="text-rose-700 font-bold"> · Due {inr(summary.due)}</span> : null}
+          </p>
         </div>
 
         <div className="bg-white rounded-xl border border-purple-200 bg-purple-50/20 p-4 shadow-sm">
@@ -54,6 +74,8 @@ export default function PharmacyTab({
       {/* Sub-Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-2 scrollbar-none">
         {[
+          { id: 'medicines', label: 'Medicine-wise Sales', icon: Pill },
+          { id: 'patients', label: 'Patient-wise Purchases', icon: Users },
           { id: 'movements', label: 'Stock Movement Audit Ledger', icon: History },
           { id: 'dispensing', label: 'Dispensing & POS Transactions', icon: FileText },
         ].map((tab) => {
@@ -75,6 +97,14 @@ export default function PharmacyTab({
           );
         })}
       </div>
+
+      {subTab === 'medicines' && <MedicineSalesTable rows={medicineSales} totals={summary} />}
+      {subTab === 'patients' && (
+        <PatientPurchasesTable
+          rows={patientPurchases}
+          totals={{ ...summary, gross_sales: summary.gross_sales, billed_amount: summary.total_sales }}
+        />
+      )}
 
       {/* VIEW 1: Stock Movements */}
       {subTab === 'movements' && (
@@ -158,6 +188,7 @@ export default function PharmacyTab({
                   <th className="p-3 text-right">Total Bill</th>
                   <th className="p-3 text-right">Discount</th>
                   <th className="p-3 text-right">Net Paid</th>
+                  <th className="p-3 text-right">Actual Profit</th>
                   <th className="p-3 text-center">Payment Mode</th>
                   <th className="p-3">Dispensed At</th>
                 </tr>
@@ -165,7 +196,7 @@ export default function PharmacyTab({
               <tbody className="divide-y divide-slate-200">
                 {dispensing.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-6 text-center text-slate-500 font-bold">
+                    <td colSpan={10} className="p-6 text-center text-slate-500 font-bold">
                       No dispensing tickets recorded in this period.
                     </td>
                   </tr>
@@ -179,6 +210,13 @@ export default function PharmacyTab({
                       <td className="p-3 text-right font-semibold text-slate-700">₹{d.total_amount.toLocaleString()}</td>
                       <td className="p-3 text-right font-semibold text-rose-600">₹{d.discount_amount.toLocaleString()}</td>
                       <td className="p-3 text-right font-black text-slate-950">₹{d.net_paid.toLocaleString()}</td>
+                      <td className={`p-3 text-right font-black ${profitClass(d.profit)}`}>
+                        {d.invoice_status && ['cancelled', 'refunded', 'draft'].includes(String(d.invoice_status).toLowerCase())
+                          ? <span className="text-slate-500 font-bold">{d.invoice_status}</span>
+                          : formatProfit(d.profit)}
+                        {d.margin_percent != null && <span className="block text-[10px] font-bold text-slate-500">{d.margin_percent}% margin</span>}
+                        {d.profit != null && d.lines_without_cost > 0 && <span className="block text-[10px] font-bold text-amber-700">partial</span>}
+                      </td>
                       <td className="p-3 text-center font-bold text-slate-800">{d.payment_mode}</td>
                       <td className="p-3 font-semibold text-slate-600">{d.date}</td>
                     </tr>

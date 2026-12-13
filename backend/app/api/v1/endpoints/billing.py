@@ -2,20 +2,24 @@ from typing import List, Optional, Dict, Any
 from datetime import datetime, date
 import time
 import re
+import math
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from sqlalchemy import or_, func, desc
 
 from app.db.session import get_db
+from app.db.parallel import run_parallel_reads, result_or_raise
 from app.models.billing import Invoice, Payment
 from app.models.clinic_setting import InvoiceLayoutSetting
 from app.models.service import ClinicalService
 from app.models.pharmacy import Medicine, MedicineBatch, StockMovement
 from app.models.patient import Patient
 from app.models.auth import User
-from app.api.deps import require_permission, get_current_user
+from app.api.deps import can_view_medicine_costs, require_permission, get_current_user
 from app.api.v1.endpoints.patients import generate_daily_patient_id
-from app.api.v1.endpoints.pharmacy import _enrich_medicine, _calculate_strips_multiplier
+from app.api.v1.endpoints.pharmacy import IST, _enrich_medicine, _calculate_strips_multiplier
+from app.core.pharmacy_pricing import line_amount_paise, to_paise, to_rupees, split_units, quantity_label, percent_of_paise, billed_line_paise, batch_price_ceiling_paise, unit_price_paise, is_medicine_price_line, add_on_gst_base_paise, allocate_paise, gst_rate_percent, included_gst_paise, gst_rate_percent
+from app.core.medicine_sales import medicine_totals
 from app.core.cache import fast_cache
 from app.schemas.billing import (
     InvoiceCreate,
@@ -35,7 +39,11 @@ router = APIRouter()
 
 
 def format_invoice(inv: Invoice) -> Dict[str, Any]:
-    """Helper to convert Invoice ORM model to dictionary with both camelCase and snake_case."""
+    """Invoice ORM model -> response dict, in snake_case only.
+
+    The frontend's normalizeInvoice() (services/api.js) adds the camelCase names, so
+    sending both spellings only doubled the payload.
+    """
     total_val = inv.total if inv.total is not None and inv.total > 0 else (inv.net_payable or 0.0)
     subtotal_val = inv.subtotal if inv.subtotal is not None and inv.subtotal > 0 else (inv.gross_total or total_val)
     amount_paid_val = inv.amount_paid if inv.amount_paid is not None else 0.0
@@ -127,58 +135,44 @@ def format_invoice(inv: Invoice) -> Dict[str, Any]:
     return {
         "id": inv.id,
         "invoice_number": inv.invoice_number,
-        "invoiceNumber": inv.invoice_number,
         "date": inv.date,
         "time": inv.time or "10:30 AM",
         "due_date": inv.due_date or inv.date,
-        "dueDate": inv.due_date or inv.date,
         "invoice_type": inv.invoice_type or "Consultation",
-        "invoiceType": inv.invoice_type or "Consultation",
         "patient_id": inv.patient_id,
-        "patientId": inv.patient_id,
         "patient_name": inv.patient_name,
-        "patientName": inv.patient_name,
         "patient_phone": inv.patient_phone,
-        "patientPhone": inv.patient_phone,
         "doctor_id": inv.doctor_id,
-        "doctorId": inv.doctor_id,
         "doctor_name": inv.doctor_name,
-        "doctorName": inv.doctor_name,
         "doctor_specialty": inv.doctor_specialty or "General OPD",
-        "doctorSpecialty": inv.doctor_specialty or "General OPD",
         "items": items,
         "services": formatted_services,
         "medicines": formatted_medicines,
         "subtotal": subtotal_val,
         "discount": inv.discount or 0.0,
         "tax_percentage": inv.tax_percentage or 0.0,
-        "taxPercentage": inv.tax_percentage or 0.0,
         "tax": inv.tax or inv.tax_total or 0.0,
         "total": total_val,
         "gross_total": inv.gross_total or subtotal_val,
         "tax_total": inv.tax_total or inv.tax or 0.0,
         "net_payable": total_val,
         "amount_paid": amount_paid_val,
-        "amountPaid": amount_paid_val,
         "balance_due": balance_due_val,
-        "balanceDue": balance_due_val,
         "payment_mode": method_val,
-        "paymentMethod": method_val,
         "payment_method": method_val,
         "payment_status": status_val,
         "status": status_val,
         "transaction_reference": inv.transaction_reference,
-        "transactionReference": inv.transaction_reference,
         "payment_date": inv.payment_date or inv.date,
         "summary_service": summary_service,
         "summary_items": summary_items,
         "notes": inv.notes,
         "stock_deducted": getattr(inv, "stock_deducted", False) or False,
         "created_by_id": getattr(inv, "created_by_id", None),
-        "created_by_name": getattr(inv, "created_by_name", None) or "Kavita Sen",
-        "created_by_role": getattr(inv, "created_by_role", None) or "receptionist",
-        "received_by": getattr(inv, "received_by", None) or (f"{getattr(inv, 'created_by_name', None) or 'Kavita Sen'} (Receptionist)"),
-        "receivedBy": getattr(inv, "received_by", None) or (f"{getattr(inv, 'created_by_name', None) or 'Kavita Sen'} (Receptionist)"),
+        # Real values only: no invented staff names when the record doesn't say.
+        "created_by_name": getattr(inv, "created_by_name", None),
+        "created_by_role": getattr(inv, "created_by_role", None),
+        "received_by": getattr(inv, "received_by", None),
         "created_at": inv.created_at,
     }
 
@@ -200,9 +194,9 @@ def format_payment(pay: Payment) -> Dict[str, Any]:
         "timeAgo": "Just now",
         "notes": pay.notes,
         "createdById": getattr(pay, "created_by_id", None),
-        "createdByName": getattr(pay, "created_by_name", None) or "Kavita Sen",
-        "createdByRole": getattr(pay, "created_by_role", None) or "receptionist",
-        "receivedBy": getattr(pay, "received_by", None) or (f"{getattr(pay, 'created_by_name', None) or 'Kavita Sen'} (Receptionist)"),
+        "createdByName": getattr(pay, "created_by_name", None),
+        "createdByRole": getattr(pay, "created_by_role", None),
+        "receivedBy": getattr(pay, "received_by", None),
         "createdAt": pay.created_at,
     }
 
@@ -322,7 +316,7 @@ def get_invoices(
 
     invoices = query.order_by(Invoice.created_at.desc()).offset(offset).limit(limit).all()
     results = [format_invoice(inv) for inv in invoices]
-    fast_cache.set(cache_key, results, ttl=60.0)
+    fast_cache.set(cache_key, results)
     return results
 
 
@@ -346,7 +340,15 @@ def get_billing_analytics(
     if cached is not None:
         return cached
 
-    invoices = db.query(Invoice).all()
+    # The four independent reads run at the same time (about one round trip in all).
+    prefetched = run_parallel_reads({
+        "invoices": lambda s: s.query(Invoice).all(),
+        "payments": lambda s: s.query(Payment).all(),
+        "medicines": lambda s: s.query(Medicine).all(),
+        # Photos are never needed here (up to ~0.5 MB each).
+        "receptionists": lambda s: s.query(User).options(defer(User.profile_photo)).filter(User.role == "receptionist").all(),
+    })
+    invoices = result_or_raise(prefetched, "invoices")
     if user_role == "pharmacist":
         invoices = [
             i for i in invoices
@@ -385,7 +387,7 @@ def get_billing_analytics(
         ]
 
     allowed_inv_ids = {i.id for i in invoices}
-    payments = [p for p in db.query(Payment).all() if p.invoice_id in allowed_inv_ids]
+    payments = [p for p in result_or_raise(prefetched, "payments") if p.invoice_id in allowed_inv_ids]
 
     total_invoices_count = len(invoices)
     paid_invoices = [i for i in invoices if i.payment_status == "Paid"]
@@ -463,8 +465,16 @@ def get_billing_analytics(
     medicine_cost = 0.0
     clinic_services_revenue = 0.0
 
-    all_med_records = db.query(Medicine).all()
-    med_cost_map = {m.name.lower().strip(): float(m.cost_price or m.purchase_price or (float(m.selling_price or m.mrp or 0.0) * 0.70)) for m in all_med_records}
+    all_med_records = result_or_raise(prefetched, "medicines")
+    meds_by_id = {m.id: m for m in all_med_records}
+    # Medicine revenue, cost and profit come from the invoice lines through
+    # app/core/medicine_sales.py (same as the reports and the dashboard): cost is the batch
+    # purchase cost recorded at the time of sale, never an assumed margin.
+    med_figures = medicine_totals(
+        [inv for inv in invoices if inv.payment_status in ("Paid", "Partially Paid")], meds_by_id
+    )
+    medicine_revenue = med_figures["revenue"] / 100.0
+    medicine_cost = med_figures["cost"] / 100.0
 
     for inv in invoices:
         if inv.payment_status in ("Paid", "Partially Paid"):
@@ -492,20 +502,6 @@ def get_billing_analytics(
             sub_srv = inv.subtotal_services or 0.0
 
             if inv.items:
-                med_items_sum = 0.0
-                for it in inv.items:
-                    cat = str(it.get("category", "")).lower()
-                    if "med" in cat or "pharm" in cat:
-                        tot = float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
-                        qty = float(it.get("quantity") or 1.0)
-                        med_items_sum += tot
-                        desc = str(it.get("description", "")).lower().strip()
-                        matched_cost = None
-                        for mn, mc in med_cost_map.items():
-                            if mn in desc or desc in mn:
-                                matched_cost = mc * qty
-                                break
-                        medicine_cost += (matched_cost if matched_cost is not None else (tot * 0.70))
 
                 doc_items_sum = sum(
                     float(it.get("total", 0.0) or (float(it.get("unit_price") or it.get("unitPrice") or 0.0) * float(it.get("quantity") or 1)))
@@ -520,15 +516,6 @@ def get_billing_analytics(
                     and not any(w in str(it.get("description", "")).lower() for w in ("consult", "doctor"))
                 )
 
-                if med_items_sum > 0:
-                    medicine_revenue += med_items_sum
-                elif sub_med > 0:
-                    medicine_revenue += sub_med
-                    medicine_cost += sub_med * 0.70
-                elif inv.invoice_type == "Pharmacy":
-                    medicine_revenue += paid_amt
-                    medicine_cost += paid_amt * 0.70
-
                 if doc_items_sum > 0:
                     doctors_revenue += doc_items_sum
                 elif inv.invoice_type == "Consultation":
@@ -539,6 +526,7 @@ def get_billing_analytics(
                 elif sub_srv > 0 and inv.invoice_type != "Consultation":
                     clinic_services_revenue += sub_srv
             else:
+                # Legacy bill without line items: medicine revenue known, cost unknown.
                 if sub_med > 0:
                     medicine_revenue += sub_med
                 elif inv.invoice_type == "Pharmacy":
@@ -573,8 +561,9 @@ def get_billing_analytics(
     upi_received_total = 0.0
     upi_received_count = 0
 
-    receptionist_users = db.query(User).filter(User.role == "receptionist").all()
-    default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
+    receptionist_users = result_or_raise(prefetched, "receptionists")
+    # Payments with no recorded staff member are shown as such, never credited to someone.
+    default_recep_name = "Unattributed"
 
     recep_stats = {}
     for r in receptionist_users:
@@ -689,18 +678,20 @@ def get_billing_analytics(
                         if is_month:
                             recep_stats[u_key]["month_upi"] += amt
 
-    med_profit = max(0.0, medicine_revenue - medicine_cost)
-    med_profit_margin = round((med_profit / medicine_revenue * 100) if medicine_revenue > 0 else 0.0, 1)
+    # Net sales ex-GST minus recorded cost, over the lines whose cost is known.
+    med_profit = med_figures["profit"] / 100.0
+    med_profit_margin = med_figures["margin_percent"]
 
     result = {
         "total_revenue": total_revenue,
         "total_revenue_month": total_revenue_month,
         "doctors_revenue": doctors_revenue,
         "doctor_earnings": doctors_revenue,
-        "medicine_revenue": medicine_revenue,
+        "medicine_revenue": round(medicine_revenue, 2),
         "medicine_cost": round(medicine_cost, 2),
         "medicine_profit": round(med_profit, 2),
         "medicine_profit_margin": med_profit_margin,
+        "medicine_lines_without_cost": med_figures["lines_without_cost"],
         "clinic_services_revenue": clinic_services_revenue,
         "clinical_service": clinic_services_revenue,
         "paid_invoices_count": paid_count,
@@ -730,7 +721,11 @@ def get_billing_analytics(
         "receptionist_name": default_recep_name,
         "receptionist_breakdown": list(recep_stats.values()),
     }
-    fast_cache.set(cache_key, result, ttl=60.0)
+    if not can_view_medicine_costs(current_user):
+        # Purchase cost and profit are for authorised roles only (app/api/deps.py).
+        for key in ("medicine_cost", "medicine_profit", "medicine_profit_margin", "medicine_lines_without_cost"):
+            result.pop(key, None)
+    fast_cache.set(cache_key, result)
     return result
 
 
@@ -756,8 +751,9 @@ def get_receptionist_cash_ledger(
         )
 
     today_str = datetime.now().strftime("%Y-%m-%d")
-    receptionist_users = db.query(User).filter(User.role == "receptionist").all()
-    default_recep_name = receptionist_users[0].full_name if receptionist_users else "Kavita Sen"
+    receptionist_users = db.query(User).options(defer(User.profile_photo)).filter(User.role == "receptionist").all()
+    # Payments with no recorded staff member are shown as such, never credited to someone.
+    default_recep_name = "Unattributed"
 
     all_invoices = db.query(Invoice).order_by(Invoice.date.desc(), Invoice.created_at.desc()).all()
     cash_invoices = []
@@ -1152,6 +1148,49 @@ def get_invoice_by_id(
     return format_invoice(inv)
 
 
+def _refuse_expired_batch(batch, med) -> None:
+    if batch.expiry_date and batch.expiry_date < datetime.now(IST).date():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Batch '{batch.batch_number}' of '{med.name}' expired on {batch.expiry_date}. It cannot be sold.",
+        )
+
+
+def _refuse_price_above_mrp(item: dict, med, pack: int, is_strip: bool, allocated_batches) -> None:
+    """A medicine may be billed below its batch MRP, never above it (same rule as the counter)."""
+    price = to_paise(item.get("unitPrice") or item.get("unit_price") or 0)
+    for batch, _take in allocated_batches:
+        ceiling = batch_price_ceiling_paise(batch)
+        if ceiling <= 0:
+            continue
+        limit = ceiling if is_strip or pack <= 1 else unit_price_paise(ceiling, pack)
+        if price > limit:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Price for '{med.name}' (batch {batch.batch_number}) cannot exceed the MRP: "
+                    f"₹{to_rupees(limit):.2f} per {'strip' if is_strip and pack > 1 else 'unit'}."
+                ),
+            )
+
+
+def _line_paise(item: dict) -> tuple:
+    """(amount before discount, discount) of a billing line, in paise."""
+    gross = billed_line_paise(
+        item, float(item.get("quantity") or 1), float(item.get("unitPrice") or item.get("unit_price") or 0)
+    )
+    return gross, to_paise(item.get("discount") or 0)
+
+
+def _add_on_gst_paise(items: list, bill_discount: float, percent: float) -> int:
+    """The bill's GST %, on the lines whose price doesn't already include GST."""
+    amounts = [_line_paise(it) for it in items]
+    nets = [gross - discount for gross, discount in amounts]
+    unlisted = to_paise(bill_discount) - sum(discount for _, discount in amounts)
+    taxed = [not it.get("gst_included") for it in items]
+    return percent_of_paise(add_on_gst_base_paise(nets, taxed, unlisted), percent)
+
+
 def deduct_invoice_inventory(
     invoice: Invoice,
     db: Session,
@@ -1227,16 +1266,30 @@ def deduct_invoice_inventory(
         desc_lower = (desc or "").lower()
         billed_qty = float(item.get("quantity") or 1)
 
-        # Rule: if medicine is packaged in strips, 1 strip (pack_sz units) is removed from inventory per quantity;
-        # otherwise (syrups, ointments, injections, single units), 1 quantity is removed from inventory.
-        is_strip = (pack_sz > 1) or ("strip" in pkg_desc) or (unit_type == "strip") or ("strip" in desc_lower)
-
-        if is_strip and unit_type != "loose_unit":
-            qty_to_deduct = int(round(billed_qty * pack_sz))
-        elif item.get("units_to_deduct") is not None and int(item.get("units_to_deduct")) > 0:
-            qty_to_deduct = int(item.get("units_to_deduct"))
+        # Units taken from stock. The billing screens say how a line is billed:
+        #   unit_type "strip"             -> quantity is packs: quantity x pack size units
+        #   unit_type "unit"/"loose_unit" -> quantity is loose units (units_to_deduct if sent)
+        # A line without unit_type (older clients) keeps the old rule: strip medicines
+        # (pack size > 1 or "strip" packaging) are billed per strip, others per unit.
+        # Previously a loose-tablet line ("unit") of a strip medicine was also multiplied
+        # by the pack size, so billing 5 tablets took 50 from stock.
+        if unit_type in ("unit", "loose_unit", "tablet", "loose"):
+            is_strip = False
+            sent_units = item.get("units_to_deduct")
+            try:
+                sent_units = float(sent_units) if sent_units not in (None, "") else 0.0
+            except (TypeError, ValueError):
+                sent_units = 0.0
+            exact_units = sent_units if sent_units > 0 else billed_qty
         else:
-            qty_to_deduct = int(round(billed_qty))
+            is_strip = (unit_type == "strip") or (pack_sz > 1) or ("strip" in pkg_desc) or ("strip" in desc_lower)
+            exact_units = billed_qty * pack_sz if is_strip else billed_qty
+        qty_to_deduct = int(round(exact_units))
+        if abs(exact_units - qty_to_deduct) > 1e-9:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Quantity for '{med.name}' must be a whole number of units (1 strip = {pack_sz}).",
+            )
 
         if qty_to_deduct <= 0:
             updated_items.append(item)
@@ -1253,13 +1306,15 @@ def deduct_invoice_inventory(
 
         if target_batch_id:
             batch = db.query(MedicineBatch).filter(
-                MedicineBatch.id == str(target_batch_id)
+                MedicineBatch.id == str(target_batch_id),
+                MedicineBatch.medicine_id == med.id,  # never take another medicine's stock
             ).with_for_update().first()
             if not batch:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Batch ID '{target_batch_id}' not found for medicine '{med.name}'",
                 )
+            _refuse_expired_batch(batch, med)
             if (batch.batch_quantity or 0) < rem_needed:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -1272,14 +1327,11 @@ def deduct_invoice_inventory(
                 MedicineBatch.batch_number == str(target_batch_no).strip()
             ).with_for_update().first()
             if not batch:
-                batch = db.query(MedicineBatch).filter(
-                    MedicineBatch.batch_number == str(target_batch_no).strip()
-                ).with_for_update().first()
-            if not batch:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f"Batch '{target_batch_no}' not found for medicine '{med.name}'",
                 )
+            _refuse_expired_batch(batch, med)
             if (batch.batch_quantity or 0) < rem_needed:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -1287,21 +1339,21 @@ def deduct_invoice_inventory(
                 )
             allocated_batches.append((batch, rem_needed))
         else:
-            # FEFO Allocation (First Expiry First Out) among active batches with stock > 0
-            today = date.today()
+            # FEFO Allocation (First Expiry First Out) among unexpired batches with stock > 0.
+            # Expired stock is never sold (same rule as the pharmacy counter).
+            today = datetime.now(IST).date()
             candidate_batches = db.query(MedicineBatch).filter(
                 MedicineBatch.medicine_id == med.id,
                 MedicineBatch.batch_quantity > 0
             ).order_by(MedicineBatch.expiry_date.asc().nullslast()).with_for_update().all()
 
-            non_expired = [b for b in candidate_batches if not b.expiry_date or b.expiry_date >= today]
-            batches_to_use = non_expired if non_expired else candidate_batches
+            batches_to_use = [b for b in candidate_batches if not b.expiry_date or b.expiry_date >= today]
 
             total_available = sum(b.batch_quantity or 0 for b in batches_to_use)
             if total_available < rem_needed:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Insufficient stock for '{med.name}'. Total Available: {total_available}, Requested: {rem_needed}",
+                    detail=f"Insufficient stock for '{med.name}'. Total Available (unexpired): {total_available}, Requested: {rem_needed}",
                 )
 
             for b in batches_to_use:
@@ -1319,6 +1371,8 @@ def deduct_invoice_inventory(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=f"Insufficient stock for '{med.name}'. Required: {qty_to_deduct}, Available: {total_available}",
                 )
+
+        _refuse_price_above_mrp(item, med, pack_sz, is_strip, allocated_batches)
 
         # 3. Perform deductions on the allocated batches
         deducted_batches_meta = []
@@ -1347,16 +1401,23 @@ def deduct_invoice_inventory(
             else:
                 batch.stock_status = "Active"
 
+            # Purchase cost frozen at the time of sale; None (flagged in reports) when the
+            # batch has no purchase price, never an assumed figure.
+            b_pack = int(batch.pack_size or pack_sz or 1)
             deducted_batches_meta.append({
                 "batch_id": batch.id,
                 "batch_number": batch.batch_number,
                 "quantity": take_qty,
                 "medicine_id": med.id,
-                "unit_cost": p_cost,
+                "pack_size": b_pack,
+                "unit_cost": p_cost if p_cost > 0 else None,  # per pack
+                "gst_percent": gst_rate_percent(batch),  # to take input GST out of the cost in reports
+                "cost": to_rupees(line_amount_paise(take_qty, b_pack, to_paise(p_cost))) if p_cost > 0 else None,
+                "mrp": float(batch.mrp) if batch.mrp else None,  # printed MRP per pack
                 "unit_mrp": p_mrp,
             })
 
-            disp_unit_label = f"{int(billed_qty)} Strip(s)" if is_strip and unit_type != "loose_unit" else f"{take_qty} unit(s)"
+            disp_unit_label = quantity_label(qty_to_deduct, pack_sz, med.dosage_form)
             mov_id = f"MOV-{int(time.time()*1000)}-{batch.id[:6]}-{take_qty}"
             mov = StockMovement(
                 id=mov_id,
@@ -1380,6 +1441,25 @@ def deduct_invoice_inventory(
         item_copy["medicine_id"] = med.id
         item_copy["medicineId"] = med.id
         item_copy["deducted_batches"] = deducted_batches_meta
+        # Quantity frozen at the time of sale: packs + loose units = units, with the pack size used.
+        packs, loose = split_units(qty_to_deduct, pack_sz)
+        item_copy.update({
+            "units": qty_to_deduct,
+            "pack_size": pack_sz,
+            "pack_quantity": packs,
+            "unit_quantity": loose,
+            "quantity_label": quantity_label(qty_to_deduct, pack_sz, med.dosage_form),
+        })
+        if item_copy.get("gst_included"):
+            # GST already inside the price, worked out from each batch's rate (for reports).
+            gross, discount = _line_paise(item)
+            shares = allocate_paise(gross - discount, [take for _, take in allocated_batches])
+            gst = sum(
+                included_gst_paise(share, gst_rate_percent(batch))
+                for share, (batch, _take) in zip(shares, allocated_batches)
+            )
+            item_copy["gst_amount"] = to_rupees(gst)
+            item_copy["gst_percent"] = gst_rate_percent(allocated_batches[0][0]) if allocated_batches else 0.0
         if allocated_batches:
             item_copy["batch_number"] = allocated_batches[0][0].batch_number
             item_copy["batch_id"] = allocated_batches[0][0].id
@@ -1554,6 +1634,30 @@ def restore_invoice_inventory(
     invoice.stock_deducted = False
 
 
+def _bad_discount(detail: str):
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+def _check_line_discount(item: dict, line_paise: int) -> None:
+    """A line's discount must be 0..100 % and no more than the line itself."""
+    percent = float(item.get("discountPercent") or item.get("discount_percent") or 0.0)
+    amount = float(item.get("discount") or item.get("discount_amount") or 0.0)
+    name = item.get("description") or item.get("name") or "item"
+    if not (math.isfinite(percent) and math.isfinite(amount)) or percent < 0 or amount < 0:
+        _bad_discount(f"Discount on '{name}' cannot be negative.")
+    if percent > 100:
+        _bad_discount(f"Discount on '{name}' cannot exceed 100%.")
+    if amount > 0 and to_paise(amount) > line_paise + 1:
+        _bad_discount(f"Discount on '{name}' cannot exceed the line amount.")
+
+
+def _check_bill_discount(discount: float, subtotal: float) -> None:
+    if not math.isfinite(discount) or discount < 0:
+        _bad_discount("Discount cannot be negative.")
+    if discount > 0 and to_paise(discount) > to_paise(subtotal) + 1:
+        _bad_discount("Discount cannot exceed the subtotal.")
+
+
 @router.post("", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 @router.post("/", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)
 def create_invoice(
@@ -1597,11 +1701,12 @@ def create_invoice(
             raw_qty = float(item.get("quantity") or 1)
             qty = int(raw_qty) if raw_qty.is_integer() else round(raw_qty, 2)
             u_price = float(item.get("unitPrice") or item.get("unit_price") or 0.0)
-            raw_line = round(qty * u_price, 2)
+            raw_line = to_rupees(billed_line_paise(item, qty, u_price))
             disc_pct = float(item.get("discountPercent") or item.get("discount_percent") or 0.0)
             disc_amt = float(item.get("discount") or 0.0)
+            _check_line_discount(item, to_paise(raw_line))
             if disc_pct > 0 and disc_amt == 0.0:
-                disc_amt = round(raw_line * (disc_pct / 100.0), 2)
+                disc_amt = to_rupees(percent_of_paise(to_paise(raw_line), disc_pct))
             net_line = max(0.0, round(raw_line - disc_amt, 2))
 
             subtotal += raw_line
@@ -1651,7 +1756,8 @@ def create_invoice(
             q = int(m.get("quantity") or 1)
             d_p = float(m.get("discount_percent") or 0.0)
             raw = u_p * q
-            d_amt = raw * (d_p / 100.0)
+            _check_line_discount({"description": m.get("name"), "discount_percent": d_p}, to_paise(raw))
+            d_amt = to_rupees(percent_of_paise(to_paise(raw), d_p))
             subtotal += raw
             total_discount += d_amt
             items.append({
@@ -1667,18 +1773,37 @@ def create_invoice(
                 "total": max(0.0, raw - d_amt),
             })
 
-    # Override with explicitly supplied subtotal/discount if provided
-    if payload.subtotal and payload.subtotal > 0:
+    # Only the server says which lines already include GST (see _add_on_gst_paise).
+    for it in items:
+        it.pop("gst_on_top", None)
+        it.pop("gst_amount", None)
+        it.pop("gst_included", None)
+        if is_medicine_price_line(it):
+            it["gst_included"] = True
+
+    # With line items, the subtotal is the lines'; a supplied one only applies without them.
+    if payload.items:
+        subtotal = to_rupees(sum(_line_paise(it)[0] for it in items))
+    elif payload.subtotal and payload.subtotal > 0:
         subtotal = payload.subtotal
-    if payload.discount and payload.discount > 0:
+    if payload.discount:
+        _check_bill_discount(payload.discount, subtotal)
         total_discount = payload.discount
 
     subtotal = round(subtotal, 2)
     total_discount = round(total_discount, 2)
     tax_pct = payload.tax_percentage if payload.tax_percentage is not None else (payload.taxPercentage or 0.0)
     taxable_amount = max(0.0, round(subtotal - total_discount, 2))
-    tax_amt = round(payload.tax if payload.tax and payload.tax > 0 else (taxable_amount * (tax_pct / 100.0)), 2)
-    total_val = round(payload.total if payload.total and payload.total > 0 else (taxable_amount + tax_amt), 2)
+    if items:
+        if tax_pct > 0:
+            tax_amt = to_rupees(_add_on_gst_paise(items, total_discount, tax_pct))
+        else:
+            flat = payload.tax if payload.tax and payload.tax > 0 else 0.0
+            tax_amt = round(flat, 2) if any(not it.get("gst_included") for it in items) else 0.0
+        total_val = round(taxable_amount + tax_amt, 2)
+    else:
+        tax_amt = round(payload.tax if payload.tax and payload.tax > 0 else (taxable_amount * (tax_pct / 100.0)), 2)
+        total_val = round(payload.total if payload.total and payload.total > 0 else (taxable_amount + tax_amt), 2)
 
     # Payments & Status derivation
     p_status = payload.status or payload.payment_status or "Paid"
@@ -1691,6 +1816,13 @@ def create_invoice(
     else:
         if p_status == "Paid" and amt_paid == 0.0:
             amt_paid = total_val
+        # A screen working from other figures (e.g. opened before an update) must not
+        # record a payment larger than the bill.
+        if items and to_paise(amt_paid) > to_paise(total_val) + 1:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Amount paid ₹{amt_paid:.2f} is more than the bill total ₹{total_val:.2f}. Refresh the page and bill again.",
+            )
 
         balance_due = max(0.0, round(total_val - amt_paid, 2))
         if balance_due <= 0.01 and amt_paid > 0:
@@ -1817,7 +1949,7 @@ def create_invoice(
 
     staff_name = (
         getattr(payload, "created_by_name", None)
-        or (current_user.full_name if current_user else ("Suresh Verma" if is_pharm_invoice else "Kavita Sen"))
+        or (current_user.full_name or current_user.username if current_user else None)
     )
     received_by_str = (
         getattr(payload, "received_by", None)
@@ -1924,13 +2056,43 @@ def update_invoice(
         )
 
     if payload.items is not None:
-        inv.items = payload.items
+        for it in payload.items:
+            raw = billed_line_paise(it, float(it.get("quantity", 1)), float(it.get("unitPrice", it.get("unit_price", 0)) or 0))
+            _check_line_discount(it, raw)
+        # Medicine lines saved before GST-inclusive marking keep the GST they were billed
+        # with; every other medicine line is marked as already including it.
+        billed_with_gst = {
+            str(it.get("id")) for it in (inv.items or [])
+            if is_medicine_price_line(it) and not it.get("gst_included")
+        }
+        new_items = []
+        for it in payload.items:
+            it = dict(it)
+            it.pop("gst_on_top", None)
+            if is_medicine_price_line(it) and str(it.get("id")) not in billed_with_gst:
+                it["gst_included"] = True
+            else:
+                it.pop("gst_included", None)
+            new_items.append(it)
+        inv.items = new_items
         # Recompute totals from items
-        subtotal = round(sum(float(it.get("quantity", 1)) * float(it.get("unitPrice", it.get("unit_price", 0))) for it in payload.items), 2)
+        subtotal = to_rupees(sum(
+            billed_line_paise(it, float(it.get("quantity", 1)), float(it.get("unitPrice", it.get("unit_price", 0)) or 0))
+            for it in payload.items
+        ))
         discount = round(sum(float(it.get("discount", 0.0)) for it in payload.items), 2)
         inv.subtotal = subtotal
         inv.discount = discount
-        inv.tax = round(max(0.0, subtotal - discount) * ((inv.tax_percentage or 0.0) / 100.0), 2)
+        if payload.discount is not None:
+            _check_bill_discount(payload.discount, subtotal)
+            discount = inv.discount = round(payload.discount, 2)
+        rate = inv.tax_percentage or 0.0
+        if rate > 0:
+            inv.tax = to_rupees(_add_on_gst_paise(new_items, discount, rate))
+        else:
+            inv.tax = round(payload.tax or 0.0, 2) if any(not it.get("gst_included") for it in new_items) else 0.0
+        inv.tax_total = inv.tax
+        inv.gross_total = subtotal
         inv.total = round(max(0.0, subtotal - discount) + inv.tax, 2)
         inv.net_payable = inv.total
         inv.balance_due = max(0.0, round(inv.total - (inv.amount_paid or 0.0), 2))
@@ -1940,13 +2102,15 @@ def update_invoice(
         med_suffix = " (incl. Medicines)" if has_meds else ""
         inv.summary_items = f"{len(payload.items)} items{med_suffix}"
 
-    if payload.subtotal is not None:
+    # With line items the figures above are the server's; supplied totals only apply without them.
+    if payload.subtotal is not None and payload.items is None:
         inv.subtotal = payload.subtotal
     if payload.discount is not None:
+        _check_bill_discount(payload.discount, inv.subtotal or 0.0)
         inv.discount = payload.discount
-    if payload.tax is not None:
+    if payload.tax is not None and payload.items is None:
         inv.tax = payload.tax
-    if payload.total is not None:
+    if payload.total is not None and payload.items is None:
         inv.total = payload.total
         inv.net_payable = payload.total
         inv.balance_due = max(0.0, inv.total - (inv.amount_paid or 0.0))

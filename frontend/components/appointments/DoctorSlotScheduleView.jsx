@@ -33,6 +33,7 @@ export default function DoctorSlotScheduleView({
   onBookSlot,
   onManageAvailability,
   onReschedule,
+  onEdit,
   onMarkCompleted,
 }) {
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -390,6 +391,18 @@ export default function DoctorSlotScheduleView({
                                       >
                                         Reschedule
                                       </button>
+                                      {onEdit && (
+                                        <>
+                                          <span className="text-slate-300">•</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => onEdit(apt)}
+                                            className="text-slate-500 hover:text-slate-800"
+                                          >
+                                            Edit
+                                          </button>
+                                        </>
+                                      )}
                                       {apt.status !== 'Completed' && onMarkCompleted && (
                                         <>
                                           <span className="text-slate-300">•</span>

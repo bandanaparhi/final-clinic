@@ -12,11 +12,11 @@ import {
   Shield,
   ArrowRight,
 } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useAuth } from '@/context/AppContext';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, isAuthenticated, isAuthLoading } = useApp();
+  const { login, isAuthenticated, isAuthLoading } = useAuth();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

@@ -15,6 +15,7 @@ import {
   Calendar,
   X,
 } from 'lucide-react';
+import { lineQuantityText } from '@/services/pharmacyPricing';
 
 export default function DispensingHistoryTable({
   dispensingList = [],
@@ -92,9 +93,7 @@ export default function DispensingHistoryTable({
                   const batchNo = itemsList.length > 0
                     ? itemsList.map((it) => it.batch_no || it.batchNumber).filter(Boolean).join(', ')
                     : item.batchNumber || item.batch_no || 'N/A';
-                  const totalQty = itemsList.length > 0
-                    ? itemsList.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0)
-                    : (item.quantity || 1);
+                  const totalQty = item.quantityText || item.quantity;
                   const totalAmt = Number(item.total ?? item.net_paid ?? item.total_amount ?? 0);
                   const exactTime = item.time || '10:30 AM';
 
@@ -245,7 +244,7 @@ export default function DispensingHistoryTable({
                             {it.batch_no || it.batchNumber || selectedRecord.batchNumber}
                           </td>
                           <td className="p-2.5 text-center font-bold text-slate-900">
-                            {it.quantity}
+                            {lineQuantityText(it)}
                           </td>
                           <td className="p-2.5 text-right font-mono font-bold text-slate-900">
                             ₹{Number(it.total_price || it.totalPrice || (it.quantity * (it.unit_price || it.unitPrice || 0))).toFixed(2)}
@@ -261,7 +260,7 @@ export default function DispensingHistoryTable({
                           {selectedRecord.batchNumber}
                         </td>
                         <td className="p-2.5 text-center font-bold text-slate-900">
-                          {selectedRecord.quantity}
+                          {selectedRecord.quantityText || selectedRecord.quantity}
                         </td>
                         <td className="p-2.5 text-right font-mono font-bold text-slate-900">
                           ₹{Number(selectedRecord.total || 0).toFixed(2)}

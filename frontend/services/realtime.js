@@ -7,11 +7,12 @@
  * 4. Custom DOM Event Dispatching for React components
  */
 
-import { getBaseApiUrl, invalidateClientCache } from './api';
+import { getBaseApiUrl, invalidateClientCache, invalidateClientCacheForResource, getApiClientId } from './api';
 
 let sseConnection = null;
 let broadcastChannel = null;
 let reconnectTimer = null;
+let sseHadError = false;
 const listeners = new Set();
 
 const BROADCAST_CHANNEL_NAME = 'clinic_realtime_events';
@@ -71,6 +72,12 @@ export function initRealtimeSSE() {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      // Changes made while we were disconnected were never announced to us:
+      // resync once now instead of trusting cached data.
+      if (sseHadError) {
+        sseHadError = false;
+        handleIncomingRealtimeMessage({ type: 'data_changed', data: { resource: '*', reason: 'reconnect' } }, false);
+      }
     };
 
     sseConnection.onmessage = (event) => {
@@ -84,11 +91,12 @@ export function initRealtimeSSE() {
     };
 
     sseConnection.onerror = () => {
+      sseHadError = true;
       if (sseConnection) {
         sseConnection.close();
         sseConnection = null;
       }
-      // Reconnect after 3 seconds
+      // Reconnect after 15 seconds
       if (!reconnectTimer) {
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
@@ -109,6 +117,17 @@ function handleIncomingRealtimeMessage(payload, broadcastToTabs = false) {
 
   const eventType = payload.type;
   const eventData = payload.data || {};
+
+  // The server announces every write, including this tab's own. Those were already
+  // handled locally the moment the request succeeded, so skip the echo.
+  if (eventType === 'data_changed' && broadcastToTabs && eventData.origin && eventData.origin === getApiClientId()) {
+    return;
+  }
+
+  if (eventType === 'data_changed') {
+    // Only the reads that section's writes can change (all of them for '*' or unknown).
+    invalidateClientCacheForResource(eventData.resource);
+  }
 
   // 1. Invalidate caches immediately
   if (
@@ -164,6 +183,9 @@ export function broadcastLocalRealtimeEvent(eventType, eventData = {}) {
   };
 
   // 1. Invalidate local cache
+  if (eventType === 'data_changed') {
+    invalidateClientCacheForResource(eventData.resource);
+  }
   if (
     eventType === 'appointment_created' ||
     eventType === 'appointment_updated' ||
@@ -220,3 +242,62 @@ export function subscribeToRealtime(callback) {
   };
 }
 
+
+// Every event that means "clinic data may have changed". `data_changed` is emitted
+// for every successful write (by the server and by this browser), so listening to
+// it replaces timed polling.
+const DATA_CHANGE_EVENTS = [
+  'data_changed',
+  'appointment_created',
+  'appointment_updated',
+  'appointment_deleted',
+  'consultation_saved',
+  'doctor_updated',
+];
+
+// The API section each named event belongs to (data_changed carries its own).
+const EVENT_RESOURCE = {
+  appointment_created: 'appointments',
+  appointment_updated: 'appointments',
+  appointment_deleted: 'appointments',
+  consultation_saved: 'consultations',
+  doctor_updated: 'doctors',
+};
+
+/** The API section an event is about: 'pharmacy', 'billing'..., or '*' when unknown. */
+export function resourceOfEvent(type, detail) {
+  if (type === 'data_changed') return (detail && detail.resource) || '*';
+  return EVENT_RESOURCE[type] || '*';
+}
+
+/**
+ * Run `callback` whenever clinic data changes anywhere (this tab, another tab, or
+ * another device), coalescing bursts (a write plus its server echo) into one call.
+ * The callback receives the list of API sections that changed ('*' = unknown/all).
+ * Pass `{ resources: ['pharmacy', ...] }` to be called only for writes under those
+ * sections (a '*' change always calls). Returns an unsubscribe function. Use this
+ * instead of setInterval polling.
+ */
+export function onClinicDataChange(callback, wait = 300, options = {}) {
+  if (typeof window === 'undefined') return () => {};
+  const only = options.resources ? new Set(options.resources) : null;
+  let timer = null;
+  let changed = new Set();
+  const handler = (event) => {
+    const resource = resourceOfEvent(event.type.replace(/^clinic:/, ''), event.detail);
+    if (only && resource !== '*' && !only.has(resource)) return;
+    changed.add(resource);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = null;
+      const resources = Array.from(changed);
+      changed = new Set();
+      callback(resources);
+    }, wait);
+  };
+  DATA_CHANGE_EVENTS.forEach((t) => window.addEventListener(`clinic:${t}`, handler));
+  return () => {
+    if (timer) clearTimeout(timer);
+    DATA_CHANGE_EVENTS.forEach((t) => window.removeEventListener(`clinic:${t}`, handler));
+  };
+}

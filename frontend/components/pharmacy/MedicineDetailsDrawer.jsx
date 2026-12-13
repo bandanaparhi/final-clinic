@@ -17,6 +17,7 @@ import {
   Tag,
   CheckCircle,
 } from 'lucide-react';
+import { formatSignedRupees, formatPercent, profitTone } from '@/services/inventoryValuation';
 
 export default function MedicineDetailsDrawer({
   isOpen,
@@ -132,21 +133,21 @@ export default function MedicineDetailsDrawer({
                   Total Investment &amp; Profit
                 </span>
                 <span className="text-[11px] font-bold text-emerald-700 bg-white px-2 py-0.5 rounded border border-emerald-200">
-                  {Number(medicine.margin_percent || medicine.marginPercent || 0).toFixed(1)}% Margin
+                  {formatPercent(medicine.potential?.margin_percent)} Potential margin
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <span className="text-slate-500 block text-[11px]">Total Investment (Cost)</span>
+                  <span className="text-slate-500 block text-[11px]">Purchase Value (sellable)</span>
                   <span className="font-mono font-bold text-slate-800 text-sm">
-                    ₹{Math.round(Number(medicine.purchase_value ?? medicine.purchaseValue ?? (medicine.stockQuantity * (medicine.costPrice || 0)))).toLocaleString('en-IN')}
+                    {formatSignedRupees(medicine.potential?.purchase_value)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block text-[11px]">Total Projected Profit</span>
-                  <span className="font-mono font-bold text-emerald-700 text-sm">
-                    +₹{Math.round(Number(medicine.gross_margin ?? medicine.grossMargin ?? Math.max(0, (medicine.retail_value || 0) - (medicine.purchase_value || 0)))).toLocaleString('en-IN')}
+                  <span className="text-slate-500 block text-[11px]">Total Potential Profit</span>
+                  <span className={`font-mono font-bold text-sm ${profitTone(medicine.potential?.potential_profit)}`}>
+                    {formatSignedRupees(medicine.potential?.potential_profit)}
                   </span>
                 </div>
               </div>

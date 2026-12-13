@@ -1,3 +1,4 @@
+import json
 import re
 from typing import List, Optional, Dict, Any
 from datetime import datetime, date
@@ -12,6 +13,7 @@ from app.models.auth import User, AuditLog
 from app.api.deps import require_permission, get_current_user, get_user_permissions, invalidate_deps_cache
 from app.schemas.doctor import DoctorCreate, DoctorUpdate, DoctorResponse, DoctorProfileAuditResponse
 from app.core.cache import fast_cache
+from app.core.date_ranges import ist_today
 
 router = APIRouter()
 
@@ -131,6 +133,20 @@ DOCTOR_LIST_EXCLUDES = {
 }
 
 
+_DOCTOR_LIST_HEAVY_COLUMNS = {"profile_photo", "letterhead_image"}
+
+
+def doctor_list_item(doc: Doctor) -> dict:
+    """Doctor row for list responses, without touching the heavy image columns."""
+    item = {
+        col.key: getattr(doc, col.key)
+        for col in Doctor.__table__.columns
+        if col.key not in _DOCTOR_LIST_HEAVY_COLUMNS
+    }
+    item.update({key: None for key in _DOCTOR_LIST_HEAVY_COLUMNS})
+    return item
+
+
 @router.get("", response_model=List[DoctorResponse], response_model_exclude=DOCTOR_LIST_EXCLUDES, include_in_schema=False)
 @router.get("/", response_model=List[DoctorResponse], response_model_exclude=DOCTOR_LIST_EXCLUDES)
 def get_doctors(
@@ -152,8 +168,13 @@ def get_doctors(
         query = query.filter(Doctor.specialization.ilike(f"%{specialization}%"))
     if available_only:
         query = query.filter(Doctor.available == True)
-    results = query.all()
-    fast_cache.set(cache_key, results, ttl=60.0)
+    # Build plain dicts so the deferred image columns are never loaded.
+    # (response_model_exclude applies to the list as a whole, not to each item,
+    # so the photo + letterhead (~2 MB) used to be fetched one doctor at a time
+    # and sent in every list response.) Screens that need the images fetch
+    # GET /doctors/{id}.
+    results = [doctor_list_item(doc) for doc in query.all()]
+    fast_cache.set(cache_key, results)
     return results
 
 
@@ -285,7 +306,7 @@ def get_doctor_availability(
     working_days = doc.working_days or ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
     # Check for any active conflict flags on upcoming appointments
-    today_iso = date.today().isoformat()
+    today_iso = ist_today().isoformat()
     upcoming_apts = (
         db.query(Appointment)
         .filter(
@@ -495,7 +516,7 @@ def update_doctor(
                         )
 
         # 2. Check for conflicts with existing upcoming appointments (Do NOT silently delete!)
-        today_iso = date.today().isoformat()
+        today_iso = ist_today().isoformat()
         upcoming_apts = (
             db.query(Appointment)
             .filter(
@@ -704,10 +725,17 @@ def get_doctor_profile_history(
     return history
 
 
+async def read_request_body(request: Request) -> bytes:
+    """Read the raw body asynchronously so the upload endpoints themselves can be plain
+    `def` functions. FastAPI runs those in its thread pool; as `async def` their
+    blocking database calls stalled every other request on the server."""
+    return await request.body()
+
+
 @router.post("/{doctor_id}/upload-photo", response_model=DoctorResponse)
-async def upload_doctor_photo(
+def upload_doctor_photo(
     doctor_id: str,
-    request: Request,
+    body: bytes = Depends(read_request_body),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -732,7 +760,7 @@ async def upload_doctor_photo(
 
     photo_str = None
     try:
-        data = await request.json()
+        data = json.loads(body)
         if isinstance(data, dict):
             photo_str = data.get("photo") or data.get("profile_photo")
         elif isinstance(data, str):
@@ -742,7 +770,7 @@ async def upload_doctor_photo(
 
     if photo_str is None:
         try:
-            body_bytes = await request.body()
+            body_bytes = body
             if body_bytes:
                 raw_text = body_bytes.decode("utf-8", errors="ignore").strip()
                 if raw_text.startswith("{") and raw_text.endswith("}"):
@@ -789,9 +817,9 @@ async def upload_doctor_photo(
 
 
 @router.post("/{doctor_id}/upload-letterhead", response_model=DoctorResponse)
-async def upload_doctor_letterhead(
+def upload_doctor_letterhead(
     doctor_id: str,
-    request: Request,
+    body: bytes = Depends(read_request_body),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -817,7 +845,7 @@ async def upload_doctor_letterhead(
 
     letterhead_str = None
     try:
-        body_json = await request.json()
+        body_json = json.loads(body)
         if isinstance(body_json, dict):
             letterhead_str = body_json.get("letterhead") or body_json.get("letterhead_image") or body_json.get("photo")
         elif isinstance(body_json, str):
@@ -827,7 +855,7 @@ async def upload_doctor_letterhead(
 
     if letterhead_str is None:
         try:
-            body_bytes = await request.body()
+            body_bytes = body
             if body_bytes:
                 raw_text = body_bytes.decode("utf-8", errors="ignore").strip()
                 if raw_text.startswith("{") and raw_text.endswith("}"):

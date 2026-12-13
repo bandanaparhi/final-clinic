@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Edit2, Save, User, Phone, MapPin, Mail, AlertTriangle, Stethoscope, Calendar, Scale } from 'lucide-react';
-import { useApp } from '@/context/AppContext';
+import { useUI, useClinicData } from '@/context/AppContext';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 
 // Convert stored format (YYYY-MM-DD or DD/MM/YYYY) to DD/MM/YYYY
@@ -43,7 +43,8 @@ const calculateAgeFromDob = (dobStr) => {
 };
 
 export default function EditClientDrawer() {
-  const { selectedClientForEdit, setSelectedClientForEdit, updateClient, doctors } = useApp();
+  const { selectedClientForEdit, setSelectedClientForEdit } = useUI();
+  const { updateClient, doctors } = useClinicData();
 
   const [formData, setFormData] = useState(null);
   const [dobDisplay, setDobDisplay] = useState('');

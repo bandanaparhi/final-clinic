@@ -159,7 +159,7 @@ export default function CalendarToolbar({
           </div>
 
           {/* Date Selector with Reset Icon, Date Box, and Chevrons */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {/* Date Picker Button with reset icon & Today Indicator */}
             <div className="relative flex items-center bg-white border border-slate-200 rounded-lg px-2.5 py-1 gap-2 text-xs font-semibold text-slate-800 shadow-xs hover:border-slate-300 transition-colors">
               <button

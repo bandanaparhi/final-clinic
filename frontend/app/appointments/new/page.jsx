@@ -30,8 +30,8 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import DashboardLayout from '@/components/DashboardLayout';
-import { useApp } from '@/context/AppContext';
-import { getDoctors, getPatients, createAppointment, getLocalTodayDate, getClinicalServices } from '@/services/api';
+import { useAuth, useClinicData } from '@/context/AppContext';
+import { getDoctors, getPatients, createAppointment, getLocalTodayDate, getClinicalServices, isAbortError } from '@/services/api';
 import {
   getDoctorSlotsForDay,
   getDayKeyFromDate,
@@ -115,7 +115,8 @@ function NewAppointmentForm() {
   }, [queryPatientId, queryPatientName, queryPatientPhone, queryAge, queryGender, queryBloodGroup, queryDob, queryAddress, router]);
 
   // Live Patient Search & Autocomplete State
-  const { clients, user: currentUser } = useApp() || {};
+  const { user: currentUser } = useAuth();
+  const { clients } = useClinicData();
   const [isNewPatient, setIsNewPatient] = useState(() => !queryPatientId);
 
   // 2. Examination, Vitals & Clinical Findings State (Entered at Triage / Check-in)
@@ -186,18 +187,24 @@ function NewAppointmentForm() {
       setRemotePatients([]);
       return;
     }
+    // Typing again cancels both the pending timer and any search still in flight,
+    // so an older, slower answer can never replace a newer one.
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
         setIsSearchingPatients(true);
-        const results = await getPatients({ search: query, limit: 10 });
-        setRemotePatients(results || []);
+        const results = await getPatients({ search: query, limit: 10, signal: controller.signal });
+        if (!controller.signal.aborted) setRemotePatients(results || []);
       } catch (err) {
-        console.error('Error searching patients:', err);
+        if (!isAbortError(err)) console.error('Error searching patients:', err);
       } finally {
-        setIsSearchingPatients(false);
+        if (!controller.signal.aborted) setIsSearchingPatients(false);
       }
-    }, 200);
-    return () => clearTimeout(timer);
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [patientName]);
 
   // Aggregate and deduplicate patients matching current keyword

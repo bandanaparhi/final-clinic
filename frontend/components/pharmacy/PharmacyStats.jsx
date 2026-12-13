@@ -2,8 +2,14 @@
 
 import React from 'react';
 import { Pill, AlertTriangle, Calendar, Database, PackageCheck } from 'lucide-react';
+import {
+  summarizeInventoryPotential,
+  formatSignedRupees,
+  formatPercent,
+  profitTone,
+} from '@/services/inventoryValuation';
 
-export default function PharmacyStats({ medicines = [] }) {
+function PharmacyStats({ medicines = [] }) {
   const totalMedicines = medicines.length;
   
   const today = new Date();
@@ -13,36 +19,10 @@ export default function PharmacyStats({ medicines = [] }) {
   let expiredCount = 0;
   let expiringSoonCount = 0;
   let inStockCount = 0;
-  let totalValue = 0;
-  let totalInvestment = 0;
 
   medicines.forEach((m) => {
     const qty = Number(m.stockQuantity ?? m.stock_qty ?? 0);
     const reorder = Number(m.minimumStock ?? m.min_stock_level ?? m.reorder_level ?? 20);
-    const price = Number(m.sellingPrice ?? m.selling_price ?? m.unitPrice ?? m.unit_price ?? 0);
-    const cost = Number(m.costPrice ?? m.cost_price ?? m.purchasePrice ?? m.purchase_price ?? 0);
-
-    const pkg = String(m.packagingBreakdown || m.packaging_breakdown || '').toLowerCase();
-    const ps = Number(m.pack_size || m.packSize || 1);
-    let mult = qty;
-    if (ps > 1) {
-      mult = qty / ps;
-    } else if (pkg.includes('strip')) {
-      const match = pkg.match(/(\d+)\s*strip/);
-      const looseMatch = pkg.match(/strip\w*\s*\+\s*(\d+)/);
-      if (match) {
-        const strips = parseFloat(match[1]);
-        const loose = looseMatch ? parseFloat(looseMatch[1]) : 0;
-        mult = ps > 1 ? strips + (loose / ps) : strips;
-      }
-    }
-
-    const itemCostVal = m.purchase_value != null ? Number(m.purchase_value) : mult * cost;
-    const itemRetailVal = m.retail_value != null ? Number(m.retail_value) : mult * price;
-
-    totalValue += itemRetailVal;
-    totalInvestment += itemCostVal;
-
     if (m.expiryDate || m.expiry_date) {
       const expDate = new Date(m.expiryDate || m.expiry_date);
       const diffDays = Math.ceil((expDate - today) / (1000 * 60 * 60 * 24));
@@ -63,8 +43,8 @@ export default function PharmacyStats({ medicines = [] }) {
   });
 
   const totalAlerts = expiredCount + expiringSoonCount;
-  const projectedProfit = Math.max(0, totalValue - totalInvestment);
-  const profitMargin = totalValue > 0 ? ((projectedProfit / totalValue) * 100).toFixed(1) : '0.0';
+  // Same server figures as the Inventory page: sellable stock only, GST excluded from profit.
+  const valuation = summarizeInventoryPotential(medicines);
 
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -151,18 +131,24 @@ export default function PharmacyStats({ medicines = [] }) {
 
         <div className="my-1.5">
           <div className="text-xl font-bold font-mono text-slate-900 tracking-tight">
-            ₹{Math.round(totalValue).toLocaleString('en-IN')}
+            {formatSignedRupees(valuation.mrpValue)}
           </div>
-          <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">
-            +₹{Math.round(projectedProfit).toLocaleString('en-IN')} ({profitMargin}%) Profit
+          <div
+            className={`text-[11px] font-semibold mt-0.5 ${profitTone(valuation.potentialProfit)}`}
+            title="If the sellable stock sells at MRP: MRP minus purchase price, both without GST. Unsold, not revenue."
+          >
+            {formatSignedRupees(valuation.potentialProfit)} ({formatPercent(valuation.marginPercent)}) Potential profit
           </div>
         </div>
 
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-          <span>Investment (Cost):</span>
-          <span className="font-mono font-semibold text-slate-800">₹{Math.round(totalInvestment).toLocaleString('en-IN')}</span>
+          <span>Purchase value:</span>
+          <span className="font-mono font-semibold text-slate-800">{formatSignedRupees(valuation.purchaseValue)}</span>
         </div>
       </div>
     </div>
   );
 }
+
+// Recomputes only when the medicine list changes, not on every keystroke or toast.
+export default React.memo(PharmacyStats);

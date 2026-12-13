@@ -85,6 +85,8 @@ class ConsultationUpdate(BaseModel):
     prescriptions: Optional[List[Dict[str, Any]]] = None
     advice: Optional[str] = None
     follow_up: Optional[Dict[str, Any]] = None
+    # Required when editing a completed consultation; stored in the audit log.
+    edit_reason: Optional[str] = None
 
 
 class ChangePatientRequest(BaseModel):
