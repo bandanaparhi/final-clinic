@@ -5,15 +5,17 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Plus, Calendar, Clock, UserCheck, Stethoscope } from 'lucide-react';
 import { useUI, useClinicData } from '@/context/AppContext';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function ScheduleTable() {
   const router = useRouter();
   const { searchQuery } = useUI();
   const { jobs } = useClinicData();
 
-  // Filter jobs by search query with complete null safety
+  // Today's appointments only, then the search query
+  const today = getLocalTodayDate();
   const filteredJobs = (jobs || []).filter((job) => {
-    if (!job) return false;
+    if (!job || job.date !== today) return false;
     if (!searchQuery) return true;
     const query = searchQuery.toLowerCase();
     const client = (job.client || job.patientName || '').toLowerCase();
@@ -107,7 +109,7 @@ export default function ScheduleTable() {
           {filteredJobs.length === 0 ? (
             <div className="py-8 text-center flex flex-col items-center justify-center">
               <p className="text-xs sm:text-sm font-bold text-slate-800">
-                No consultations scheduled.{' '}
+                No consultations scheduled for today.{' '}
                 <Link
                   href="/appointments/new"
                   className="text-[#087E80] font-black hover:underline inline-flex items-center gap-1 ml-1 cursor-pointer"
