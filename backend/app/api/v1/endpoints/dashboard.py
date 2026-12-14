@@ -6,6 +6,7 @@ from typing import Optional
 import re
 
 from app.db.session import get_db
+from app.core.date_ranges import IST, ist_today
 from app.core.medicine_sales import NON_SALE_STATUSES, adjustment_shares, analyse_invoice
 from app.db.parallel import run_parallel_reads, result_or_raise
 from app.models.patient import Patient
@@ -44,13 +45,42 @@ def safe_float(val, default=0.0):
     except Exception:
         return default
 
+def ist_date(moment):
+    """Clinic (IST) date of a stored timestamp; a value without a zone is UTC."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(IST).date()
+
+def ist_midnight_utc(day):
+    """The moment a clinic (IST) day starts, in UTC, for filtering stored timestamps."""
+    return datetime(day.year, day.month, day.day, tzinfo=IST).astimezone(timezone.utc)
+
+def bill_minutes(inv):
+    """Time of day a bill was made, in minutes after midnight IST (None if unknown)."""
+    for fmt in ("%I:%M %p", "%H:%M", "%H:%M:%S"):
+        try:
+            parsed = datetime.strptime((inv.time or "").strip(), fmt)
+            return parsed.hour * 60 + parsed.minute
+        except ValueError:
+            pass
+    if inv.created_at:
+        moment = inv.created_at
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        moment = moment.astimezone(IST)
+        return moment.hour * 60 + moment.minute
+    return None
+
 def invalidate_dashboard_cache():
     fast_cache.invalidate_prefix("dashboard")
 
 def _compute_dashboard_metrics(db: Session):
-    today_str = date.today().isoformat()
-    now = datetime.now(timezone.utc)
-    start_of_month = datetime(now.year, now.month, 1, tzinfo=timezone.utc)
+    # "Today" and "this month" are the clinic's (IST), not the server's.
+    today_dt = ist_today()
+    today_str = today_dt.isoformat()
+    start_of_month = ist_midnight_utc(today_dt.replace(day=1))
+    day_start = ist_midnight_utc(today_dt)
+    day_end = ist_midnight_utc(today_dt + timedelta(days=1))
 
     # Every independent query runs at the same time on its own read connection, so the
     # whole set costs about one database round trip instead of eight in a row.
@@ -68,7 +98,7 @@ def _compute_dashboard_metrics(db: Session):
         "counts": lambda s: s.execute(counts_sql, {"som": start_of_month}).mappings().one(),
         "appointments": lambda s: s.query(Appointment).order_by(Appointment.serial_no.asc()).all(),
         "invoices": lambda s: s.query(Invoice).all(),
-        "today_registrations": lambda s: s.query(Patient.id).filter(func.date(Patient.created_at) == today_str).all(),
+        "today_registrations": lambda s: s.query(Patient.id).filter(Patient.created_at >= day_start, Patient.created_at < day_end).all(),
         "medicines": lambda s: s.query(Medicine).all(),
         "active_doctor_names": lambda s: [d[0] for d in s.query(Doctor.name).filter(Doctor.status != "Inactive").all()],
         "receptionist_name": lambda s: s.query(User.full_name).filter(User.role == "receptionist", User.is_active == True).first(),
@@ -117,6 +147,9 @@ def _compute_dashboard_metrics(db: Session):
     ])
 
     completed_appointments = len([a for a in all_appointments if a.status == "Completed"])
+    month_appointments = [a for a in all_appointments if (a.date or "").startswith(today_str[:7])]
+    month_completed = len([a for a in month_appointments if a.status == "Completed"])
+    month_scheduled = len([a for a in month_appointments if a.status in ("Scheduled", "In Progress", "In Consultation")])
     in_progress_appointments = len([a for a in all_appointments if a.status in ("In Progress", "In Consultation")])
     scheduled_appointments = len([a for a in all_appointments if a.status == "Scheduled"])
     cancelled_appointments = len([a for a in all_appointments if a.status == "Cancelled"])
@@ -128,25 +161,23 @@ def _compute_dashboard_metrics(db: Session):
         inv for inv in result_or_raise(prefetched, "invoices")
         if (inv.payment_status or "").strip().lower() not in VOID_PAYMENT_STATUSES
     ]
-    today_dt = date.today()
-    today_str = today_dt.isoformat()
     week_start_str = (today_dt - timedelta(days=6)).isoformat()
     month_start_str = date(today_dt.year, today_dt.month, 1).isoformat()
 
     today_invoices = [
         inv for inv in all_invoices
         if (inv.date and (inv.date == today_str or inv.date.startswith(today_str)))
-        or (inv.created_at and inv.created_at.date().isoformat() == today_str)
+        or (inv.created_at and ist_date(inv.created_at).isoformat() == today_str)
     ]
     week_invoices = [
         inv for inv in all_invoices
         if (inv.date and inv.date >= week_start_str)
-        or (inv.created_at and inv.created_at.date().isoformat() >= week_start_str)
+        or (inv.created_at and ist_date(inv.created_at).isoformat() >= week_start_str)
     ]
     month_invoices = [
         inv for inv in all_invoices
         if (inv.date and inv.date >= month_start_str)
-        or (inv.created_at and inv.created_at.date().isoformat() >= month_start_str)
+        or (inv.created_at and ist_date(inv.created_at).isoformat() >= month_start_str)
     ]
 
     # Distinct patients visiting / served today (appointments, invoices, new registrations)
@@ -170,7 +201,7 @@ def _compute_dashboard_metrics(db: Session):
             db.rollback()
         except Exception:
             pass
-    today_patients_count = len(today_patient_keys) if today_patient_keys else max(today_appointments_count, len(today_invoices), 1 if total_patients > 0 else 0)
+    today_patients_count = len(today_patient_keys)
     
     today_revenue = sum((inv.amount_paid or inv.net_payable or 0.0) for inv in today_invoices)
     today_transactions = len(today_invoices)
@@ -314,6 +345,7 @@ def _compute_dashboard_metrics(db: Session):
         med_lines_without_cost = 0
         med_items_dict = {}
         srv_totals = {}
+        med_by_bill = []  # (bill, its medicine sales), for the graphs
 
         # Pre-seed registered active doctors so registered doctors always appear in chart
         if active_doctor_names is not None:
@@ -324,6 +356,7 @@ def _compute_dashboard_metrics(db: Session):
             doc_totals["Dr. Ananya Mohanty"] = 0.0
 
         for inv in inv_list:
+            med_before = med_rev
             is_pharmacy_invoice = (
                 inv.invoice_type in ("Pharmacy", "Medicines")
                 or (inv.id and inv.id.startswith("DSP-"))
@@ -421,6 +454,7 @@ def _compute_dashboard_metrics(db: Session):
                         c_name = desc or it.get("item_name") or it.get("category") or "Clinical Services"
                         c_name = re.sub(r'\s*\([^)]*\)', '', c_name).strip() or c_name
                         srv_totals[c_name] = srv_totals.get(c_name, 0.0) + net_tot
+            med_by_bill.append((inv, med_rev - med_before))
 
         # Margin on the net sales (ex-GST) that the profit covers; never an assumed figure.
         margin_pct = round((med_profit / med_taxable_known * 100) if med_taxable_known > 0 else 0.0, 1)
@@ -447,6 +481,7 @@ def _compute_dashboard_metrics(db: Session):
                 "items": top_meds_list,
             },
             "service_revenue": {"total": round(total_srv, 2), "services": srv_list},
+            "medicine_by_bill": med_by_bill,
             "breakdown": {
                 "doctor_earnings": round(total_doc, 2),
                 "medicine_profit": round(med_profit, 2),
@@ -511,55 +546,33 @@ def _compute_dashboard_metrics(db: Session):
         for it in (inv.items or []) if isinstance(it, dict) and "med" in (it.get("category") or "").lower()
     )
 
-    tot_med = all_breakdown["medicine_revenue"]["total"]
-    tot_day_med = day_breakdown["medicine_revenue"]["total"]
-
+    # Running total through the day; a bill of unknown time only counts in "Now".
     med_day_chart = [
-        {"label": "08 AM", "revenue": 0},
-        {"label": "10 AM", "revenue": round(today_med_morning, 2)},
-        {"label": "12 PM", "revenue": round(today_med_morning + today_med_midday, 2)},
-        {"label": "02 PM", "revenue": round(today_med_morning + today_med_midday + today_med_afternoon, 2)},
-        {"label": "04 PM", "revenue": round(tot_day_med, 2)},
-        {"label": "06 PM", "revenue": round(tot_day_med, 2)},
-        {"label": "Now", "revenue": round(tot_day_med, 2)},
+        {"label": label, "revenue": round(sum(
+            amount for inv, amount in day_breakdown["medicine_by_bill"]
+            if bill_minutes(inv) is not None and bill_minutes(inv) <= hour * 60
+        ), 2)}
+        for label, hour in (("08 AM", 8), ("10 AM", 10), ("12 PM", 12), ("02 PM", 14), ("04 PM", 16), ("06 PM", 18))
     ]
+    med_day_chart.append({"label": "Now", "revenue": day_breakdown["medicine_revenue"]["total"]})
+
+    def bill_date(inv):
+        try:
+            return date.fromisoformat((inv.date or "")[:10])
+        except ValueError:
+            return ist_date(inv.created_at) if inv.created_at else today_dt
+
     days_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     week_med_by_day = {d: 0.0 for d in days_names}
-    for inv in week_invoices:
-        if inv.date:
-            try:
-                d_obj = datetime.strptime(inv.date.split("T")[0], "%Y-%m-%d")
-                d_name = days_names[d_obj.weekday()]
-                is_p = inv.invoice_type in ("Pharmacy", "Medicines") or (inv.id and inv.id.startswith("DSP-"))
-                items = inv.items or inv.medicines or []
-                for it in items:
-                    if not isinstance(it, dict):
-                        continue
-                    cat = (it.get("category") or "").strip().lower()
-                    if is_p or "med" in cat or "pharm" in cat:
-                        tot = safe_float(it.get("total") or it.get("total_price") or it.get("net_total"), 0.0)
-                        week_med_by_day[d_name] += tot
-            except Exception:
-                pass
+    for inv, amount in week_breakdown["medicine_by_bill"]:
+        week_med_by_day[days_names[bill_date(inv).weekday()]] += amount
     med_week_chart = [{"label": d, "revenue": round(week_med_by_day[d], 2)} for d in days_names]
 
     month_med_by_wk = {"Wk 1": 0.0, "Wk 2": 0.0, "Wk 3": 0.0, "Wk 4": 0.0}
-    for inv in month_invoices:
-        if inv.date:
-            try:
-                day_num = int(inv.date.split("T")[0].split("-")[2])
-                wk_key = "Wk 1" if day_num <= 7 else "Wk 2" if day_num <= 14 else "Wk 3" if day_num <= 21 else "Wk 4"
-                is_p = inv.invoice_type in ("Pharmacy", "Medicines") or (inv.id and inv.id.startswith("DSP-"))
-                items = inv.items or inv.medicines or []
-                for it in items:
-                    if not isinstance(it, dict):
-                        continue
-                    cat = (it.get("category") or "").strip().lower()
-                    if is_p or "med" in cat or "pharm" in cat:
-                        tot = safe_float(it.get("total") or it.get("total_price") or it.get("net_total"), 0.0)
-                        month_med_by_wk[wk_key] += tot
-            except Exception:
-                pass
+    for inv, amount in month_breakdown["medicine_by_bill"]:
+        day_num = bill_date(inv).day
+        wk_key = "Wk 1" if day_num <= 7 else "Wk 2" if day_num <= 14 else "Wk 3" if day_num <= 21 else "Wk 4"
+        month_med_by_wk[wk_key] += amount
     med_month_chart = [{"label": k, "revenue": round(v, 2)} for k, v in month_med_by_wk.items()]
 
     # Service revenue time trends
@@ -702,6 +715,8 @@ def _compute_dashboard_metrics(db: Session):
         "total_appointments": total_appointments,
         "today_appointments": today_appointments_count,
         "completed_appointments": completed_appointments,
+        "month_completed_appointments": month_completed,
+        "month_scheduled_appointments": month_scheduled,
         "in_progress_appointments": in_progress_appointments,
         "scheduled_appointments": scheduled_appointments,
         "cancelled_appointments": cancelled_appointments,
@@ -777,7 +792,7 @@ def _compute_dashboard_metrics(db: Session):
 
 def _metrics_cache_key():
     # Per calendar day, so "today" figures roll over at midnight even with no writes.
-    return f"{METRICS_CACHE_KEY}:{date.today().isoformat()}"
+    return f"{METRICS_CACHE_KEY}:{ist_today().isoformat()}"
 
 
 def _get_or_compute_metrics(db: Session, force: bool = False):

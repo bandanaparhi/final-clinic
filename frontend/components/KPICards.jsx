@@ -11,33 +11,12 @@ import dynamic from 'next/dynamic';
 const JobDistributionChart = dynamic(() => import('./JobDistributionChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
 
 export function TotalPatientsCard() {
-  const { clients, dashboardMetrics } = useClinicData();
+  const { dashboardMetrics } = useClinicData();
 
-  const totalPatients = dashboardMetrics?.total_patients || (clients ? clients.length : 0);
-  const thisMonthPatients = dashboardMetrics?.this_month_patients ||
-    dashboardMetrics?.new_patients_this_month || (() => {
-      if (!clients || clients.length === 0) return totalPatients;
-      const now = new Date();
-      const curYear = now.getFullYear();
-      const curMonth = now.getMonth();
-      const monthlyList = clients.filter((c) => {
-        const dStr = c.created_at || c.createdAt || c.date;
-        if (!dStr) return false;
-        const d = new Date(dStr);
-        return !isNaN(d.getTime()) && d.getFullYear() === curYear && d.getMonth() === curMonth;
-      });
-      return monthlyList.length > 0 ? monthlyList.length : totalPatients;
-    })();
-
-  const todayPatients = dashboardMetrics?.today_patients || (() => {
-    if (!clients || clients.length === 0) return 0;
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const todayList = clients.filter((c) => {
-      const dStr = c.created_at || c.createdAt || c.date;
-      return dStr && dStr.slice(0, 10) === todayStr;
-    });
-    return todayList.length > 0 ? todayList.length : 0;
-  })();
+  // The server's counts as they are, including 0; "—" until they have loaded.
+  const totalPatients = dashboardMetrics?.total_patients ?? '—';
+  const thisMonthPatients = dashboardMetrics?.new_patients_this_month ?? '—';
+  const todayPatients = dashboardMetrics?.today_patients ?? '—';
 
   return (
     <Link
@@ -158,9 +137,8 @@ export function TotalRevenueCard() {
   // 2. Medicine sales, cost and profit
   const medicineRetail = m ? Number(month?.medicine_revenue ?? 0) : invMedicineRetail;
   const medicineProfit = m ? Number(month?.medicine_profit ?? 0) : 0;
-  const medicineMargin = medicineRetail > 0
-    ? Math.round((medicineProfit / medicineRetail) * 1000) / 10
-    : Number(m?.month_medicine_margin ?? 0);
+  // The server's margin, the same figure the Medicine Revenue card shows.
+  const medicineMargin = Number(m?.month_medicine_margin ?? 0);
   const medicineCost = month?.medicine_cost ?? Math.max(0, medicineRetail - medicineProfit);
 
   // GST collected is part of the total but not of the three boxes below.
@@ -278,8 +256,8 @@ export function DoctorsOnDutyCard() {
 
   const doctorsList = Array.isArray(doctors) ? doctors : [];
   const activeDocs = doctorsList.filter((d) => d.status !== 'Inactive');
-  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty || (activeDocs.length > 0 ? activeDocs.length : 2);
-  const availableDoctors = dashboardMetrics?.available_doctors || doctorsOnDuty;
+  const doctorsOnDuty = dashboardMetrics?.doctors_on_duty ?? activeDocs.length;
+  const availableDoctors = dashboardMetrics?.available_doctors ?? '—';
   const inConsultationDoctors = dashboardMetrics?.in_consultation_doctors ?? 0;
 
   return (
@@ -319,62 +297,22 @@ export function DoctorsOnDutyCard() {
 }
 
 export function ReceptionistCashCard() {
-  const { dashboardMetrics, invoices = [] } = useClinicData();
+  const { dashboardMetrics } = useClinicData();
+  const m = dashboardMetrics;
 
-  let invRecepCash = 0;
-  let invRecepBills = 0;
-  let invPharmaCash = 0;
-  let invPharmaBills = 0;
+  // Today's cash only. All-time collections are in the tooltips, never in place of today's.
+  const recepCash = m?.receptionist_cash_today ?? 0;
+  const recepBills = m?.receptionist_cash_today_bills ?? 0;
+  const pharmaCash = m?.pharmacist_cash_today ?? 0;
+  // Actual profit from the server (net sales ex-GST minus recorded batch cost); null shows "—".
+  const pharmaProfit = m?.pharmacist_cash_profit_today ?? null;
+  const pharmaMargin = m?.pharmacist_cash_margin ?? 0;
+  const recepName = m?.receptionist_name || 'Front Desk';
+  const pharmaName = m?.pharmacist_name || 'Pharmacy';
 
-  if (Array.isArray(invoices) && invoices.length > 0) {
-    invoices.forEach((inv) => {
-      const isCash = (inv.payment_method || inv.payment_mode || '').toLowerCase() === 'cash'
-        && ['paid', 'partially paid'].includes((inv.payment_status || '').toLowerCase());
-      if (isCash) {
-        const net = Number(inv.net_payable || inv.total || inv.amount_paid || 0);
-        const isPharma = (inv.invoice_type || '').toLowerCase() === 'pharmacy'
-          || (inv.id && String(inv.id).startsWith('DSP-'))
-          || (inv.created_by_role || '').toLowerCase() === 'pharmacist';
-        if (isPharma) {
-          invPharmaCash += net;
-          invPharmaBills += 1;
-        } else {
-          invRecepCash += net;
-          invRecepBills += 1;
-        }
-      }
-    });
-  }
-
-  // Receptionist Cash Collected
-  const recepCashToday = dashboardMetrics?.receptionist_cash_today ?? 0;
-  const recepCashTotal = (dashboardMetrics?.receptionist_cash_total && dashboardMetrics.receptionist_cash_total > 0)
-    ? dashboardMetrics.receptionist_cash_total
-    : (invRecepCash > 0 ? invRecepCash : 0);
-  const displayRecepCash = recepCashToday > 0 ? recepCashToday : recepCashTotal;
-  const displayRecepBills = recepCashToday > 0
-    ? (dashboardMetrics?.receptionist_cash_today_bills ?? 0)
-    : invRecepBills;
-  const recepName = dashboardMetrics?.receptionist_name || 'Front Desk';
-
-  // Pharmacist Profit & Cash Collected
-  const pharmaCashToday = dashboardMetrics?.pharmacist_cash_today ?? 0;
-  const pharmaCashTotal = (dashboardMetrics?.pharmacist_cash_total && dashboardMetrics.pharmacist_cash_total > 0)
-    ? dashboardMetrics.pharmacist_cash_total
-    : (invPharmaCash > 0 ? invPharmaCash : 0);
-  const displayPharmaCash = pharmaCashToday > 0 ? pharmaCashToday : pharmaCashTotal;
-  // Exact actual profit from the server (net sales ex-GST minus recorded batch cost), for
-  // today or, when nothing was sold today, all time. Never cash x margin; null shows "—".
-  const displayPharmaProfit = pharmaCashToday > 0
-    ? (dashboardMetrics?.pharmacist_cash_profit_today ?? null)
-    : (dashboardMetrics?.pharmacist_cash_profit_total ?? null);
-  const displayPharmaMargin = pharmaCashToday > 0
-    ? (dashboardMetrics?.pharmacist_cash_margin ?? 0)
-    : (dashboardMetrics?.pharmacist_cash_margin_total ?? 0);
-  const pharmaName = dashboardMetrics?.pharmacist_name || 'Pharmacy';
-
-  const totalCashInHand = displayRecepCash + displayPharmaCash;
-  const totalCashBills = displayRecepBills + (pharmaCashToday > 0 ? (dashboardMetrics?.pharmacist_cash_today_bills ?? 0) : (invPharmaBills > 0 ? invPharmaBills : 0));
+  const totalCash = m?.total_cash_today ?? 0;
+  const totalCashBills = m?.total_cash_today_bills ?? 0;
+  const fmt = (v) => `₹${Math.round(v ?? 0).toLocaleString('en-IN')}`;
 
   return (
     <Link
@@ -388,7 +326,7 @@ export function ReceptionistCashCard() {
             Receptionist Cash
           </span>
           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
-            Physical Cash
+            Cash today
           </span>
         </div>
         <div className="w-7 h-7 rounded-lg bg-amber-100 border border-amber-300 flex items-center justify-center text-amber-800 group-hover:bg-amber-600 group-hover:text-white transition-all shrink-0">
@@ -398,13 +336,13 @@ export function ReceptionistCashCard() {
 
       <div className="my-1.5 flex items-baseline justify-between leading-none gap-2">
         <div className="text-2xl sm:text-3xl font-black text-black tracking-tight group-hover:text-amber-700 transition-colors leading-none truncate">
-          ₹{Math.round(displayRecepCash).toLocaleString()}
+          {m ? fmt(recepCash) : '—'}
         </div>
         <span
           className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 leading-none shrink-0"
-          title={`Total Cash In-Hand across Reception & Pharmacy: ₹${Math.round(totalCashInHand).toLocaleString()} (${totalCashBills} bills)`}
+          title={`Cash collected today by reception and pharmacy: ${fmt(totalCash)} (${totalCashBills} bills)`}
         >
-          {displayRecepBills} bills (₹{Math.round(totalCashInHand).toLocaleString()} in-hand)
+          {recepBills} bills ({fmt(totalCash)} in-hand)
         </span>
       </div>
 
@@ -413,7 +351,7 @@ export function ReceptionistCashCard() {
         {/* 1. Receptionist Cash Collected */}
         <div
           className="bg-amber-100/60 border border-amber-300/80 rounded p-1.5 flex flex-col justify-between"
-          title={`Receptionist cash collections by ${recepName} (${displayRecepBills} bills)`}
+          title={`Cash collected today by ${recepName} (${recepBills} bills). All time: ${fmt(m?.receptionist_cash_total)}`}
         >
           <span className="text-amber-950 font-extrabold flex items-center gap-1 truncate text-[10px]">
             <Banknote className="w-2.5 h-2.5 text-amber-800 shrink-0" />
@@ -421,10 +359,10 @@ export function ReceptionistCashCard() {
           </span>
           <div className="flex items-baseline justify-between mt-1">
             <span className="font-mono font-black text-amber-950 text-xs sm:text-sm leading-none">
-              ₹{Math.round(displayRecepCash).toLocaleString()}
+              {m ? fmt(recepCash) : '—'}
             </span>
             <span className="text-[9px] font-bold text-amber-800 leading-none">
-              {displayRecepBills} bills
+              {recepBills} bills
             </span>
           </div>
         </div>
@@ -432,7 +370,7 @@ export function ReceptionistCashCard() {
         {/* 2. Pharmacist Profit Cash Collected */}
         <div
           className="bg-emerald-50/90 border border-emerald-300/80 rounded p-1.5 flex flex-col justify-between"
-          title={`Pharmacist medicine profit earned on cash sales by ${pharmaName} (Total cash sales: ₹${Math.round(displayPharmaCash).toLocaleString()} · ${displayPharmaMargin}% margin)`}
+          title={`Medicine profit on today's cash sales by ${pharmaName} (cash sales: ${fmt(pharmaCash)} · ${pharmaMargin}% margin). All-time cash sales: ${fmt(m?.pharmacist_cash_total)}`}
         >
           <span className="text-emerald-950 font-extrabold flex items-center gap-1 truncate text-[10px]">
             <Coins className="w-2.5 h-2.5 text-emerald-700 shrink-0" />
@@ -440,12 +378,12 @@ export function ReceptionistCashCard() {
           </span>
           <div className="flex items-baseline justify-between mt-1">
             <span className="font-mono font-black text-emerald-900 text-xs sm:text-sm leading-none">
-              {displayPharmaProfit == null
+              {pharmaProfit == null
                 ? '—'
-                : `${displayPharmaProfit < 0 ? '−' : '+'}₹${Math.abs(Math.round(displayPharmaProfit)).toLocaleString()}`}
+                : `${pharmaProfit < 0 ? '−' : pharmaProfit > 0 ? '+' : ''}${fmt(Math.abs(pharmaProfit))}`}
             </span>
             <span className="text-[9px] font-bold text-emerald-700 leading-none">
-              (₹{Math.round(displayPharmaCash).toLocaleString()})
+              ({fmt(pharmaCash)})
             </span>
           </div>
         </div>

@@ -398,6 +398,9 @@ On the frontend, slots that have already ended today are greyed out. The current
   - recomputed in the background after every write.
 - **When the computation fails**, the last good result is returned marked `stale`. If there is no previous result, the endpoint returns 503. It never returns invented numbers.
 - **Refunded and cancelled invoices are excluded from every revenue figure.**
+- **"Today", the week and the month are the clinic's (IST),** not the server's (`ist_today`, `ist_date`).
+- **Today's cards show today only.** Patients visiting today is 0 when there are none; Receptionist Cash shows today's cash (all-time collections are in its tooltips). Consultation Distribution counts this month's appointments.
+- **Medicine graphs** are summed from the same lines as the period totals. Test: `backend/test_dashboard_figures.py` (temporary SQLite database).
 - **Revenue is split by line item:**
   - **Doctor fees:** consultation lines, credited to the doctor named on the line, or else to the invoice's doctor. A fee billed on a pharmacy invoice still counts.
   - **Medicine sales, cost and profit:** medicine lines, worked out by `app/core/medicine_sales.py` (see 7.4), the same as the Pharmacy report. Cost is the batch purchase cost recorded on each sale line. A line without one adds no cost and is counted in `lines_without_cost`; there is no assumed margin.

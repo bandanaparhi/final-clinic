@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import { Plus, ArrowRight, PieChart as PieChartIcon } from 'lucide-react';
 import { useClinicData } from '@/context/AppContext';
+import { getLocalTodayDate } from '@/services/api';
 
 export default function JobDistributionChart({ compact = false }) {
   const { jobs = [], dashboardMetrics } = useClinicData();
@@ -14,13 +15,16 @@ export default function JobDistributionChart({ compact = false }) {
     setMounted(true);
   }, []);
 
-  // Calculate distributions from data, with dashboardMetrics fallback
-  const completedFromJobs = (jobs || []).filter((j) => j.status === 'Completed').length;
-  const scheduledFromJobs = (jobs || []).filter((j) => j.status === 'Scheduled' || j.status === 'In Progress' || j.status === 'In Consultation').length;
-
-  const completedCount = completedFromJobs > 0 ? completedFromJobs : (dashboardMetrics?.completed_appointments ?? 0);
-  const scheduledCount = scheduledFromJobs > 0 ? scheduledFromJobs : ((dashboardMetrics?.scheduled_appointments ?? 0) + (dashboardMetrics?.in_progress_appointments ?? 0));
-  const totalJobs = completedCount + scheduledCount || (dashboardMetrics?.total_appointments ?? 0);
+  // This month's appointments, from the loaded list (or the server's counts before it arrives).
+  const month = getLocalTodayDate().slice(0, 7);
+  const monthJobs = (jobs || []).filter((j) => String(j.date || '').startsWith(month));
+  const completedCount = jobs?.length
+    ? monthJobs.filter((j) => j.status === 'Completed').length
+    : (dashboardMetrics?.month_completed_appointments ?? 0);
+  const scheduledCount = jobs?.length
+    ? monthJobs.filter((j) => ['Scheduled', 'In Progress', 'In Consultation'].includes(j.status)).length
+    : (dashboardMetrics?.month_scheduled_appointments ?? 0);
+  const totalJobs = completedCount + scheduledCount;
 
   const data = [
     {
