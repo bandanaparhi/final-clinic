@@ -39,7 +39,7 @@ export default function Sidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { user, logout, hasPermission } = useAuth();
-  const { isSidebarCollapsed, isMobileSidebarOpen, closeMobileSidebar, toggleSidebar, activeBranch, latestFollowUp } = useUI();
+  const { isSidebarCollapsed, isMobileSidebarOpen, closeMobileSidebar, toggleSidebar, activeBranch } = useUI();
 
   const isCollapsed = isSidebarCollapsed && !isMobileSidebarOpen;
   const roleSlug = (user?.role || '').toLowerCase();
@@ -53,7 +53,6 @@ export default function Sidebar() {
         { name: 'My Patients', href: '/clients', icon: Users },
         { name: 'Consultation', href: '/consultation', icon: Stethoscope },
         { name: 'Prescriptions', href: '/prescriptions', icon: Pill },
-        { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
         { name: 'My Availability', href: '/profile?tab=availability', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
         { name: 'Lab Tests Catalogue', href: '/lab-tests', icon: FlaskConical },
@@ -68,7 +67,6 @@ export default function Sidebar() {
         { name: 'OPD Queue', href: '/appointments?view=list', icon: Activity },
         { name: 'Billing', href: '/billing', icon: Receipt },
         { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
-        { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
         { name: 'My Profile', href: '/profile', icon: UserCheck },
         { name: 'Lab Tests Catalogue', href: '/lab-tests', icon: FlaskConical },
       ];
@@ -110,7 +108,6 @@ export default function Sidebar() {
       { name: 'Doctor Availability', href: '/staff', icon: CalendarClock },
       { name: 'Consultations', href: '/consultation', icon: Stethoscope },
       { name: 'Prescriptions', href: '/prescriptions', icon: Pill },
-      { name: 'Follow-ups', href: '/follow-ups', icon: CalendarClock },
       { name: 'Pharmacy', href: '/pharmacy', icon: Pill },
       { name: 'Inventory', href: '/inventory', icon: Package },
       { name: 'Billing', href: '/billing', icon: Receipt },
@@ -260,36 +257,10 @@ export default function Sidebar() {
                         isActive ? 'text-[#087E80] stroke-[2.5]' : 'text-slate-700 stroke-[2] group-hover:text-black'
                       }`}
                     />
-                    {isCollapsedOnCurrentView && item.href === '/follow-ups' && latestFollowUp && (
-                      <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#087E80] ring-1 ring-white" />
-                    )}
                   </div>
 
                   {!isCollapsedOnCurrentView && (
-                    item.href === '/follow-ups' && latestFollowUp ? (
-                      <div className="flex-1 min-w-0 flex flex-col py-0.5">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="truncate">{item.name}</span>
-                          <span
-                            className={`text-[9px] font-black px-1.5 py-0.2 rounded-full border shadow-2xs ${
-                              latestFollowUp.badgeColor || 'bg-[#087E80] text-white border-[#06696B]'
-                            }`}
-                          >
-                            {latestFollowUp.daysLeftText}
-                          </span>
-                        </div>
-                        <div className="text-[10px] font-extrabold text-[#087E80] flex items-center justify-between gap-1 mt-0.5 leading-tight">
-                          <span className="truncate max-w-[85px]" title={latestFollowUp.patientName}>
-                            {latestFollowUp.patientName}
-                          </span>
-                          <span className="font-mono text-[9px] text-slate-600 font-bold shrink-0">
-                            {latestFollowUp.followUpDate}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <span className="truncate flex-1">{item.name}</span>
-                    )
+                    <span className="truncate flex-1">{item.name}</span>
                   )}
 
                   {!isCollapsedOnCurrentView && item.badge && (
@@ -301,9 +272,7 @@ export default function Sidebar() {
                   {/* Collapsed Tooltip */}
                   {isCollapsedOnCurrentView && (
                     <div className="absolute left-full ml-2 px-2 py-1 bg-slate-900 text-white text-xs font-bold rounded opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity whitespace-nowrap z-50 shadow-lg">
-                      {item.href === '/follow-ups' && latestFollowUp
-                        ? `Follow-up: ${latestFollowUp.patientName} · ${latestFollowUp.followUpDate} (${latestFollowUp.daysLeftText})`
-                        : item.name}
+                      {item.name}
                     </div>
                   )}
                 </Link>
