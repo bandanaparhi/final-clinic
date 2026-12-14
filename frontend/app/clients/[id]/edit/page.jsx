@@ -7,6 +7,7 @@ import DashboardLayout from '@/components/DashboardLayout';
 import { useClinicData } from '@/context/AppContext';
 import { getPatient } from '@/services/api';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import { formatAge } from '@/services/age';
 import {
   ChevronLeft,
   Save,
@@ -274,6 +275,14 @@ export default function EditPatientPage() {
         .toUpperCase()
     : 'PT';
 
+  // The age box is read-only (derived from DOB), so an age recorded in months is shown as such.
+  const ageLabel =
+    formData.ageMonths != null && (!formData.age || Number(formData.age) === Math.floor(formData.ageMonths / 12))
+      ? formatAge(formData.age, formData.ageMonths)
+      : formData.age
+        ? `${formData.age} yrs`
+        : '';
+
   return (
     <DashboardLayout title={`Edit Patient — ${patientId}`}>
       <div className="w-full min-w-0 max-w-[1400px] mx-auto space-y-5 pb-12">
@@ -364,7 +373,7 @@ export default function EditPatientPage() {
                     </span>
                   </div>
                   <div className="flex items-center gap-2 text-xs text-slate-500 mt-1 flex-wrap">
-                    <span>{formData.age ? `${formData.age} yrs` : 'Age pending'}</span>
+                    <span>{ageLabel || 'Age pending'}</span>
                     <span>·</span>
                     <span>{formData.gender}</span>
                     <span>·</span>
@@ -501,7 +510,7 @@ export default function EditPatientPage() {
                           type="text"
                           readOnly
                           disabled
-                          value={formData.age ? `${formData.age} yrs` : ''}
+                          value={ageLabel}
                           placeholder="Auto from DOB"
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 text-slate-700 cursor-not-allowed select-none focus:outline-none placeholder-slate-400"
                         />

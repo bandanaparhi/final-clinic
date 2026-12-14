@@ -41,6 +41,8 @@ import {
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import DoctorSelector from '@/components/appointments/DoctorSelector';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
+import AgeInput from '@/components/common/AgeInput';
+import { ageInputError, ageInputFromDob, formatAge, fromAgeInput, toAgeInput } from '@/services/age';
 
 function NewAppointmentForm() {
   const router = useRouter();
@@ -52,6 +54,7 @@ function NewAppointmentForm() {
   const queryPatientName = searchParams?.get('patientName') || searchParams?.get('name') || '';
   const queryPatientPhone = searchParams?.get('patientPhone') || searchParams?.get('phone') || searchParams?.get('mobile') || '';
   const queryAge = searchParams?.get('age') || '';
+  const queryAgeMonths = searchParams?.get('ageMonths') || '';
   const queryGender = searchParams?.get('gender') || '';
   const queryBloodGroup = searchParams?.get('bloodGroup') || '';
   const queryDob = searchParams?.get('dob') || '';
@@ -91,7 +94,8 @@ function NewAppointmentForm() {
   // Optional Patient Details (explicitly optional):
   const [patientPhone, setPatientPhone] = useState(() => queryPatientPhone);
   const [dob, setDob] = useState(() => queryDob);
-  const [age, setAge] = useState(() => queryAge);
+  const [age, setAge] = useState(() => queryAgeMonths || queryAge);
+  const [ageUnit, setAgeUnit] = useState(() => (queryAgeMonths ? 'months' : 'years'));
   const [bloodGroup, setBloodGroup] = useState(() => queryBloodGroup);
   const [gender, setGender] = useState(() => queryGender);
   const [email, setEmail] = useState('');
@@ -104,7 +108,10 @@ function NewAppointmentForm() {
     if (queryPatientId) setPatientId(queryPatientId);
     if (queryPatientName) setPatientName(queryPatientName);
     if (queryPatientPhone) setPatientPhone(queryPatientPhone);
-    if (queryAge) setAge(queryAge);
+    if (queryAgeMonths) {
+      setAge(queryAgeMonths);
+      setAgeUnit('months');
+    } else if (queryAge) setAge(queryAge);
     if (queryGender) setGender(queryGender);
     if (queryBloodGroup) setBloodGroup(queryBloodGroup);
     if (queryDob) setDob(queryDob);
@@ -245,7 +252,7 @@ function NewAppointmentForm() {
     const pId = patient.id || patient.patientId || '';
     const pName = patient.name || patient.patientName || '';
     const pPhone = patient.mobile || patient.phone || '';
-    const pAge = patient.age ? String(patient.age) : '';
+    const pAge = toAgeInput(patient.age, patient.ageMonths ?? patient.age_months);
     const pGender = patient.gender || '';
     const pBloodGroup = patient.bloodGroup || patient.blood_group || '';
     const pDob = patient.dob || '';
@@ -255,7 +262,8 @@ function NewAppointmentForm() {
     setPatientId(pId);
     setPatientName(pName);
     setPatientPhone(pPhone);
-    setAge(pAge);
+    setAge(pAge.value);
+    setAgeUnit(pAge.unit);
     setGender(pGender);
     setBloodGroup(pBloodGroup);
     setDob(pDob);
@@ -297,12 +305,10 @@ function NewAppointmentForm() {
   const handleDobChange = (e) => {
     const val = e.target.value;
     setDob(val);
-    if (val) {
-      const birthYear = new Date(val).getFullYear();
-      const currentYear = new Date().getFullYear();
-      if (!isNaN(birthYear) && birthYear <= currentYear) {
-        setAge(Math.max(0, currentYear - birthYear).toString());
-      }
+    const fromDob = ageInputFromDob(val);
+    if (fromDob) {
+      setAge(fromDob.value);
+      setAgeUnit(fromDob.unit);
     }
   };
 
@@ -455,8 +461,8 @@ function NewAppointmentForm() {
         patient_blood_group: bloodGroup || undefined,
         patientGender: gender || undefined,
         patient_gender: gender || undefined,
-        patientAge: age ? parseInt(age, 10) : undefined,
-        patient_age: age ? parseInt(age, 10) : undefined,
+        patientAge: fromAgeInput(age, ageUnit).age,
+        patientAgeMonths: fromAgeInput(age, ageUnit).ageMonths,
         patientEmail: email.trim() || undefined,
         patient_email: email.trim() || undefined,
         patientAddress: address.trim() || undefined,
@@ -661,7 +667,7 @@ function NewAppointmentForm() {
                       <div className="text-[11px] text-teal-700 mt-0.5">
                         {patientPhone ? `Mobile: ${patientPhone}` : ''}
                         {gender ? ` · ${gender}` : ''}
-                        {age ? ` · ${age} yrs` : ''}
+                        {age ? ` · ${formatAge(...Object.values(fromAgeInput(age, ageUnit)))}` : ''}
                         {bloodGroup ? ` · Blood: ${bloodGroup}` : ''}
                       </div>
                     </div>
@@ -829,7 +835,7 @@ function NewAppointmentForm() {
                                   <div className="text-[11px] text-slate-500 truncate mt-0.5">
                                     {pPhone ? `📞 ${pPhone}` : 'No phone'}
                                     {p.gender ? ` · ${p.gender}` : ''}
-                                    {p.age ? ` · ${p.age} yrs` : ''}
+                                    {formatAge(p.age, p.ageMonths) ? ` · ${formatAge(p.age, p.ageMonths)}` : ''}
                                     {p.bloodGroup || p.blood_group ? ` · ${p.bloodGroup || p.blood_group}` : ''}
                                     {p.doctor ? ` · Dr. ${p.doctor}` : ''}
                                   </div>
@@ -906,14 +912,12 @@ function NewAppointmentForm() {
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Age <span className="text-slate-400 font-normal">(Optional)</span>
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="125"
-                  placeholder="e.g. 34"
+                <AgeInput
                   value={age}
-                  onChange={(e) => setAge(e.target.value)}
-                  className="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
+                  unit={ageUnit}
+                  onValueChange={setAge}
+                  onUnitChange={setAgeUnit}
+                  inputClass="w-full text-xs px-3.5 py-2.5 rounded-lg border border-slate-200 bg-slate-50/50 focus:bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] transition-all"
                 />
               </div>
 

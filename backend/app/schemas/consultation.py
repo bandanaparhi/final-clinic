@@ -101,6 +101,7 @@ class ConsultationResponse(BaseModel):
     patient_name: str
     patient_uhid: Optional[str] = None
     patient_age: Optional[int] = None
+    patient_age_months: Optional[int] = None
     patient_gender: Optional[str] = None
     patient_phone: Optional[str] = None
     doctor_id: str

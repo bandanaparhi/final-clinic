@@ -36,6 +36,7 @@ import {
   getPatients,
 } from '@/services/api';
 import dynamic from 'next/dynamic';
+import { formatAge } from '@/services/age';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
 const PrescriptionPrintModal = dynamic(() => import('@/components/consultation/PrescriptionPrintModal'), { ssr: false, loading: () => null });
@@ -209,7 +210,8 @@ export default function PrescriptionsPage() {
           patientKey: pId || pName,
           patientId: pId,
           patientName: pName,
-          patientAge: cns.patient_age || ptObj?.age || '—',
+          patientAge: cns.patient_age ?? ptObj?.age ?? '—',
+          patientAgeMonths: cns.patient_age != null ? cns.patient_age_months : ptObj?.ageMonths,
           patientGender: cns.patient_gender || ptObj?.gender || '—',
           patientPhone: cns.patient_phone || ptObj?.mobile || '—',
           patientBlood: ptObj?.blood_group || '—',
@@ -543,7 +545,7 @@ export default function PrescriptionsPage() {
 
                         <div className="flex items-center gap-2.5 text-xs font-bold text-slate-800 mt-1 flex-wrap">
                           <span>
-                            {group.patientAge ? `${group.patientAge} Yrs` : '—'} · {group.patientGender || '—'}
+                            {group.patientAgeMonths != null ? formatAge(group.patientAge, group.patientAgeMonths) : group.patientAge ? `${group.patientAge} Yrs` : '—'} · {group.patientGender || '—'}
                           </span>
                           <span>·</span>
                           <span className="flex items-center gap-1">
@@ -809,6 +811,7 @@ export default function PrescriptionsPage() {
             name: printModalData.patient_name,
             mobile: printModalData.patient_phone,
             age: printModalData.patient_age,
+            ageMonths: printModalData.patient_age_months,
             gender: printModalData.patient_gender,
           }}
           doctor={{

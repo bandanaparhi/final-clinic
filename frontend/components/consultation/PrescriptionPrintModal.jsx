@@ -18,6 +18,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { Printer, X, CheckCircle2, Sparkles, Eye, EyeOff, Loader2, AlertTriangle } from 'lucide-react';
 import { getConsultationById, getDoctorById } from '@/services/api';
+import { formatAge } from '@/services/age';
 
 const PX_PER_MM = 96 / 25.4;
 const PX_PER_PT = 96 / 72;
@@ -785,7 +786,9 @@ export default function PrescriptionPrintModal({
   /* ---- record shown on the page ---- */
   const rec = useMemo(() => {
     if (!source) return null;
-    const age = clean(source.patient_age) || clean(patient?.age);
+    const age = clean(source.patient_age ?? patient?.age);
+    // Months belong to whichever record supplied the age.
+    const ageMonths = source.patient_age != null ? source.patient_age_months : patient?.ageMonths;
     const gender = clean(source.patient_gender) || clean(patient?.gender);
     const when = parseServerDate(source.created_at);
     return {
@@ -793,7 +796,7 @@ export default function PrescriptionPrintModal({
       patientName: clean(source.patient_name) || clean(patient?.name),
       patientUhid: clean(source.patient_uhid) || clean(source.patient_id) || clean(patient?.id),
       patientPhone: clean(source.patient_phone) || clean(patient?.mobile) || clean(patient?.phone),
-      ageGender: [age ? `${age} Yrs` : '', gender].filter(Boolean).join(' / '),
+      ageGender: [ageMonths != null || Number(age) ? formatAge(age, ageMonths, 'Yrs') : '', gender].filter(Boolean).join(' / '),
       dateStr: fmtDate(when),
       timeStr: fmtTime(when),
     };

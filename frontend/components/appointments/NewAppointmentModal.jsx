@@ -33,6 +33,7 @@ import DoctorSelector from '@/components/appointments/DoctorSelector';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
 import { useAuth, useClinicData } from '@/context/AppContext';
 import { getLocalTodayDate, getPatients, isAbortError } from '@/services/api';
+import { formatAge } from '@/services/age';
 
 export default function NewAppointmentModal({
   isOpen,
@@ -620,7 +621,7 @@ export default function NewAppointmentModal({
                                 <div className="text-[10px] text-slate-500 truncate mt-0.5">
                                   {pPhone ? `📞 ${pPhone}` : 'No phone'}
                                   {p.gender ? ` · ${p.gender}` : ''}
-                                  {p.age ? ` · ${p.age} yrs` : ''}
+                                  {formatAge(p.age, p.ageMonths) ? ` · ${formatAge(p.age, p.ageMonths)}` : ''}
                                   {p.doctor ? ` · Dr. ${p.doctor}` : ''}
                                 </div>
                               </div>

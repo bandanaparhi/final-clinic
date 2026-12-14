@@ -14,6 +14,7 @@ from app.models.patient import Patient
 from app.models.consultation import Consultation
 from app.api.v1.endpoints.patients import generate_daily_patient_id
 from app.core.cache import fast_cache
+from app.core.age import months_still_apply
 from app.core.realtime import realtime_manager
 from app.core.audit import field_changes, record_edit, edit_history
 from app.core.date_ranges import ist_now, ist_today
@@ -309,8 +310,19 @@ def create_appointment(
                 existing_patient.dob = payload.patient_dob
             if payload.patient_gender and not existing_patient.gender:
                 existing_patient.gender = payload.patient_gender
-            if payload.patient_age and not existing_patient.age:
+            # Months change quickly, so a newer age replaces one recorded in months.
+            if payload.patient_age_months is not None:
                 existing_patient.age = payload.patient_age
+                existing_patient.age_months = payload.patient_age_months
+            elif payload.patient_age and (
+                existing_patient.age is None
+                or (
+                    existing_patient.age_months is not None
+                    and not months_still_apply(payload.patient_age, existing_patient.age_months)
+                )
+            ):
+                existing_patient.age = payload.patient_age
+                existing_patient.age_months = None
             if payload.patient_address and not existing_patient.address:
                 existing_patient.address = payload.patient_address
             if payload.patient_email and not existing_patient.email:
@@ -331,6 +343,7 @@ def create_appointment(
                 blood_group=payload.patient_blood_group,
                 gender=payload.patient_gender,
                 age=payload.patient_age,
+                age_months=payload.patient_age_months,
                 email=payload.patient_email,
                 address=payload.patient_address,
                 allergies=payload.patient_allergies,
@@ -353,6 +366,7 @@ def create_appointment(
             blood_group=payload.patient_blood_group,
             gender=payload.patient_gender,
             age=payload.patient_age,
+            age_months=payload.patient_age_months,
             email=payload.patient_email,
             address=payload.patient_address,
             allergies=payload.patient_allergies,
@@ -451,6 +465,7 @@ def create_appointment(
         patient_name=payload.patient_name,
         patient_uhid=patient_id,
         patient_age=payload.patient_age,
+        patient_age_months=payload.patient_age_months,
         patient_gender=payload.patient_gender,
         patient_phone=payload.patient_phone,
         doctor_id=doc_id or "DOC-108",
@@ -526,6 +541,7 @@ _PATIENT_FIELD_COLUMNS = {
     "patient_blood_group": "blood_group",
     "patient_gender": "gender",
     "patient_age": "age",
+    "patient_age_months": "age_months",
     "patient_email": "email",
     "patient_address": "address",
     "patient_allergies": "allergies",
@@ -534,7 +550,7 @@ _PATIENT_FIELD_COLUMNS = {
 _EDITABLE_APPOINTMENT_FIELDS = [
     "status", "date", "start_time", "end_time", "doctor_id", "doctor_name", "specialization",
     "notes", "patient_id", "patient_name", "patient_phone", "patient_dob", "patient_blood_group",
-    "patient_gender", "patient_age", "vitals", "examination", "chief_complaint", "recorded_by",
+    "patient_gender", "patient_age", "patient_age_months", "vitals", "examination", "chief_complaint", "recorded_by",
     "token", "serial_no", "start_minutes", "end_minutes",
 ]
 _LOCKED_STATUSES = ("Completed", "Cancelled")
@@ -572,6 +588,13 @@ def update_appointment(
     data.pop("serial_no", None)
     # Patient-only fields (no appointment column) go to the patient record below.
     patient_only = {k: data.pop(k) for k in ("patient_email", "patient_address", "patient_allergies") if k in data}
+
+    # A new age in years replaces an age recorded in months.
+    if "patient_age" in data and "patient_age_months" not in data:
+        if months_still_apply(data["patient_age"], apt.patient_age_months):
+            del data["patient_age"]
+        else:
+            data["patient_age_months"] = None
 
     before = {f: getattr(apt, f, None) for f in _EDITABLE_APPOINTMENT_FIELDS}
     today_str = ist_today().isoformat()
@@ -679,7 +702,7 @@ def update_appointment(
             cns.doctor_id = data["doctor_id"]
         if data.get("doctor_name"):
             cns.doctor_name = data["doctor_name"]
-        for field in ("patient_name", "patient_phone", "patient_age", "patient_gender"):
+        for field in ("patient_name", "patient_phone", "patient_age", "patient_age_months", "patient_gender"):
             if field in data and (data[field] or field != "patient_name"):
                 setattr(cns, field, data[field])
         cns.updated_at = datetime.utcnow()

@@ -1,6 +1,7 @@
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
+from app.core.age import MAX_AGE_MONTHS, years_from_months
 
 
 class AppointmentBase(BaseModel):
@@ -13,6 +14,7 @@ class AppointmentBase(BaseModel):
     patient_blood_group: Optional[str] = None
     patient_gender: Optional[str] = None
     patient_age: Optional[int] = None
+    patient_age_months: Optional[int] = Field(None, ge=0, le=MAX_AGE_MONTHS)
     patient_email: Optional[str] = None
     patient_address: Optional[str] = None
     patient_allergies: Optional[str] = None
@@ -36,6 +38,12 @@ class AppointmentBase(BaseModel):
     chief_complaint: Optional[str] = None
     recorded_by: Optional[str] = None
 
+    @model_validator(mode="after")
+    def _years_from_months(self):
+        if self.patient_age_months is not None:
+            self.patient_age = years_from_months(self.patient_age_months)
+        return self
+
 
 class AppointmentCreate(AppointmentBase):
     id: Optional[str] = None
@@ -56,6 +64,7 @@ class AppointmentUpdate(BaseModel):
     patient_blood_group: Optional[str] = None
     patient_gender: Optional[str] = None
     patient_age: Optional[int] = None
+    patient_age_months: Optional[int] = Field(None, ge=0, le=MAX_AGE_MONTHS)
     patient_email: Optional[str] = None
     patient_address: Optional[str] = None
     patient_allergies: Optional[str] = None
@@ -67,6 +76,12 @@ class AppointmentUpdate(BaseModel):
     recorded_by: Optional[str] = None
     # Why the appointment was edited; stored in the audit log with each changed field.
     edit_reason: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _years_from_months(self):
+        if self.patient_age_months is not None:
+            self.patient_age = years_from_months(self.patient_age_months)
+        return self
 
 
 class AppointmentResponse(AppointmentBase):

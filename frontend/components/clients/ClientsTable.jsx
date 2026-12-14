@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { Eye, Edit2, Trash2, Phone, MessageCircle, CalendarPlus, UserPlus, Users } from 'lucide-react';
 import { useUI } from '@/context/AppContext';
+import { formatAge } from '@/services/age';
 
 export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }) {
   const { setSelectedClientForDetails, setSelectedClientForEdit, setSelectedClientForDelete } = useUI();
@@ -114,7 +115,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                   <td className="py-3 px-4 whitespace-nowrap">
                     <div className="flex flex-col gap-0.5">
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-black bg-teal-100 text-teal-950 border border-teal-300 w-fit">
-                        {client.age ? `${client.age} Yrs · ${client.gender || 'OPD'}` : client.type || 'OPD Patient'}
+                        {client.age || client.ageMonths != null ? `${formatAge(client.age, client.ageMonths, 'Yrs')} · ${client.gender || 'OPD'}` : client.type || 'OPD Patient'}
                       </span>
                       {client.dob && (
                         <span className="text-xs text-slate-800 font-bold font-mono pl-0.5">
@@ -204,7 +205,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                     <div className="inline-flex items-center gap-1">
                       {/* Book Appointment for this patient */}
                       <Link
-                        href={`/appointments/new?patientId=${encodeURIComponent(client.id || '')}&patientName=${encodeURIComponent(client.name || '')}&patientPhone=${encodeURIComponent(client.mobile || '')}&age=${encodeURIComponent(client.age || '')}&gender=${encodeURIComponent(client.gender || '')}&bloodGroup=${encodeURIComponent(client.bloodGroup || client.blood_group || '')}&address=${encodeURIComponent(client.address || '')}`}
+                        href={`/appointments/new?patientId=${encodeURIComponent(client.id || '')}&patientName=${encodeURIComponent(client.name || '')}&patientPhone=${encodeURIComponent(client.mobile || '')}&age=${encodeURIComponent(client.age ?? '')}&ageMonths=${encodeURIComponent(client.ageMonths ?? '')}&gender=${encodeURIComponent(client.gender || '')}&bloodGroup=${encodeURIComponent(client.bloodGroup || client.blood_group || '')}&address=${encodeURIComponent(client.address || '')}`}
                         className="p-1 rounded bg-teal-50 border border-teal-300 text-[#087E80] hover:bg-teal-100 hover:border-teal-400 transition-colors inline-flex items-center justify-center cursor-pointer"
                         title={`Book appointment for ${client.name}`}
                       >

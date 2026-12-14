@@ -1,6 +1,7 @@
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
+from app.core.age import MAX_AGE_MONTHS, years_from_months
 
 
 class PatientBase(BaseModel):
@@ -8,6 +9,7 @@ class PatientBase(BaseModel):
     avatar: Optional[str] = "PT"
     avatar_bg: Optional[str] = "bg-teal-600"
     age: Optional[int] = 34
+    age_months: Optional[int] = Field(None, ge=0, le=MAX_AGE_MONTHS)
     dob: Optional[str] = None
     weight: Optional[str] = None  # e.g., '68 kg'
     gender: Optional[str] = "Male"
@@ -25,6 +27,12 @@ class PatientBase(BaseModel):
     emergency_contact: Optional[str] = None
     alt_phone: Optional[str] = None
 
+    @model_validator(mode="after")
+    def _years_from_months(self):
+        if self.age_months is not None:
+            self.age = years_from_months(self.age_months)
+        return self
+
 
 class PatientCreate(PatientBase):
     id: Optional[str] = None  # Auto-generated UHID if not passed
@@ -35,6 +43,7 @@ class PatientUpdate(BaseModel):
     avatar: Optional[str] = None
     avatar_bg: Optional[str] = None
     age: Optional[int] = None
+    age_months: Optional[int] = Field(None, ge=0, le=MAX_AGE_MONTHS)
     dob: Optional[str] = None
     weight: Optional[str] = None
     gender: Optional[str] = None
@@ -51,6 +60,12 @@ class PatientUpdate(BaseModel):
     notes: Optional[str] = None
     emergency_contact: Optional[str] = None
     alt_phone: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _years_from_months(self):
+        if self.age_months is not None:
+            self.age = years_from_months(self.age_months)
+        return self
 
 
 class PatientResponse(PatientBase):

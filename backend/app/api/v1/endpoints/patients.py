@@ -16,6 +16,7 @@ from app.models.auth import User
 from app.api.deps import get_current_user, get_user_permissions, require_permission
 from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
 from app.core.cache import fast_cache
+from app.core.age import months_still_apply
 
 router = APIRouter()
 
@@ -337,6 +338,13 @@ def update_patient(
         m = update_data["mobile"].replace(" ", "").replace("+91", "")
         if len(m) >= 10:
             patient.formatted_mobile = f"+91 {m[-10:-5]} {m[-5:]}"
+
+    # A new age in years replaces an age recorded in months.
+    if "age" in update_data and "age_months" not in update_data:
+        if months_still_apply(update_data["age"], patient.age_months):
+            del update_data["age"]
+        else:
+            update_data["age_months"] = None
 
     old_name = patient.name
     for field, value in update_data.items():

@@ -14,6 +14,7 @@ from app.models.patient import Patient
 from app.models.doctor import Doctor
 from app.core.realtime import realtime_manager
 from app.core.cache import fast_cache
+from app.core.age import months_still_apply
 from app.core.audit import field_changes, record_edit, edit_history
 from app.core.dosage import prescription_dosage_error
 from app.schemas.consultation import (
@@ -30,6 +31,13 @@ def _check_dosages(prescriptions, stored=None) -> None:
     error = prescription_dosage_error(prescriptions, stored)
     if error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=error)
+
+
+def _consultation_age(sent_age, patient):
+    """(years, months) for a consultation; months come from the patient record."""
+    age = sent_age if sent_age is not None else (patient.age if patient else None)
+    months = patient.age_months if patient else None
+    return age, months if months_still_apply(age, months) else None
 
 
 def generate_consultation_id(db: Session) -> str:
@@ -70,6 +78,7 @@ def _sync_appointments_to_consultations(db: Session) -> bool:
                     patient_name=a.patient_name,
                     patient_uhid=a.patient_id,
                     patient_age=a.patient_age,
+                    patient_age_months=a.patient_age_months,
                     patient_gender=a.patient_gender,
                     patient_phone=a.patient_phone,
                     doctor_id=a.doctor_id or "DOC-108",
@@ -238,7 +247,7 @@ def create_or_save_consultation(
         existing.patient_id = resolved_patient_id
         existing.patient_name = payload.patient_name
         existing.patient_uhid = payload.patient_uhid or (patient.id if patient else None)
-        existing.patient_age = payload.patient_age or (patient.age if patient else None)
+        existing.patient_age, existing.patient_age_months = _consultation_age(payload.patient_age, patient)
         existing.patient_gender = payload.patient_gender or (patient.gender if patient else None)
         existing.patient_phone = payload.patient_phone or (patient.mobile if patient else None)
         existing.doctor_id = payload.doctor_id
@@ -260,13 +269,15 @@ def create_or_save_consultation(
         cns = existing
     else:
         cns_id = generate_consultation_id(db)
+        age, age_months = _consultation_age(payload.patient_age, patient)
         cns = Consultation(
             id=cns_id,
             appointment_id=payload.appointment_id,
             patient_id=resolved_patient_id,
             patient_name=payload.patient_name,
             patient_uhid=payload.patient_uhid or (patient.id if patient else None),
-            patient_age=payload.patient_age or (patient.age if patient else None),
+            patient_age=age,
+            patient_age_months=age_months,
             patient_gender=payload.patient_gender or (patient.gender if patient else None),
             patient_phone=payload.patient_phone or (patient.mobile if patient else None),
             doctor_id=payload.doctor_id,
@@ -584,6 +595,7 @@ def change_consultation_patient(
     cns.patient_name = new_patient.name
     cns.patient_uhid = new_patient.id
     cns.patient_age = new_patient.age
+    cns.patient_age_months = new_patient.age_months
     cns.patient_gender = new_patient.gender
     cns.patient_phone = new_patient.mobile
     cns.updated_at = datetime.utcnow()
@@ -597,6 +609,7 @@ def change_consultation_patient(
             linked_apt.patient_phone = new_patient.mobile
             linked_apt.patient_gender = new_patient.gender
             linked_apt.patient_age = new_patient.age
+            linked_apt.patient_age_months = new_patient.age_months
 
     # Log audit
     db.add(AuditLog(
@@ -661,6 +674,7 @@ def _create_followup_appointment(db: Session, cns: Consultation, fu_date: str, n
             patient_phone=cns.patient_phone,
             patient_gender=cns.patient_gender,
             patient_age=cns.patient_age,
+            patient_age_months=cns.patient_age_months,
             doctor_id=cns.doctor_id,
             doctor_name=cns.doctor_name,
             date=fu_date,

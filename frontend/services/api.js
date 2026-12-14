@@ -142,6 +142,11 @@ export const resolveLatestFollowUp = () => {
   return null;
 };
 
+const toWholeNumber = (value) => {
+  const n = parseInt(value, 10);
+  return Number.isNaN(n) ? null : n;
+};
+
 export function normalizeAppointment(apt) {
   if (!apt) return null;
   const serial = apt.serial_no ?? apt.serialNo ?? 1;
@@ -246,7 +251,8 @@ export function toBackendPayload(apt) {
     patient_dob: apt.patientDob || apt.patient_dob || apt.dob || null,
     patient_blood_group: apt.patientBloodGroup || apt.patient_blood_group || apt.bloodGroup || null,
     patient_gender: apt.patientGender || apt.patient_gender || apt.gender || null,
-    patient_age: apt.patientAge || apt.patient_age || apt.age ? parseInt(apt.patientAge || apt.patient_age || apt.age, 10) : null,
+    patient_age: toWholeNumber(apt.patientAge ?? apt.patient_age ?? apt.age),
+    patient_age_months: toWholeNumber(apt.patientAgeMonths ?? apt.patient_age_months),
     patient_email: apt.patientEmail || apt.patient_email || apt.email || null,
     patient_address: apt.patientAddress || apt.patient_address || apt.address || null,
     patient_allergies: apt.patientAllergies || apt.patient_allergies || apt.allergies || null,
@@ -805,7 +811,11 @@ export async function updateAppointment(appointmentId, updates) {
       backendUpdates.patient_gender = updates.patientGender || updates.patient_gender;
     }
     if (updates.patientAge !== undefined || updates.patient_age !== undefined) {
-      backendUpdates.patient_age = updates.patientAge || updates.patient_age;
+      backendUpdates.patient_age = updates.patientAge ?? updates.patient_age;
+    }
+    // null clears an age recorded in months (the new age is in years).
+    if (updates.patientAgeMonths !== undefined || updates.patient_age_months !== undefined) {
+      backendUpdates.patient_age_months = toWholeNumber(updates.patientAgeMonths ?? updates.patient_age_months);
     }
     // Patient details kept on the patient record (edited from the appointment Edit dialog).
     if (updates.patientEmail !== undefined) backendUpdates.patient_email = updates.patientEmail;
@@ -1036,6 +1046,7 @@ export function normalizePatient(p) {
     weight: weight,
     gender: p.gender || 'Unknown',
     age: p.age ?? 30,
+    ageMonths: p.age_months ?? p.ageMonths ?? null,
     bloodGroup: p.blood_group || p.bloodGroup || 'O+',
     blood_group: p.blood_group || p.bloodGroup || 'O+',
     doctor: p.doctor || '',
@@ -1139,6 +1150,7 @@ export async function createPatient(patientData) {
       name: patientData.name || patientData.client,
       mobile: rawMobile || patientData.mobile,
       age: patientData.age ? parseInt(patientData.age, 10) : null,
+      age_months: patientData.ageMonths ?? undefined,
       dob: patientData.dob || null,
       weight: weightVal,
       gender: patientData.gender || null,

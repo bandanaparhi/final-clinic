@@ -10,7 +10,8 @@ class Patient(Base):
     name = Column(String, nullable=False, index=True)
     avatar = Column(String, default="PT")
     avatar_bg = Column(String, default="bg-teal-600")
-    age = Column(Integer, nullable=True)
+    age = Column(Integer, nullable=True)  # completed years
+    age_months = Column(Integer, nullable=True)  # set only when given in months (app/core/age.py)
     dob = Column(String, nullable=True)
     weight = Column(String, nullable=True)  # e.g., '68 kg'
     gender = Column(String, nullable=True)  # 'Male', 'Female', 'Other'

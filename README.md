@@ -132,7 +132,7 @@ cd backend
 
 - Autogenerate also reports old JSON/JSONB and timestamp type differences that are harmless. Delete those from generated files rather than applying them blindly.
 - A brand-new empty database: start the app once (`create_all` builds everything), then run `alembic stamp head`.
-- Revisions: `a5c532006942` (medicine batches), `b7d2e41f9c10` (indexes and patient foreign keys), then `c4e8a1f2d3b5` (pharmacy ledger indexes: `stock_movements(created_at)`, `stock_movements(medicine_id, created_at)`, `dispensing_records(created_at)`). In December 2026 the production database was still on `a5c532006942` (`alembic_version`), so check it before upgrading.
+- Revisions: `a5c532006942` (medicine batches), `b7d2e41f9c10` (indexes and patient foreign keys), then `c4e8a1f2d3b5` (pharmacy ledger indexes: `stock_movements(created_at)`, `stock_movements(medicine_id, created_at)`, `dispensing_records(created_at)`), then `d5a9b3c7e1f4` (age in months: `patients.age_months`, `appointments.patient_age_months`, `consultations.patient_age_months`). The code needs the `d5a9b3c7e1f4` columns, so add them before deploying it; its `ADD COLUMN IF NOT EXISTS` statements can be run on their own, without the earlier pending revisions. They were added to production that way on 14 December 2026, so `alembic_version` doesn't record it. In December 2026 the production database was still on `a5c532006942` (`alembic_version`), so check it before upgrading.
 
 ### Foreign keys
 
@@ -297,6 +297,8 @@ Writes to `/auth`, `/realtime` and requests with `preview_only=true` are skipped
 6. The appointment is saved with ID `APT-<n>`.
 
 On the frontend, slots that have already ended today are greyed out. The current or next slot is selected automatically, and once every slot today has ended the user is asked to pick another date.
+
+**Age in months.** Infants' ages are entered with a Years/Months choice (0–59 months) on the booking page and the Edit Appointment dialog. `age` / `patient_age` always holds completed years; `age_months` / `patient_age_months` is set only when the age was given in months, and the server derives the years from it (`backend/app/core/age.py`, mirrored in `frontend/services/age.js`). Show ages with `formatAge()`. A new age in years that doesn't match the months clears them. A booking with a newer age in months updates the patient record. The stored age does not advance over time.
 
 ### 7.3 Consultation
 

@@ -13,6 +13,7 @@ import ClientsPagination from '@/components/clients/ClientsPagination';
 import usePatientsPage from '@/components/clients/usePatientsPage';
 import { getPatientsPage } from '@/services/api';
 import dynamic from 'next/dynamic';
+import { formatAge } from '@/services/age';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
 const ClientDetailsDrawer = dynamic(() => import('@/components/clients/ClientDetailsDrawer'), { ssr: false, loading: () => null });
@@ -102,7 +103,7 @@ export default function ClientsPage() {
       [
         `"${c.id || ''}"`,
         `"${(c.name || '').replace(/"/g, '""')}"`,
-        `"${c.age || ''}"`,
+        `"${c.ageMonths != null ? formatAge(c.age, c.ageMonths) : c.age || ''}"`,
         `"${c.gender || ''}"`,
         `"${c.blood_group || c.bloodGroup || ''}"`,
         `"${c.mobile || ''}"`,

@@ -18,6 +18,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { getPatients, createPatient, isAbortError } from '@/services/api';
+import { formatAge } from '@/services/age';
 
 export default function ChangePatientModal({
   isOpen,
@@ -346,7 +347,7 @@ export default function ChangePatientModal({
                             <span className="font-mono font-bold text-black">{pt.id}</span>
                             <span className="mx-1.5">·</span>
                             <span>
-                              {pt.age ? `${pt.age}y` : ''} {pt.gender || ''}
+                              {pt.ageMonths != null ? formatAge(pt.age, pt.ageMonths) : pt.age ? `${pt.age}y` : ''} {pt.gender || ''}
                             </span>
                             <span className="mx-1.5">·</span>
                             <span>{pt.mobile || pt.formatted_mobile}</span>

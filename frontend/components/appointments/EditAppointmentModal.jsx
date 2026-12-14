@@ -11,6 +11,8 @@ import {
 } from '@/data/doctorSlots';
 import { getLocalTodayDate, getPatient, getAppointmentEditHistory } from '@/services/api';
 import EditHistoryList from '@/components/common/EditHistoryList';
+import AgeInput from '@/components/common/AgeInput';
+import { ageInputError, fromAgeInput, toAgeInput } from '@/services/age';
 
 const inputClass =
   'w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] disabled:bg-slate-100 disabled:text-slate-500';
@@ -25,6 +27,11 @@ function slotContainingTime(slots, time) {
     slots.find((s) => parseTimeToMinutes(s.startTime) <= minutes && minutes <= parseTimeToMinutes(s.endTime)) || null
   );
 }
+const ageFields = (years, months) => {
+  const { value, unit } = toAgeInput(years, months);
+  return { patientAge: value, ageUnit: unit };
+};
+
 
 /**
  * Edit an existing appointment: doctor, date, OPD slot, patient details and notes.
@@ -52,7 +59,7 @@ export default function EditAppointmentModal({ appointment, isOpen, onClose, onS
       endTime: appointment.endTime || appointment.end_time || '',
       patientName: appointment.patientName || appointment.patient_name || '',
       patientPhone: appointment.patientPhone || appointment.patient_phone || '',
-      patientAge: appointment.patientAge ?? appointment.patient_age ?? '',
+      ...ageFields(appointment.patientAge ?? appointment.patient_age, appointment.patientAgeMonths ?? appointment.patient_age_months),
       patientGender: appointment.patientGender || appointment.patient_gender || '',
       patientEmail: '',
       patientAddress: '',
@@ -179,13 +186,19 @@ export default function EditAppointmentModal({ appointment, isOpen, onClose, onS
     textFields.forEach((field) => {
       if ((form[field] || '').trim() !== (initial[field] || '').trim()) updates[field] = (form[field] || '').trim();
     });
-    if (String(form.patientAge ?? '') !== String(initial.patientAge ?? '')) {
-      const age = parseInt(form.patientAge, 10);
-      if (Number.isNaN(age) || age < 0 || age > 130) {
-        setError('Please enter a valid age.');
-        return;
+    if (form.patientAge !== initial.patientAge || form.ageUnit !== initial.ageUnit) {
+      if (form.patientAge === '' && initial.patientAge === '') {
+        // Only the unit was switched on an empty box.
+      } else {
+        const ageError = form.patientAge === '' ? 'Please enter a valid age.' : ageInputError(form.patientAge, form.ageUnit);
+        if (ageError) {
+          setError(ageError);
+          return;
+        }
+        const { age, ageMonths } = fromAgeInput(form.patientAge, form.ageUnit);
+        updates.patientAge = age;
+        updates.patientAgeMonths = ageMonths;
       }
-      updates.patientAge = age;
     }
 
     if (Object.keys(updates).length === 0) {
@@ -371,16 +384,15 @@ export default function EditAppointmentModal({ appointment, isOpen, onClose, onS
                 <label className="block text-slate-700 font-semibold mb-1">Mobile</label>
                 <input value={form.patientPhone} onChange={(e) => set('patientPhone', e.target.value)} className={inputClass} inputMode="tel" />
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-[3fr_2fr] gap-2.5">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Age</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="130"
+                  <AgeInput
                     value={form.patientAge}
-                    onChange={(e) => set('patientAge', e.target.value)}
-                    className={inputClass}
+                    unit={form.ageUnit}
+                    onValueChange={(v) => set('patientAge', v)}
+                    onUnitChange={(v) => set('ageUnit', v)}
+                    inputClass={inputClass}
                   />
                 </div>
                 <div>

@@ -311,6 +311,7 @@ export function AppProvider({ children }) {
             mobile: p.mobile || p.phone,
             phone: p.mobile || p.phone,
             age: p.age,
+            ageMonths: p.age_months ?? p.ageMonths ?? null,
             dob: p.dob || '',
             weight: ptWeight,
             gender: p.gender,

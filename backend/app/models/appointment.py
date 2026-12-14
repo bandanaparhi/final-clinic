@@ -23,6 +23,7 @@ class Appointment(Base):
     patient_blood_group = Column(String, nullable=True)
     patient_gender = Column(String, nullable=True)
     patient_age = Column(Integer, nullable=True)
+    patient_age_months = Column(Integer, nullable=True)
     doctor_id = Column(String, nullable=False, index=True)
     doctor_name = Column(String, nullable=False)
     specialization = Column(String, nullable=True)

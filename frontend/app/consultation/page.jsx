@@ -66,6 +66,7 @@ import {
 import { onClinicDataChange } from '@/services/realtime';
 import { dosageError } from '@/services/dosage';
 import dynamic from 'next/dynamic';
+import { formatAge } from '@/services/age';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
 const PrescriptionPrintModal = dynamic(() => import('@/components/consultation/PrescriptionPrintModal'), { ssr: false, loading: () => null });
@@ -427,7 +428,8 @@ function ConsultationContent() {
         id: targetApt.patient_id || 'UHID-2026-XXXX',
         name: targetApt.patient_name || 'Patient',
         mobile: targetApt.patient_phone || '',
-        age: targetApt.patient_age || '',
+        age: targetApt.patient_age ?? '',
+        ageMonths: targetApt.patient_age_months ?? null,
         gender: targetApt.patient_gender || '',
         blood_group: targetApt.patient_blood_group || '',
         allergies: targetApt.patient_allergies || 'No known allergies',
@@ -1166,7 +1168,7 @@ function ConsultationContent() {
         patient_id: patient.id,
         patient_name: patient.name,
         patient_uhid: patient.id,
-        patient_age: patient.age || null,
+        patient_age: patient.age ?? null,
         patient_gender: patient.gender || null,
         patient_phone: patient.mobile || null,
         doctor_id: consultingDoctor?.id || currentUser?.doctor_id || currentUser?.id || 'DOC-101',
@@ -1203,7 +1205,8 @@ function ConsultationContent() {
             patient_id: patient.id,
             patient_name: patient.name,
             patient_phone: patient.mobile || '',
-            patient_age: patient.age || null,
+            patient_age: patient.age ?? null,
+            patient_age_months: patient.ageMonths ?? null,
             patient_gender: patient.gender || null,
             doctor_id: consultingDoctor?.id || currentUser?.doctor_id || 'DOC-108',
             doctor_name: consultingDoctor?.name || currentUser?.full_name || 'Dr. Abhishek Anand',
@@ -1429,7 +1432,8 @@ function ConsultationContent() {
             patient_phone: newPatient.mobile || newPatient.formatted_mobile || '+91 98000 00000',
             patient_id: newPatient.id,
             patient_gender: newPatient.gender || 'Male',
-            patient_age: newPatient.age || 30,
+            patient_age: newPatient.age ?? 30,
+            patient_age_months: newPatient.ageMonths ?? null,
             doctor_id: docId,
             doctor_name: docName,
             date: todayStr,
@@ -1454,6 +1458,7 @@ function ConsultationContent() {
             patient_phone: newPatient.mobile || newPatient.formatted_mobile,
             patient_gender: newPatient.gender,
             patient_age: newPatient.age,
+            patient_age_months: newPatient.ageMonths ?? null,
           });
           setAppointment((prev) =>
             prev
@@ -1464,6 +1469,7 @@ function ConsultationContent() {
                   patient_phone: newPatient.mobile || newPatient.formatted_mobile,
                   patient_gender: newPatient.gender,
                   patient_age: newPatient.age,
+                  patient_age_months: newPatient.ageMonths ?? null,
                 }
               : prev
           );
@@ -1554,6 +1560,7 @@ function ConsultationContent() {
       patient_name: patient?.name,
       patient_uhid: patient?.id,
       patient_age: patient?.age,
+      patient_age_months: patient?.ageMonths ?? null,
       patient_gender: patient?.gender,
       patient_phone: patient?.mobile,
       doctor_id: consultingDoctor?.id || appointment?.doctor_id || appointment?.doctorId || null,
@@ -1618,6 +1625,7 @@ function ConsultationContent() {
         patientName: apt.patient_name || apt.patientName || 'Patient',
         patientPhone: apt.patient_phone || apt.patientPhone || '',
         patientAge: apt.patient_age || apt.patientAge || '',
+        patientAgeMonths: apt.patient_age_months ?? null,
         patientGender: apt.patient_gender || apt.patientGender || '',
         doctorId: apt.doctor_id || apt.doctorId || doc.id || '',
         doctorName: apt.doctor_name || apt.doctorName || doc.name || 'Doctor',
@@ -1659,6 +1667,7 @@ function ConsultationContent() {
           patientName: cns.patient_name || 'Patient',
           patientPhone: cns.patient_phone || '',
           patientAge: cns.patient_age || '',
+          patientAgeMonths: cns.patient_age_months ?? null,
           patientGender: cns.patient_gender || '',
           doctorId: cns.doctor_id || doc.id || '',
           doctorName: cns.doctor_name || doc.name || 'Doctor',
@@ -2099,11 +2108,11 @@ function ConsultationContent() {
                                   <span className="bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200 font-bold">
                                     {item.patientId || 'UHID-NA'}
                                   </span>
-                                  {(item.patientGender || item.patientAge) && (
+                                  {(item.patientGender || item.patientAge || item.patientAgeMonths != null) && (
                                     <>
                                       <span>·</span>
                                       <span className="font-sans font-medium">
-                                        {item.patientGender} {item.patientAge ? `/ ${item.patientAge}y` : ''}
+                                        {item.patientGender} {item.patientAgeMonths != null ? `/ ${formatAge(item.patientAge, item.patientAgeMonths)}` : item.patientAge ? `/ ${item.patientAge}y` : ''}
                                       </span>
                                     </>
                                   )}
@@ -2610,7 +2619,7 @@ function ConsultationContent() {
 
                     <div className="flex items-center gap-3 text-xs font-bold text-slate-800 mt-1 flex-wrap">
                       <span>
-                        {patient?.age ? `${patient.age} Yrs` : '—'} · {patient?.gender || '—'}
+                        {patient?.age || patient?.ageMonths != null ? formatAge(patient.age, patient.ageMonths, 'Yrs') : '—'} · {patient?.gender || '—'}
                       </span>
                       <span>·</span>
                       <span className="flex items-center gap-1">

@@ -23,6 +23,7 @@ class Consultation(Base):
     patient_name = Column(String, nullable=False)
     patient_uhid = Column(String, nullable=True)
     patient_age = Column(Integer, nullable=True)
+    patient_age_months = Column(Integer, nullable=True)
     patient_gender = Column(String, nullable=True)
     patient_phone = Column(String, nullable=True)
     doctor_id = Column(String, nullable=False, index=True)

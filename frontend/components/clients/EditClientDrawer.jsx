@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Edit2, Save, User, Phone, MapPin, Mail, AlertTriangle, Stethoscope, Calendar, Scale } from 'lucide-react';
 import { useUI, useClinicData } from '@/context/AppContext';
 import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
+import { formatAge } from '@/services/age';
 
 // Convert stored format (YYYY-MM-DD or DD/MM/YYYY) to DD/MM/YYYY
 const toDisplayDob = (raw) => {
@@ -179,6 +180,14 @@ export default function EditClientDrawer() {
     setSelectedClientForEdit(null);
   };
 
+  // The age box is read-only (derived from DOB), so an age recorded in months is shown as such.
+  const ageLabel =
+    formData.ageMonths != null && (!formData.age || Number(formData.age) === Math.floor(formData.ageMonths / 12))
+      ? formatAge(formData.age, formData.ageMonths)
+      : formData.age
+        ? `${formData.age} yrs`
+        : '';
+
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
       <div
@@ -296,7 +305,7 @@ export default function EditClientDrawer() {
                   type="text"
                   readOnly
                   disabled
-                  value={formData.age ? `${formData.age} yrs` : ''}
+                  value={ageLabel}
                   placeholder="Auto from DOB"
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50 text-slate-700 cursor-not-allowed select-none focus:outline-none placeholder-slate-400"
                 />

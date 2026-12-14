@@ -1649,7 +1649,9 @@ def export_report_csv(
         patients = [p for p in patients if is_dt_in_range(p.created_at, start_str, end_str)]
         for p in patients:
             writer.writerow([
-                p.id, p.name, p.age or "", p.gender or "",
+                p.id, p.name,
+                f"{p.age_months} months" if p.age_months is not None else (p.age or ""),
+                p.gender or "",
                 p.mobile or "", p.blood_group or "", p.doctor or "",
                 p.created_at.strftime("%Y-%m-%d") if p.created_at else "",
             ])

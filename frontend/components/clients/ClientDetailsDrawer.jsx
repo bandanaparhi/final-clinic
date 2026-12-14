@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useUI } from '@/context/AppContext';
 import Link from 'next/link';
+import { formatAge } from '@/services/age';
 
 const toDisplayDob = (raw) => {
   if (!raw) return '';
@@ -98,7 +99,7 @@ export default function ClientDetailsDrawer() {
                 <div className="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1.5 flex-wrap">
                   <span className="font-bold text-slate-700">{patient.id}</span>
                   <span>·</span>
-                  <span>{patient.age ? `${patient.age} Yrs` : 'Adult'}</span>
+                  <span>{patient.age || patient.ageMonths != null ? formatAge(patient.age, patient.ageMonths, 'Yrs') : 'Adult'}</span>
                   {patient.dob && (
                     <>
                       <span>·</span>
