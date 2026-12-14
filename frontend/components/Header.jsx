@@ -6,6 +6,7 @@ import {
   Menu,
   Search,
   CalendarCheck,
+  CalendarClock,
   Maximize2,
   Bell,
   Plus,
@@ -21,7 +22,6 @@ import {
   UserCog,
   ChevronDown,
   Briefcase,
-  CalendarClock,
   Phone,
   Mail,
   Building2,
@@ -37,7 +37,7 @@ export default function Header({
   backUrl,
 }) {
   const { user, logout, hasPermission, changePassword } = useAuth();
-  const { toggleSidebar, searchQuery, setSearchQuery, isNotificationsOpen, toggleNotifications, notifications, markAllNotificationsRead, activeBranch, latestFollowUp } = useUI();
+  const { toggleSidebar, searchQuery, setSearchQuery, isNotificationsOpen, toggleNotifications, notifications, markAllNotificationsRead, activeBranch } = useUI();
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
@@ -218,36 +218,6 @@ export default function Header({
 
         {/* Right side: Search + Actions + New Job Button */}
         <div className="flex items-center gap-1.5 sm:gap-4 lg:gap-4.5 shrink-0">
-          {/* Scheduled Follow-Up Navbar Indicator */}
-          {latestFollowUp && (
-            <Link
-              href="/follow-ups"
-              className="hidden sm:flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100/90 border border-teal-300 text-teal-950 transition-all text-xs font-black shadow-2xs group cursor-pointer shrink-0"
-              title={`Follow-up Scheduled: ${latestFollowUp.patientName} on ${latestFollowUp.followUpDate} (${latestFollowUp.daysLeftText})`}
-            >
-              <div className="w-5 h-5 rounded-lg bg-[#087E80] text-white flex items-center justify-center shrink-0">
-                <CalendarClock className="w-3.5 h-3.5 stroke-[2.5]" />
-              </div>
-              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
-                <span className="text-[11px] font-extrabold text-slate-600 hidden xl:inline">Follow-up:</span>
-                <span className="hidden xl:block text-xs font-black text-black max-w-[150px] truncate">
-                  {latestFollowUp.patientName}
-                </span>
-                <span className="hidden xl:inline text-teal-600 font-bold">·</span>
-                <span className="hidden xl:inline text-xs font-mono font-black text-slate-900 shrink-0">
-                  {latestFollowUp.followUpDate}
-                </span>
-                <span
-                  className={`text-[10px] font-black px-1.5 py-0.5 rounded-md border shrink-0 ${
-                    latestFollowUp.badgeColor || 'bg-[#087E80] text-white border-[#06696B]'
-                  }`}
-                >
-                  {latestFollowUp.daysLeftText}
-                </span>
-              </div>
-            </Link>
-          )}
-
           {/* Desktop Search bar */}
           <div className="relative hidden xl:flex items-center mr-1">
             <Search className="w-4 h-4 text-slate-500 absolute left-3.5 pointer-events-none stroke-[2.5]" />
