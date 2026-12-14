@@ -79,12 +79,18 @@ def is_consultation_line(item: dict) -> bool:
 
 
 def is_medicine_line(item: dict, invoice=None) -> bool:
+    """Decided by the line itself: a service or lab test billed on a pharmacy invoice is
+    not a medicine."""
     if not isinstance(item, dict) or is_consultation_line(item):
         return False
-    cat = (item.get("category") or "").strip().lower()
-    if any(k in cat for k in MEDICINE_CATEGORIES) or item.get("medicine_id") or item.get("medicineId"):
+    if item.get("medicine_id") or item.get("medicineId"):
         return True
-    # On a pharmacy invoice every non-consultation line is a medicine.
+    if item.get("service_id") or item.get("lab_test_id"):
+        return False
+    cat = (item.get("category") or "").strip().lower()
+    if cat:
+        return any(k in cat for k in MEDICINE_CATEGORIES)
+    # A line that says nothing about itself (no category or id) on a pharmacy invoice.
     return bool(invoice is not None and is_pharmacy_invoice(invoice))
 
 
@@ -149,6 +155,23 @@ def _batch_mrp(rec: dict, batches_by_id: Dict[str, Any]) -> Optional[int]:
     return mrp
 
 
+def _line_total_paise(item: dict) -> int:
+    return to_paise(item.get("total") if item.get("total") is not None else item.get("total_price") or 0)
+
+
+def adjustment_shares(invoice) -> List[int]:
+    """Each line's share (paise) of the invoice-level discount or rounding, so a line's
+    total minus its share adds up, with the add-on tax, to ``net_payable``. One entry per
+    dict line of ``invoice.items``."""
+    items = [it for it in (getattr(invoice, "items", None) or []) if isinstance(it, dict)]
+    totals = [_line_total_paise(it) for it in items]
+    net_payable = getattr(invoice, "net_payable", None)
+    if net_payable is None or not any(totals):
+        return [0] * len(items)
+    tax = to_paise(getattr(invoice, "tax", 0) or 0)
+    return allocate_paise(sum(totals) + tax - to_paise(net_payable), totals)
+
+
 def analyse_invoice(
     invoice, medicines_by_id: Dict[str, Any], batches_by_id: Optional[Dict[str, Any]] = None
 ) -> List[Dict[str, Any]]:
@@ -158,11 +181,9 @@ def analyse_invoice(
         return []
     batches_by_id = batches_by_id or {}
 
-    totals = [to_paise(it.get("total") if it.get("total") is not None else it.get("total_price") or 0) for it in items]
+    totals = [_line_total_paise(it) for it in items]
     tax = to_paise(getattr(invoice, "tax", 0) or 0)
-    net_payable = getattr(invoice, "net_payable", None)
-    adjustment = (sum(totals) + tax - to_paise(net_payable)) if net_payable is not None else 0
-    adj_parts = allocate_paise(adjustment, totals)
+    adj_parts = adjustment_shares(invoice)
     nets = [t - a for t, a in zip(totals, adj_parts)]
     # The bill's GST % is not charged on lines whose price already includes GST (medicines
     # billed since that rule, and counter sales). Older medicine lines carry no mark and

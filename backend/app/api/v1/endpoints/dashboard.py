@@ -6,7 +6,7 @@ from typing import Optional
 import re
 
 from app.db.session import get_db
-from app.core.medicine_sales import NON_SALE_STATUSES, analyse_invoice
+from app.core.medicine_sales import NON_SALE_STATUSES, adjustment_shares, analyse_invoice
 from app.db.parallel import run_parallel_reads, result_or_raise
 from app.models.patient import Patient
 from app.models.doctor import Doctor
@@ -358,14 +358,17 @@ def _compute_dashboard_metrics(db: Session):
                     srv_totals["Clinical Services"] = srv_totals.get("Clinical Services", 0.0) + srv_val
             else:
                 # Medicine lines with units, net value after discounts, and cost recorded at sale.
-                analysed = {ln["index"]: ln for ln in analyse_invoice(inv, meds_by_id)} if items is inv.items else {}
+                own_lines = items is inv.items  # else the legacy medicines list
+                items = [it for it in items if isinstance(it, dict)]
+                analysed = {ln["index"]: ln for ln in analyse_invoice(inv, meds_by_id)} if own_lines else {}
+                # A bill discount kept only on the invoice comes off its fee and service lines too.
+                adj = adjustment_shares(inv) if own_lines else [0] * len(items)
                 for idx, it in enumerate(items):
-                    if not isinstance(it, dict):
-                        continue
                     cat = (it.get("category") or "").strip().lower()
                     desc = (it.get("description") or it.get("name") or "").strip()
                     tot = safe_float(it.get("total") or it.get("total_price") or it.get("net_total"), 0.0)
                     qty = safe_float(it.get("quantity"), 1.0)
+                    net_tot = tot - adj[idx] / 100.0
 
                     # 1. Consultation items: the doctor's professional fee
                     is_consult = (
@@ -376,11 +379,11 @@ def _compute_dashboard_metrics(db: Session):
                         # A fee line usually names its doctor ("Dr. X - Consultation Fees"),
                         # which beats the invoice's doctor field (e.g. "Staff Pharmacist / OTC").
                         doc_name = match_registered_doctor(desc) or resolve_doctor_name(inv.doctor_name or desc)
-                        doc_totals[doc_name] = doc_totals.get(doc_name, 0.0) + tot
+                        doc_totals[doc_name] = doc_totals.get(doc_name, 0.0) + net_tot
                         continue
 
                     # 2. Pharmacy / Medicines items
-                    elif idx in analysed or is_pharmacy_invoice or "med" in cat or "pharm" in cat or it.get("medicine_id"):
+                    elif idx in analysed or not own_lines:
                         ln = analysed.get(idx)
                         line_profit = None
                         if ln:
@@ -417,7 +420,7 @@ def _compute_dashboard_metrics(db: Session):
                     else:
                         c_name = desc or it.get("item_name") or it.get("category") or "Clinical Services"
                         c_name = re.sub(r'\s*\([^)]*\)', '', c_name).strip() or c_name
-                        srv_totals[c_name] = srv_totals.get(c_name, 0.0) + tot
+                        srv_totals[c_name] = srv_totals.get(c_name, 0.0) + net_tot
 
         # Margin on the net sales (ex-GST) that the profit covers; never an assumed figure.
         margin_pct = round((med_profit / med_taxable_known * 100) if med_taxable_known > 0 else 0.0, 1)

@@ -354,6 +354,7 @@ On the frontend, slots that have already ended today are greyed out. The current
 - **Stock adjustments** can't take a batch below zero.
 - **Medicine-wise and patient-wise figures** (`GET /reports/pharmacy`: `medicine_sales`, `patient_purchases`; the Pharmacy Reports tab) come from invoice lines through `backend/app/core/medicine_sales.py`. The dashboard's medicine revenue, cost and profit use the same code.
   - Cancelled, refunded and draft bills are left out.
+  - What counts as a medicine line is decided by the line (`is_medicine_line`): a `medicine_id`, or a Medicines/Pharmacy category. Services and lab tests on a pharmacy invoice count as services; only a line with no category or id falls back to the invoice type. An invoice-level discount comes off every line's share, service and fee lines included. Test: `backend/test_pharmacy_line_classification.py` (temporary SQLite database).
   - The invoice's add-on `tax` and any invoice-level adjustment are split across lines, so line figures add up to the bill.
   - Cost is units × the batch's purchase price per pack ÷ pack size, as recorded at the time of sale, minus the GST included in it (each `deducted_batches` entry records `gst_percent`). A line with no recorded cost is counted (`lines_without_cost`, `net_sales_without_cost`) and left out of cost and profit, never estimated from current prices or an assumed margin.
   - `net_sales` excludes GST (on counter sales the GST inside MRP is removed); `billed_amount` = `net_sales` + `gst`. Profit = net sales − cost; margin = profit ÷ net sales with a known cost.
@@ -383,9 +384,9 @@ On the frontend, slots that have already ended today are greyed out. The current
 
 `amount_paid` and `balance_due` on an invoice should always agree with its rows in `payments`.
 
-**GST %** on an invoice is added only to non-medicine lines, because medicine prices already include GST. A medicine line is one with category Medicines or Pharmacy, or a `medicine_id` (`is_medicine_price_line` / `isMedicineLine`). The server works out the tax itself, marks medicine lines `gst_included` and records their `gst_amount` from the batch rate. A bill discount not listed on the lines is shared across all lines before the tax. Stored invoices are not rewritten: medicine lines saved without the mark keep the GST they were billed with.
 **Editing a bill** (`PUT /billing/{id}`) takes stock only for medicine lines that are new or increased; an increase uses the line's batch while it lasts, then FEFO. `deducted_batches` is written by the server only (the client's copy is ignored). Removing or reducing a line returns no stock: a reduced line keeps its records, so cancel or delete returns them, and a removed line's records are lost unless a line of the same medicine is added in the same save. Draft, cancelled and refunded bills take nothing. Test: `backend/test_invoice_edit_stock.py` (temporary SQLite).
 
+**GST %** on an invoice is added only to non-medicine lines, because medicine prices already include GST. A medicine line is one with category Medicines or Pharmacy, or a `medicine_id` (`is_medicine_price_line` / `isMedicineLine`). The server works out the tax itself, marks medicine lines `gst_included` and records their `gst_amount` from the batch rate. A bill discount not listed on the lines is shared across all lines before the tax. Stored invoices are not rewritten: medicine lines saved without the mark keep the GST they were billed with.
 
 **Discounts** allow two decimals, flat or percent, in paise with half-up rounding (`frontend/services/billingMath.js` for invoice screens, `percentOfPaise`/`percent_of_paise` shared with pharmacy). The API refuses negative discounts, more than 100%, and more than the line or subtotal.
 
