@@ -928,6 +928,15 @@ function ConsultationContent() {
       .slice(0, 15);
   }, [medicinesDb, medSearchQuery]);
 
+  // Only types with an obvious unit get a starting dose; the doctor types the rest.
+  const defaultDose = (form) => {
+    const type = String(form || 'Tablet').toLowerCase();
+    if (type.includes('tablet')) return '1 tablet';
+    if (type.includes('capsule')) return '1 capsule';
+    if (type.includes('syrup') || type.includes('liquid')) return '5 ml';
+    return '';
+  };
+
   // Add Medicine Line Item
   const handleAddMedicineFromDb = (med) => {
     const medName = `${med.name} ${med.strength || ''} ${med.dosageForm || 'Tab'}`.trim();
@@ -936,7 +945,7 @@ function ConsultationContent() {
       {
         medicine_id: med.id,
         medicine_name: medName,
-        dosage: med.dosageForm === 'Syrup' ? '5 ml' : '1 tablet',
+        dosage: defaultDose(med.dosageForm),
         frequency: 'Twice daily (1-0-1)',
         duration: '5 days',
         quantity: 10,
@@ -2626,6 +2635,11 @@ function ConsultationContent() {
                         <Phone className="w-3.5 h-3.5 text-slate-600 inline" />
                         <span>{patient?.mobile || patient?.formatted_mobile || '—'}</span>
                       </span>
+                      {patient?.id?.startsWith('UHID-') && (
+                        <Link href={`/clients/${encodeURIComponent(patient.id)}`} className="text-[#087E80] underline">
+                          Full record
+                        </Link>
+                      )}
                       <span>·</span>
                       <span className="text-[#087E80] font-extrabold">
                         Token {appointment?.token || (appointment?.serial_no ? '#' + appointment.serial_no : '#1')}

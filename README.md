@@ -218,6 +218,7 @@ Plus `GET /health` outside `/api/v1`.
 | `/appointments`, `/appointments/new` | Appointment list/schedule and booking |
 | `/consultation` | Doctor's consultation desk: today's queue, notes, prescription, complete, next patient |
 | `/clients`, `/clients/create`, `/clients/[id]/edit` | Patient registry (patients were once called "clients") |
+| `/clients/[id]` | Full patient record: profile, medical history, visits, prescriptions, appointments (`GET /patients/{id}/record`; consultation details need `consultations:view`) |
 | `/follow-ups` | Follow-up tracking |
 | `/staff`, `/staff/[id]`, `/doctors/[id]` | Doctors and staff, doctor profile and weekly slots |
 | `/pharmacy` | Pharmacy sales (dispense) |
@@ -254,6 +255,7 @@ The exact lists live in `init_db.py`. The backend enforces permissions; the fron
   - `useUI()`: header search, sidebar, chart period, notifications, the patient dialog targets, the follow-up banner
   - `useClinicData()`: dashboard metrics, patients, doctors, medicines, invoices, appointments (`jobs`), `refreshDashboardData`
   Use the narrowest hook. `useApp()` still returns all three merged, but re-renders on every change, so no component uses it.
+- **Desktop screens are zoomed to 110%** (1024 px and wider; end of `app/globals.css`). `zoom` doesn't shrink viewport units, so every `vh`/`vw`/`*-screen` class in use is corrected there: add a line when using a new one. The prescription print preview is excluded.
 - **Charts, report tabs and dialogs/drawers over ~150 lines are loaded on demand** with `next/dynamic` (`ssr: false`). New ones should be too.
 - **Search boxes:** searches that hit the API wait 250 ms after typing and cancel the previous request (pass `signal` from an `AbortController`; `isAbortError(err)` tells a cancellation from a failure). Lists filtered in the browser use `useDeferredValue`.
 - **The patient registry (`/clients`) is paged on the server:** `getPatientsPage({ search, limit, offset })` calls `GET /patients/?with_total=true`, and the total comes back in the `X-Total-Count` header.
@@ -320,6 +322,8 @@ On the frontend, slots that have already ended today are greyed out. The current
   - Free units are stored and counted but dispensing doesn't sell them.
   - Needs `pharmacy:create`. Editing a medicine (`PUT /medicines/{id}`) writes batch fields onto one batch, so the form doesn't send them when there are several.
   - Test: `backend/test_manual_stock_entry.py` starts its own server on a temporary SQLite database.
+- **Medicine type** is `medicines.dosage_form`, free text. `components/pharmacy/DosageFormSelect.jsx` (Add and Edit Medicine) offers the built-ins in `data/options.js` (including Powder and Gel), types already on medicines, and "Add new type". A custom type exists only while a medicine uses it; there is no types table. Unit words stay "tablet"/"capsule" for types containing those words and "unit" otherwise. Adding a medicine to a prescription pre-fills a dose only for tablets, capsules and syrups/liquids.
+- **Batch numbers:** the Inventory and Pharmacy tables list every batch of a medicine (`components/pharmacy/BatchList.jsx`). A missing batch number or expiry shows as `—`; `normalizeMedicine` must not fill in a placeholder.
 - **Units and prices.** Stock is counted in units (tablets, bottles). A batch's `selling_price`, `mrp` and `purchase_price` are per pack (strip), and the medicine's `pack_size` says how many units a pack holds. GST is included in MRP.
 - **Price maths** lives in `backend/app/core/pharmacy_pricing.py`, mirrored exactly in `frontend/services/pharmacyPricing.js` so the sale screen shows the amount the server will record. Keep the two in step.
   - Everything is in integer paise, rounded half-up.
@@ -358,6 +362,7 @@ On the frontend, slots that have already ended today are greyed out. The current
   - Patient rows are matched by `patient_id`. Walk-in sales share `WALK-IN`. Bill amount, paid and dues are the whole bills that contain medicines, as recorded on the invoices.
 - **Who sees cost and profit:** `COST_VIEW_ROLES` in `app/api/deps.py` (super admin, clinic admin, pharmacist, billing staff). Dashboard metrics and billing analytics drop or null those figures for other roles, and the sale screen's estimate (`components/pharmacy/EstimatedProfit.jsx`) is hidden. The raw medicine, invoice and dispensing-history API responses still carry purchase costs.
 - **Alerts:** low stock below the reorder level, and near expiry. The dashboard badge counts batches expiring within 90 days.
+- **Inventory and Pharmacy tables** show stock as two columns, Packs and Loose Units (`components/pharmacy/StockCells.jsx`), and a **Total Profit** column = MRP value − purchase value with GST left in (`totalProfit()`, chosen by the owner, December 2026), beside Potential Profit, which removes GST.
 - **Potential profit** (stock on hand, estimate for unsold stock) is computed per batch in `backend/app/core/inventory_valuation.py`. It is never part of revenue, earnings or actual profit.
   - MRP and `purchase_price` both include GST (supplier prices are GST-inclusive; confirmed by the owner, December 2026), so profit = (MRP − GST inside MRP) − (purchase price − GST inside it), at the batch's rate, × units ÷ the batch's `pack_size`.
   - Units are `batch_quantity`. Free units are counted but not valued, because dispensing doesn't sell them.
@@ -403,6 +408,8 @@ On the frontend, slots that have already ended today are greyed out. The current
 `DELETE /patients/{uhid}` finds the patient by UHID only, never by name. It deletes their records matched by patient ID; the name is used only for old rows that have no patient ID. The deletion is permanent.
 
 ### 7.8 Editing appointments and completed consultations
+
+The Edit Appointment dialog also opens from the dashboard: the booking success banner and each row of today's schedule (`EditAppointmentById.jsx`).
 
 Both edits keep the record's ID and write one `audit_logs` row per save. Its `details` JSON is `{reason, changes: [{field, previous, new}], edited_by_name, edited_by_role, ...}`, built by `app/core/audit.py` (`record_edit`, `field_changes`). No schema change was needed. `GET /appointments/{id}/edit-history` and `GET /consultations/{id}/edit-history` return these rows newest first, and the UI shows them with `components/common/EditHistoryList.jsx`.
 

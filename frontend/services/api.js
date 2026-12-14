@@ -685,6 +685,12 @@ function invalidateInventoryQueries() {
 /**
  * Fetch all appointments from the PostgreSQL database
  */
+export async function getAppointmentById(appointmentId) {
+  const res = await requestApi(`/appointments/${encodeURIComponent(appointmentId)}`);
+  if (!res.ok) throw new Error(`Could not load the appointment (HTTP ${res.status}).`);
+  return normalizeAppointment(await res.json());
+}
+
 export async function getAppointments(filters = {}, options = {}) {
   const bypass = options.bypassCache || filters.bypassCache || filters._bypassCache;
   const cacheFilters = { ...filters };
@@ -1138,6 +1144,24 @@ export async function getPatient(patientId) {
   }
 }
 
+/** Profile, appointments and consultations of one patient, in one request. */
+export async function getPatientRecord(patientId) {
+  const res = await requestApi(`/patients/${encodeURIComponent(patientId)}/record`);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.detail || `Could not load the patient record (HTTP ${res.status}).`);
+  }
+  const data = await res.json();
+  return {
+    // The raw row: normalizePatient() fills placeholder age, gender and blood group,
+    // which a medical record must not show.
+    patient: data.patient,
+    appointments: (data.appointments || []).map(normalizeAppointment),
+    consultations: data.consultations || [],
+    clinicalAccess: Boolean(data.clinical_access),
+  };
+}
+
 export async function createPatient(patientData) {
   try {
     const rawMobile = patientData.mobile ? patientData.mobile.replace(/[^0-9]/g, '').slice(-10) : '';
@@ -1588,10 +1612,10 @@ export function normalizeMedicine(m) {
     sgstPercent: m.sgst_percent ?? m.sgstPercent ?? 0,
     igstPercent: m.igst_percent ?? m.igstPercent ?? 0,
     gstPercent: m.gst_percent ?? m.gstPercent ?? 12,
-    batchNumber: m.batch_no || m.batchNumber || 'BAT-001',
-    batch_no: m.batch_no || m.batchNumber || 'BAT-001',
-    expiryDate: m.expiry_date || m.expiryDate || '2027-12-31',
-    expiry_date: m.expiry_date || m.expiryDate || '2027-12-31',
+    batchNumber: m.batch_no || m.batchNumber || '',
+    batch_no: m.batch_no || m.batchNumber || '',
+    expiryDate: m.expiry_date || m.expiryDate || '',
+    expiry_date: m.expiry_date || m.expiryDate || '',
     manufacturingDate: m.manufacturing_date || m.manufacturingDate || null,
     manufacturing_date: m.manufacturing_date || m.manufacturingDate || null,
     manufacturer: m.manufacturer || '',

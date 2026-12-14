@@ -41,12 +41,17 @@ export const medicineCategories = [
   { name: 'Others', color: 'text-slate-600 bg-slate-100' },
 ];
 
+// Built-in medicine types. Users can type their own; a new type is kept on the
+// medicine (`dosage_form`) and is then offered for other medicines too.
 export const dosageForms = [
   'Tablet',
   'Capsule',
-  'Syrup / Oral Liquid',
+  'Syrup / Liquid',
+  'Powder',
+  'Gel',
+  'Ointment / Cream',
   'Injection / Vial',
-  'Topical Ointment / Cream',
-  'Eye / Ear Drops',
+  'Inhaler / Resp',
+  'Drops',
   'Medical Consumable',
 ];

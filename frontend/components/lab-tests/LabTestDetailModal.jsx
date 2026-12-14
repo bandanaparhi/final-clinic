@@ -34,7 +34,7 @@ export default function LabTestDetailModal({
   const mrp = Number(test.mrp || 0);
   const price = Number(test.price || 0);
   const savings = mrp > price ? mrp - price : 0;
-  const discountPercent = mrp > 0 && mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+  const discountPercent = mrp > 0 && mrp > price ? Math.round(((mrp - price) / mrp) * 10000) / 100 : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">

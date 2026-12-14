@@ -2,8 +2,9 @@
 
 import React, { useState } from 'react';
 import { Eye, Edit2, PlusCircle, Trash2, ArrowUpDown, Pill, PackagePlus, AlertCircle } from 'lucide-react';
-import { packUnitsText } from '@/services/pharmacyPricing';
-import { formatSignedRupees, formatPercent, profitTone } from '@/services/inventoryValuation';
+import BatchList from '@/components/pharmacy/BatchList';
+import StockCells from '@/components/pharmacy/StockCells';
+import { formatSignedRupees, formatPercent, profitTone, totalProfit } from '@/services/inventoryValuation';
 
 export default function MedicineTable({
   medicines = [],
@@ -118,18 +119,15 @@ export default function MedicineTable({
                     <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
-                <th className="py-3 px-3 whitespace-nowrap">
-                  <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                    <span>STOCK</span>
-                    <ArrowUpDown className="w-3.5 h-3.5" />
-                  </div>
-                </th>
+                <th className="py-3 px-3 whitespace-nowrap text-center">PACKS</th>
+                <th className="py-3 px-3 whitespace-nowrap text-center">LOOSE UNITS</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right">UNIT MRP</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right text-slate-800">INVESTMENT (₹)</th>
+                <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800" title="(MRP − purchase price) × stock, GST not removed. Unexpired stock with a recorded purchase price">TOTAL PROFIT (₹)</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800">POTENTIAL PROFIT (₹)</th>
                 <th className="py-3 px-3 whitespace-nowrap">
                   <div className="flex items-center gap-1 cursor-pointer hover:text-slate-800">
-                    <span>EXPIRY DATE</span>
+                    <span>BATCH NO. / EXPIRY</span>
                     <ArrowUpDown className="w-3.5 h-3.5" />
                   </div>
                 </th>
@@ -150,7 +148,7 @@ export default function MedicineTable({
                 const pot = med.potential || null;
                 const profit = pot?.potential_profit ?? null;
                 const marginPct = pot?.margin_percent ?? null;
-                const expiry = med.expiryDate || med.expiry_date || 'N/A';
+                const grossProfit = totalProfit(pot);
                 const ps = Math.max(1, Number(med.pack_size ?? med.packSize ?? 1) || 1); // units per pack
 
                 return (
@@ -198,6 +196,7 @@ export default function MedicineTable({
                     {/* Category */}
                     <td className="py-3 px-3 text-black font-bold whitespace-nowrap">
                       {med.category}
+                      <div className="text-[10px] font-semibold text-slate-500">{med.dosageForm}</div>
                     </td>
 
                     {/* Manufacturer */}
@@ -205,31 +204,14 @@ export default function MedicineTable({
                       {med.manufacturer}
                     </td>
 
-                    {/* Stock */}
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <div className="flex flex-col">
-                        <span
-                          className={`font-black text-xs sm:text-sm ${
-                            isZero
-                              ? 'text-rose-700'
-                              : isLow
-                              ? 'text-amber-700'
-                              : 'text-black'
-                          }`}
-                        >
-                          {ps > 1 ? (
-                            <span>{packUnitsText(stock, ps, med.dosage_form || med.dosageForm)}</span>
-                          ) : (
-                            <span>{stock} units</span>
-                          )}
-                        </span>
-                        {ps > 1 && (
-                          <span className="text-[10px] text-slate-500 font-normal">
-                            ({stock} tabs)
-                          </span>
-                        )}
-                      </div>
-                    </td>
+                    {/* Stock: packs and loose units */}
+                    <StockCells
+                      units={stock}
+                      packSize={ps}
+                      dosageForm={med.dosage_form || med.dosageForm}
+                      className="py-3 px-3"
+                      toneClass={isZero ? 'text-rose-700' : isLow ? 'text-amber-700' : 'text-black'}
+                    />
 
                     {/* Unit MRP */}
                     <td className="py-3 px-3 font-black text-black whitespace-nowrap text-right text-xs sm:text-sm">
@@ -241,7 +223,12 @@ export default function MedicineTable({
                       {pot ? formatSignedRupees(pot.purchase_value) : '—'}
                     </td>
 
-                    {/* Total Profit with Margin Badge */}
+                    {/* Total profit: MRP − purchase price, GST left in */}
+                    <td className={`py-3 px-3 font-mono font-black whitespace-nowrap text-right text-xs sm:text-sm ${profitTone(grossProfit)}`}>
+                      {formatSignedRupees(grossProfit)}
+                    </td>
+
+                    {/* Potential profit with margin */}
                     <td className={`py-3 px-3 font-mono font-black whitespace-nowrap text-right text-xs sm:text-sm ${profitTone(profit)}`}>
                       <div className="flex flex-col items-end">
                         <span>{formatSignedRupees(profit)}</span>
@@ -252,9 +239,9 @@ export default function MedicineTable({
                       </div>
                     </td>
 
-                    {/* Expiry Date */}
-                    <td className="py-3 px-3 text-black whitespace-nowrap font-bold">
-                      {expiry}
+                    {/* Every batch number with its expiry */}
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <BatchList medicine={med} />
                     </td>
 
                     {/* Status Badge */}

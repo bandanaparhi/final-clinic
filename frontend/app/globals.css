@@ -119,3 +119,33 @@ html {
     visibility: visible !important;
   }
 }
+
+/* Desktop screens are drawn 10% larger, so 100% browser zoom looks like 110% did.
+   `zoom` doesn't shrink viewport units, so each screen-sized class in use is divided back.
+   Add a line here when using a new one. Phones, tablets and printing are unchanged. */
+@media screen and (min-width: 1024px) {
+  :root {
+    --ui-zoom: 1.1;
+  }
+
+  html {
+    zoom: var(--ui-zoom);
+  }
+
+  .h-screen { height: calc(100vh / var(--ui-zoom)); }
+  .min-h-screen { min-height: calc(100vh / var(--ui-zoom)); }
+  .w-screen { width: calc(100vw / var(--ui-zoom)); }
+  .min-h-\[80vh\] { min-height: calc(80vh / var(--ui-zoom)); }
+  .max-h-\[75vh\] { max-height: calc(75vh / var(--ui-zoom)); }
+  .max-h-\[80vh\] { max-height: calc(80vh / var(--ui-zoom)); }
+  .max-h-\[85vh\] { max-height: calc(85vh / var(--ui-zoom)); }
+  .max-h-\[90vh\] { max-height: calc(90vh / var(--ui-zoom)); }
+  .max-h-\[92vh\] { max-height: calc(92vh / var(--ui-zoom)); }
+  .max-h-\[96vh\] { max-height: calc(96vh / var(--ui-zoom)); }
+  .max-h-\[calc\(100vh-200px\)\] { max-height: calc(100vh / var(--ui-zoom) - 200px); }
+
+  /* The prescription preview measures its blocks to lay out A4 pages: keep it unzoomed. */
+  #rx-modal-portal {
+    zoom: calc(1 / var(--ui-zoom));
+  }
+}

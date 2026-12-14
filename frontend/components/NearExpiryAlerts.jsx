@@ -83,7 +83,7 @@ export default function NearExpiryAlerts() {
 
   const handleOpenEdit = (med) => {
     setSelectedMed(med);
-    setFormBatchNo(med.batchNumber || med.batch_no || 'BAT-001');
+    setFormBatchNo(med.batchNumber || med.batch_no || '');
     setFormExpiryDate(med.expiryDate || med.expiry_date || new Date().toISOString().slice(0, 10));
     setIsModalOpen(true);
   };
@@ -91,11 +91,8 @@ export default function NearExpiryAlerts() {
   const handleOpenNewExpiry = () => {
     if (medicines.length > 0) {
       setSelectedMed(medicines[0]);
-      setFormBatchNo('BAT-' + new Date().getFullYear() + '-' + Math.floor(100 + Math.random() * 900));
-      // Default to 60 days ahead as near-expiry test
-      const d = new Date();
-      d.setDate(d.getDate() + 45);
-      setFormExpiryDate(d.toISOString().slice(0, 10));
+      setFormBatchNo(medicines[0].batchNumber || '');
+      setFormExpiryDate(medicines[0].expiryDate || '');
     }
     setIsModalOpen(true);
   };
@@ -203,7 +200,7 @@ export default function NearExpiryAlerts() {
                       {item.name}
                     </span>
                     <span className="text-xs font-mono font-bold text-slate-800">
-                      ({item.batchNumber || item.batch_no || 'BAT-001'})
+                      ({item.batchNumber || item.batch_no || 'no batch no.'})
                     </span>
                   </div>
 
@@ -228,7 +225,7 @@ export default function NearExpiryAlerts() {
                     <span className="px-2 py-0.5 rounded text-xs font-black bg-amber-100 text-amber-950 border border-amber-300 leading-none">
                       {item.daysLeft}d left
                     </span>
-                  ) : (
+                  ) : !item.rawExpiry ? null : (
                     <span className="px-2 py-0.5 rounded text-xs font-black bg-emerald-100 text-emerald-950 border border-emerald-300 leading-none">
                       Safe
                     </span>
@@ -295,7 +292,7 @@ export default function NearExpiryAlerts() {
                     const found = medicines.find((m) => m.id === e.target.value);
                     if (found) {
                       setSelectedMed(found);
-                      setFormBatchNo(found.batchNumber || found.batch_no || 'BAT-001');
+                      setFormBatchNo(found.batchNumber || found.batch_no || '');
                       setFormExpiryDate(found.expiryDate || found.expiry_date || '');
                     }
                   }}

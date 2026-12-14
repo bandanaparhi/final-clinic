@@ -16,6 +16,7 @@ import {
   FileText,
   ShieldAlert,
 } from 'lucide-react';
+import DosageFormSelect from '@/components/pharmacy/DosageFormSelect';
 
 const CATEGORIES = [
   'General Medicine',
@@ -338,6 +339,14 @@ export default function EditMedicineModal({
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Medicine Type</label>
+                  <DosageFormSelect
+                    value={formData.dosageForm}
+                    onChange={(dosageForm) => setFormData((prev) => ({ ...prev, dosageForm }))}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg text-xs focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
+                  />
                 </div>
                 <div>
                   <label className="block text-slate-600 font-semibold mb-1">Pack Size (units/pack)</label>

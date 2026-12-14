@@ -1,13 +1,19 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, Plus, Calendar, Clock, UserCheck, Stethoscope } from 'lucide-react';
-import { useUI, useClinicData } from '@/context/AppContext';
+import { ArrowRight, Plus, Calendar, Clock, UserCheck, Stethoscope, Pencil } from 'lucide-react';
+import { useAuth, useUI, useClinicData } from '@/context/AppContext';
 import { getLocalTodayDate } from '@/services/api';
 
+const EditAppointmentById = dynamic(() => import('@/components/appointments/EditAppointmentById'), { ssr: false, loading: () => null });
+
 export default function ScheduleTable() {
+  const { hasPermission } = useAuth();
+  const [editingId, setEditingId] = useState(null);
+  const canEdit = hasPermission('appointments:edit');
   const router = useRouter();
   const { searchQuery } = useUI();
   const { jobs } = useClinicData();
@@ -204,6 +210,20 @@ export default function ScheduleTable() {
 
                     {/* ACTION BUTTON */}
                     <td className="py-2.5 text-right whitespace-nowrap">
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingId(job.id);
+                          }}
+                          className="inline-flex items-center gap-1 mr-1.5 px-2.5 py-1.5 rounded-lg text-xs font-black text-slate-800 hover:bg-slate-100 border border-slate-300 transition-all shadow-2xs cursor-pointer"
+                          title="Edit appointment or change slot"
+                        >
+                          <Pencil className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <span>Edit</span>
+                        </button>
+                      )}
                       <Link
                         href={`/consultation?appointment_id=${job.id}`}
                         onClick={(e) => e.stopPropagation()}
@@ -235,6 +255,8 @@ export default function ScheduleTable() {
           Day Schedule →
         </Link>
       </div>
+
+      {editingId && <EditAppointmentById appointmentId={editingId} onClose={() => setEditingId(null)} />}
     </div>
   );
 }

@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback, useMemo, useDeferredValue, use
 import { onClinicDataChange } from '@/services/realtime';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
+import BatchList from '@/components/pharmacy/BatchList';
+import StockCells from '@/components/pharmacy/StockCells';
 import {
   Package,
   AlertTriangle,
@@ -25,7 +27,6 @@ import {
   History,
   Trash2,
 } from 'lucide-react';
-import { packUnitsText } from '@/services/pharmacyPricing';
 import DeleteMedicineDialog from '@/components/pharmacy/DeleteMedicineDialog';
 import {
   getMedicines,
@@ -38,6 +39,7 @@ import {
 } from '@/services/api';
 import { useAuth } from '@/context/AppContext';
 import {
+  totalProfit,
   summarizeInventoryPotential,
   formatSignedRupees,
   formatPercent,
@@ -502,8 +504,10 @@ export default function InventoryPage() {
                     <th className="pb-3">Batch &amp; Expiry</th>
                     <th className="pb-3 text-right">Unit Buy (₹)</th>
                     <th className="pb-3 text-right">Unit MRP (₹)</th>
-                    <th className="pb-3 text-center">Stock</th>
+                    <th className="pb-3 text-center">Packs</th>
+                    <th className="pb-3 text-center">Loose Units</th>
                     <th className="pb-3 text-right font-black text-slate-700" title="Unexpired stock with a recorded cost, at purchase price (incl. GST)">Purchase Value (₹)</th>
+                    <th className="pb-3 text-right font-black text-emerald-700" title="(MRP − purchase price) × stock, GST not removed. Unexpired stock with a recorded purchase price">Total Profit (₹)</th>
                     <th className="pb-3 text-right font-black text-emerald-700" title="If the sellable stock sells at MRP: MRP minus purchase price, both without GST, summed over batches">Potential Profit (₹)</th>
                     <th className="pb-3 text-center" title="Potential profit ÷ MRP value without GST">Potential Margin</th>
                     <th className="pb-3">Status</th>
@@ -522,6 +526,7 @@ export default function InventoryPage() {
                     const potProfit = pot?.potential_profit ?? null;
                     const potMargin = pot?.margin_percent ?? null;
                     const uncosted = pot?.missing_cost?.batches || 0;
+                    const grossProfit = totalProfit(pot);
                     const expiredBatches = pot?.expired?.batches || 0;
 
                     return (
@@ -536,7 +541,7 @@ export default function InventoryPage() {
                         <td className="py-3">
                           <div className="font-semibold text-slate-900 group-hover:text-[#087E80] transition-colors">{item.name}</div>
                           <div className="text-[10px] text-slate-400">
-                            {item.genericName || item.strength || item.dosageForm}
+                            {[item.genericName || item.strength, item.dosageForm].filter(Boolean).join(' · ')}
                           </div>
                         </td>
                         <td className="py-3">
@@ -545,12 +550,7 @@ export default function InventoryPage() {
                           </span>
                         </td>
                         <td className="py-3">
-                          <div className="font-mono text-slate-800 text-[11px]">
-                            {item.batchNumber || item.batch_no || '—'}
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            Exp: {item.expiryDate || item.expiry_date || '—'}
-                          </div>
+                          <BatchList medicine={item} />
                         </td>
 
                         {/* Buy Price */}
@@ -563,27 +563,14 @@ export default function InventoryPage() {
                           ₹{sellPrice.toFixed(2)}
                         </td>
 
-                        {/* Current Stock */}
-                        <td className="py-3 text-center">
-                          <span
-                            className={`font-mono font-bold text-xs ${
-                              stock === 0
-                                ? 'text-rose-600'
-                                : stock <= min
-                                ? 'text-amber-600'
-                                : 'text-slate-800'
-                            }`}
-                          >
-                            {Number(item.pack_size || item.packSize || 1) > 1 ? (
-                              <span title={`${stock} units in inventory`}>
-                                {packUnitsText(stock, item.pack_size || item.packSize, item.dosage_form || item.dosageForm)}{' '}
-                                <span className="text-[10px] text-slate-400 font-normal">({stock}u)</span>
-                              </span>
-                            ) : (
-                              <span>{stock} {item.unit || 'units'}</span>
-                            )}
-                          </span>
-                        </td>
+                        {/* Current Stock: packs and loose units */}
+                        <StockCells
+                          units={stock}
+                          packSize={item.pack_size || item.packSize}
+                          dosageForm={item.dosage_form || item.dosageForm}
+                          className="py-3 px-2"
+                          toneClass={stock === 0 ? 'text-rose-600' : stock <= min ? 'text-amber-600' : 'text-slate-800'}
+                        />
 
                         {/* Purchase value of the sellable stock (₹) */}
                         <td className="py-3 text-right font-mono font-bold text-slate-900">
@@ -596,6 +583,11 @@ export default function InventoryPage() {
                               +{formatSignedRupees(pot.expired.purchase_value)} expired
                             </div>
                           )}
+                        </td>
+
+                        {/* Total profit: MRP − purchase price, GST left in */}
+                        <td className={`py-3 text-right font-mono font-bold ${profitTone(grossProfit)}`}>
+                          {formatSignedRupees(grossProfit)}
                         </td>
 
                         {/* Potential profit (₹), negative when below cost */}

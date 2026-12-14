@@ -12,6 +12,7 @@ export default function DashboardLayout({
   searchPlaceholder,
   actionButton,
   backUrl,
+  titleExtra,
 }) {
   const { isSidebarCollapsed } = useUI();
 
@@ -33,6 +34,7 @@ export default function DashboardLayout({
           searchPlaceholder={searchPlaceholder}
           actionButton={actionButton}
           backUrl={backUrl}
+          titleExtra={titleExtra}
         />
 
         {/* Page Content */}

@@ -92,12 +92,13 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                         {client.avatar}
                       </div>
                       <div>
-                        <div
-                          onClick={() => setSelectedClientForDetails(client)}
-                          className="font-black text-black text-xs sm:text-sm leading-tight hover:text-[#087E80] transition-colors cursor-pointer"
+                        <Link
+                          href={`/clients/${encodeURIComponent(client.id)}`}
+                          className="block font-black text-black text-xs sm:text-sm leading-tight hover:text-[#087E80] hover:underline transition-colors"
+                          title="Open full patient record"
                         >
                           {client.name}
-                        </div>
+                        </Link>
                         <div className="text-xs text-slate-800 font-bold font-mono mt-0.5 flex items-center gap-1">
                           <span>{client.id}</span>
                           {client.bloodGroup && (

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { X, Pill, AlertCircle, Save, CheckCircle } from 'lucide-react';
+import DosageFormSelect from '@/components/pharmacy/DosageFormSelect';
 import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
 import StockValueSummary from '@/components/pharmacy/StockValueSummary';
 import { newTxnId, batchProblem } from '@/services/stockEntry';
@@ -357,21 +358,12 @@ export default function AddMedicineDrawer({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Dosage Form</label>
-                  <select
-                    name="dosageForm"
+                  <label className="block text-xs font-medium text-slate-700 mb-1">Medicine Type</label>
+                  <DosageFormSelect
                     value={formData.dosageForm}
-                    onChange={handleChange}
-                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80] bg-white"
-                  >
-                    <option value="Tablet">Tablet</option>
-                    <option value="Capsule">Capsule</option>
-                    <option value="Syrup / Liquid">Syrup / Liquid</option>
-                    <option value="Injection / Vial">Injection / Vial</option>
-                    <option value="Ointment / Gel">Ointment / Gel</option>
-                    <option value="Inhaler / Resp">Inhaler / Resp</option>
-                    <option value="Drops">Drops</option>
-                  </select>
+                    onChange={(dosageForm) => setFormData((prev) => ({ ...prev, dosageForm }))}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                  />
                 </div>
 
                 <div>

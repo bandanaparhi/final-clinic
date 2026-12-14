@@ -12,6 +12,15 @@
 const toPaise = (v) => Math.round(Number(v || 0) * 100);
 const toRupees = (p) => Math.round(p) / 100;
 
+/**
+ * Total profit of a medicine's stock as MRP - purchase price, GST left in, over the same
+ * batches as the potential profit (unexpired, with a known cost). Null when there are none.
+ */
+export function totalProfit(potential) {
+  if (!potential?.sellable_batches) return null;
+  return toRupees(toPaise(potential.mrp_value) - toPaise(potential.purchase_value));
+}
+
 export function summarizeInventoryPotential(medicines) {
   const t = {
     purchase: 0, mrp: 0, gst: 0, mrpExGst: 0, profit: 0,

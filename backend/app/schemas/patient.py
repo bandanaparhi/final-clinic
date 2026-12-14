@@ -1,7 +1,9 @@
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from pydantic import BaseModel, Field, model_validator
 from datetime import datetime
 from app.core.age import MAX_AGE_MONTHS, years_from_months
+from app.schemas.appointment import AppointmentResponse
+from app.schemas.consultation import ConsultationResponse
 
 
 class PatientBase(BaseModel):
@@ -74,3 +76,10 @@ class PatientResponse(PatientBase):
 
     class Config:
         from_attributes = True
+
+
+class PatientRecordResponse(BaseModel):
+    patient: PatientResponse
+    appointments: List[AppointmentResponse]
+    consultations: List[ConsultationResponse]
+    clinical_access: bool  # False: consultations were withheld, not absent

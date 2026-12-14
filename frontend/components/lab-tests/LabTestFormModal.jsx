@@ -120,7 +120,7 @@ export default function LabTestFormModal({
   // Live discount calculation
   const mrpNum = parseFloat(form.mrp) || 0;
   const priceNum = parseFloat(form.price) || 0;
-  const discountPercent = mrpNum > 0 && mrpNum > priceNum ? Math.round(((mrpNum - priceNum) / mrpNum) * 100) : 0;
+  const discountPercent = mrpNum > 0 && mrpNum > priceNum ? Math.round(((mrpNum - priceNum) / mrpNum) * 10000) / 100 : 0;
   const savings = mrpNum > priceNum ? mrpNum - priceNum : 0;
 
   const handleSubmit = async (e) => {

@@ -1016,7 +1016,7 @@ function NewInvoiceForm() {
       );
       setTimeout(() => {
         const dest = shouldReturnToDashboard
-          ? `/dashboard?booked=true&patientName=${encodeURIComponent(created.patientName || patientName)}`
+          ? `/dashboard?booked=true&patientName=${encodeURIComponent(created.patientName || patientName)}&appointmentId=${encodeURIComponent(createdAppointment?.id || '')}`
           : `/billing?tab=receipts&receiptId=${encodeURIComponent(created.id || created.invoiceNumber || '')}`;
         try {
           router.push(dest);

@@ -4,6 +4,7 @@ import React, { Suspense, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import DashboardLayout from '@/components/DashboardLayout';
+import FollowUpBadge from '@/components/dashboard/FollowUpBadge';
 import KPICards from '@/components/KPICards';
 import ScheduleTable from '@/components/ScheduleTable';
 import UpcomingActivities from '@/components/UpcomingActivities';
@@ -11,7 +12,7 @@ import LowStockAlerts from '@/components/LowStockAlerts';
 import NearExpiryAlerts from '@/components/NearExpiryAlerts';
 import QuickActions from '@/components/dashboard/QuickActions';
 import { useAuth, useClinicData } from '@/context/AppContext';
-import {
+import { Pencil,
   ShieldCheck,
   Stethoscope,
   Pill,
@@ -36,6 +37,7 @@ const DoctorRevenueChart = dynamic(() => import('@/components/revenue/DoctorReve
 const MedicineRevenueChart = dynamic(() => import('@/components/revenue/MedicineRevenueChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
 const ServiceRevenueChart = dynamic(() => import('@/components/revenue/ServiceRevenueChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
 const JobDistributionChart = dynamic(() => import('@/components/JobDistributionChart'), { ssr: false, loading: () => <div className="h-full min-h-[220px] rounded-xl border border-slate-200 bg-white animate-pulse" /> });
+const EditAppointmentById = dynamic(() => import('@/components/appointments/EditAppointmentById'), { ssr: false, loading: () => null });
 const DoctorDashboardView = dynamic(() => import('@/components/dashboard/DoctorDashboardView'), { ssr: false, loading: () => null });
 
 function formatSyncAge(ts) {
@@ -109,9 +111,11 @@ function DashboardContent() {
   const bookedParam = searchParams?.get('booked') === 'true';
   const patientNameParam = searchParams?.get('patientName');
   const [showBookedAlert, setShowBookedAlert] = useState(true);
+  const bookedId = searchParams?.get('appointmentId');
+  const [editingId, setEditingId] = useState(null);
 
   return (
-    <DashboardLayout title="Clinical Dashboard">
+    <DashboardLayout title="Clinical Dashboard" titleExtra={<FollowUpBadge />}>
       <div className="w-full min-w-0 space-y-2.5 sm:space-y-3">
         {/* Post-Booking Success Toast Banner */}
         {bookedParam && showBookedAlert && (
@@ -130,6 +134,16 @@ function DashboardContent() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {bookedId && hasPermission('appointments:edit') && (
+                <button
+                  type="button"
+                  onClick={() => setEditingId(bookedId)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-900 text-xs font-bold transition-colors shadow-2xs cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Edit / Change Slot</span>
+                </button>
+              )}
               <Link
                 href="/appointments/new"
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors shadow-2xs"
@@ -219,6 +233,8 @@ function DashboardContent() {
           </>
         )}
       </div>
+
+      {editingId && <EditAppointmentById appointmentId={editingId} onClose={() => setEditingId(null)} />}
     </DashboardLayout>
   );
 }

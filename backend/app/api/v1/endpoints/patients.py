@@ -14,7 +14,7 @@ from app.models.billing import Invoice, Payment
 from app.models.pharmacy import DispensingRecord
 from app.models.auth import User
 from app.api.deps import get_current_user, get_user_permissions, require_permission
-from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse
+from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse, PatientRecordResponse
 from app.core.cache import fast_cache
 from app.core.age import months_still_apply
 
@@ -266,6 +266,48 @@ def get_patient_by_id(
             )
 
     return patient
+
+
+@router.get("/{patient_id}/record", response_model=PatientRecordResponse)
+def get_patient_record(
+    patient_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("patients:view")),
+):
+    """
+    One patient's profile, appointments and consultations, newest first. Records are
+    matched by UHID only. Consultation details (diagnosis, prescriptions) are included
+    only for users who may view consultations.
+    """
+    # Same existence and doctor-isolation checks as the profile itself.
+    patient = get_patient_by_id(patient_id, db, current_user)
+
+    appointments = (
+        db.query(Appointment)
+        .filter(Appointment.patient_id == patient_id)
+        .order_by(Appointment.date.desc(), Appointment.start_minutes.desc())
+        .all()
+    )
+
+    perms = [] if current_user.is_super_admin else get_user_permissions(current_user, db)
+    clinical = current_user.is_super_admin or any(
+        code in perms for code in ("*:*", "consultations:view", "consultations:manage", "consultations:*")
+    )
+    consultations = []
+    if clinical:
+        consultations = (
+            db.query(Consultation)
+            .filter(Consultation.patient_id == patient_id)
+            .order_by(Consultation.created_at.desc())
+            .all()
+        )
+
+    return {
+        "patient": patient,
+        "appointments": appointments,
+        "consultations": consultations,
+        "clinical_access": clinical,
+    }
 
 
 @router.post("/", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)

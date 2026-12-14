@@ -35,6 +35,7 @@ export default function Header({
   searchPlaceholder = 'Search patients by name, mobile or UHID...',
   actionButton,
   backUrl,
+  titleExtra,
 }) {
   const { user, logout, hasPermission, changePassword } = useAuth();
   const { toggleSidebar, searchQuery, setSearchQuery, isNotificationsOpen, toggleNotifications, notifications, markAllNotificationsRead, activeBranch } = useUI();
@@ -196,6 +197,7 @@ export default function Header({
               <h1 className="font-black text-black text-sm sm:text-base lg:text-lg leading-tight truncate">
                 {title}
               </h1>
+              {titleExtra}
             </div>
             <div className="text-xs font-bold text-slate-800 flex items-center gap-2 mt-1 leading-tight min-w-0">
               {subtitle ? (
