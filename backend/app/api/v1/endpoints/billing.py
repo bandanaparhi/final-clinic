@@ -1191,10 +1191,124 @@ def _add_on_gst_paise(items: list, bill_discount: float, percent: float) -> int:
     return percent_of_paise(add_on_gst_base_paise(nets, taxed, unlisted), percent)
 
 
+def _is_stock_line(item: dict) -> bool:
+    return bool(
+        item.get("category") in ("Medicines", "Pharmacy")
+        or item.get("medicine_id") or item.get("medicineId")
+    )
+
+
+def _billed_units(item: dict, med, pack_sz: int) -> tuple:
+    """(units a billing line takes from stock, whether it is billed per strip).
+
+    The billing screens say how a line is billed:
+      unit_type "strip"             -> quantity is packs: quantity x pack size units
+      unit_type "unit"/"loose_unit" -> quantity is loose units (units_to_deduct if sent)
+    A line without unit_type (older clients) keeps the old rule: strip medicines
+    (pack size > 1 or "strip" packaging) are billed per strip, others per unit.
+    """
+    unit_type = str(item.get("unit_type") or item.get("billedUnit") or "").lower()
+    billed_qty = float(item.get("quantity") or 1)
+    if unit_type in ("unit", "loose_unit", "tablet", "loose"):
+        sent_units = item.get("units_to_deduct")
+        try:
+            sent_units = float(sent_units) if sent_units not in (None, "") else 0.0
+        except (TypeError, ValueError):
+            sent_units = 0.0
+        return (sent_units if sent_units > 0 else billed_qty), False
+    pkg_desc = str(getattr(med, "packaging_breakdown", "") or "").lower()
+    desc_lower = str(item.get("description") or "").lower()
+    is_strip = (unit_type == "strip") or (pack_sz > 1) or ("strip" in pkg_desc) or ("strip" in desc_lower)
+    return (billed_qty * pack_sz if is_strip else billed_qty), is_strip
+
+
+def _records_units(records: list) -> int:
+    return sum(int(r.get("quantity") or 0) for r in records)
+
+
+def _take_records(records: list, units: int) -> list:
+    """Move up to `units` out of `records` (stock already taken for a removed line)."""
+    taken = []
+    while units > 0 and records:
+        rec = records[0]
+        have = int(rec.get("quantity") or 0)
+        if have <= units:
+            taken.append(records.pop(0))
+            units -= have
+            continue
+        part, rest = dict(rec, quantity=units), dict(rec, quantity=have - units)
+        for r in (part, rest):
+            if rec.get("unit_cost") is not None:
+                r["cost"] = to_rupees(line_amount_paise(r["quantity"], int(r.get("pack_size") or 1), to_paise(rec["unit_cost"])))
+        taken.append(part)
+        records[0] = rest
+        units = 0
+    return taken
+
+
+def _carry_over_stock_records(invoice: Invoice, new_items: list) -> tuple:
+    """Before an edited invoice's lines replace the saved ones, keep hold of the stock
+    the saved lines already took.
+
+    Only the server writes `deducted_batches`: whatever the client sent is dropped and
+    each line that is still on the bill gets its saved records back. Returns
+    (saved line for each new line, or None; {medicine id: records of removed lines}).
+    """
+    saved = [dict(it) for it in (invoice.items or [])]
+    was_deducted = bool(invoice.stock_deducted)
+
+    # Old invoices that took stock without recording batches on their lines: restoring
+    # relies on a fallback that is skipped once any line has a record, so write them now.
+    if was_deducted and not any(it.get("deducted_batches") for it in saved):
+        meds = [dict(m) for m in (invoice.medicines or [])]
+        for it in saved:
+            med_id = it.get("medicine_id") or it.get("medicineId")
+            if not med_id:
+                continue
+            entry = next((m for m in meds if str(m.get("medicine_id")) == str(med_id)), None)
+            if entry:
+                meds.remove(entry)
+            entry = entry or {}
+            units = it.get("units_to_deduct") or int(it.get("quantity") or 1) * int(it.get("pack_size") or 1)
+            it["deducted_batches"] = entry.get("deducted_batches") or [{
+                "batch_id": entry.get("batch_id") or it.get("batch_id"),
+                "batch_number": entry.get("batch_number") or it.get("batch_number") or it.get("batch_no"),
+                "medicine_id": str(med_id),
+                "quantity": int(entry.get("quantity") or units),
+            }]
+
+    def identity(it):
+        return str(it.get("id")), str(it.get("medicine_id") or it.get("medicineId") or it.get("description") or "")
+
+    unmatched = list(saved)
+    matched = []
+    for item in new_items:
+        item.pop("deducted_batches", None)
+        old = next((o for o in unmatched if identity(o) == identity(item)), None) if _is_stock_line(item) else None
+        matched.append(old)
+        if old is None:
+            continue
+        unmatched.remove(old)
+        if old.get("deducted_batches"):
+            item["deducted_batches"] = [dict(r) for r in old["deducted_batches"]]
+        if old.get("pack_size"):
+            item["pack_size"] = old["pack_size"]  # frozen when it was sold
+        # A changed quantity with the old unit count still attached: count from the quantity.
+        if item.get("quantity") != old.get("quantity") and item.get("units_to_deduct") == old.get("units_to_deduct"):
+            item.pop("units_to_deduct", None)
+
+    released = {}
+    for old in unmatched:
+        for rec in old.get("deducted_batches") or []:
+            released.setdefault(str(rec.get("medicine_id")), []).append(dict(rec))
+    return matched, released
+
+
 def deduct_invoice_inventory(
     invoice: Invoice,
     db: Session,
     current_user_name: str = "Pharmacist",
+    carried: Optional[tuple] = None,
 ):
     """
     Performs atomic, batch-wise inventory deduction for all medicine items in an invoice.
@@ -1202,9 +1316,15 @@ def deduct_invoice_inventory(
     Supports specific batch selection as well as FEFO (First Expiry First Out) allocation.
     Deducts from paid stock (batch_quantity) while preserving separate free stock (free_quantity).
     Logs an audit StockMovement record for each deduction and records deduction details on invoice items.
+
+    `carried` (from _carry_over_stock_records) is given when an invoice is edited: only
+    newly added lines and increases are then taken from stock. Removing or reducing a
+    line returns nothing; its records stay so that cancelling restores them.
     """
-    if getattr(invoice, "stock_deducted", False):
+    if carried is None and getattr(invoice, "stock_deducted", False):
         return  # Prevent double deduction
+    matched, released = carried or ([], {})
+    was_deducted = bool(invoice.stock_deducted)
 
     status_lower = (invoice.payment_status or "").lower()
     if status_lower == "draft":
@@ -1224,12 +1344,8 @@ def deduct_invoice_inventory(
     dispensed_records = []
     touched_meds = set()
 
-    for item in items:
-        is_medicine = (
-            item.get("category") in ("Medicines", "Pharmacy") or
-            item.get("medicine_id") or item.get("medicineId")
-        )
-        if not is_medicine:
+    for line_no, item in enumerate(items):
+        if not _is_stock_line(item):
             updated_items.append(item)
             continue
 
@@ -1260,30 +1376,10 @@ def deduct_invoice_inventory(
             updated_items.append(item)
             continue
 
-        pack_sz = int(getattr(med, "pack_size", 1) or 1)
-        pkg_desc = str(getattr(med, "packaging_breakdown", "") or "").lower()
-        unit_type = str(item.get("unit_type") or item.get("billedUnit") or "").lower()
+        saved = matched[line_no] if line_no < len(matched) else None
+        pack_sz = int((saved and saved.get("pack_size")) or getattr(med, "pack_size", 1) or 1)
         desc_lower = (desc or "").lower()
-        billed_qty = float(item.get("quantity") or 1)
-
-        # Units taken from stock. The billing screens say how a line is billed:
-        #   unit_type "strip"             -> quantity is packs: quantity x pack size units
-        #   unit_type "unit"/"loose_unit" -> quantity is loose units (units_to_deduct if sent)
-        # A line without unit_type (older clients) keeps the old rule: strip medicines
-        # (pack size > 1 or "strip" packaging) are billed per strip, others per unit.
-        # Previously a loose-tablet line ("unit") of a strip medicine was also multiplied
-        # by the pack size, so billing 5 tablets took 50 from stock.
-        if unit_type in ("unit", "loose_unit", "tablet", "loose"):
-            is_strip = False
-            sent_units = item.get("units_to_deduct")
-            try:
-                sent_units = float(sent_units) if sent_units not in (None, "") else 0.0
-            except (TypeError, ValueError):
-                sent_units = 0.0
-            exact_units = sent_units if sent_units > 0 else billed_qty
-        else:
-            is_strip = (unit_type == "strip") or (pack_sz > 1) or ("strip" in pkg_desc) or ("strip" in desc_lower)
-            exact_units = billed_qty * pack_sz if is_strip else billed_qty
+        exact_units, is_strip = _billed_units(item, med, pack_sz)
         qty_to_deduct = int(round(exact_units))
         if abs(exact_units - qty_to_deduct) > 1e-9:
             raise HTTPException(
@@ -1295,6 +1391,34 @@ def deduct_invoice_inventory(
             updated_items.append(item)
             continue
 
+        # Stock this line already has: its saved records, else those of a removed line of
+        # the same medicine. A saved line's billed quantity counts as covered even without
+        # a record, so only an increase over it is taken now.
+        # A bill that took nothing (draft, or restored on cancel) has nothing to carry.
+        held = list(item.get("deducted_batches") or []) if carried and was_deducted else []
+        if carried and was_deducted and saved is None:
+            held = _take_records(released.get(str(med.id), []), qty_to_deduct)
+        covered = _records_units(held)
+        if saved is not None and was_deducted:
+            covered = max(covered, int(round(_billed_units(saved, med, pack_sz)[0])))
+        units_to_take = max(0, qty_to_deduct - covered)
+        if not units_to_take:
+            if held:
+                item = dict(item, deducted_batches=held, medicine_id=med.id, medicineId=med.id)
+                if saved is None:  # moved over from a removed line
+                    item.update({"batch_id": held[0].get("batch_id"), "batch_number": held[0].get("batch_number")})
+                dispensed_records.append({
+                    "medicine_id": med.id,
+                    "name": med.name,
+                    "quantity": qty_to_deduct,
+                    "unit_price": item.get("unitPrice") or item.get("unit_price") or 0.0,
+                    "total_price": item.get("total") or 0.0,
+                    "batch_number": ", ".join(str(r.get("batch_number")) for r in held),
+                    "deducted_batches": held,
+                })
+            updated_items.append(item)
+            continue
+
         prev_med_stock = med.stock_qty or 0
 
         # 2. Resolve target batch(es) with row-level locking (with_for_update)
@@ -1302,7 +1426,13 @@ def deduct_invoice_inventory(
         target_batch_no = item.get("batch_number") or item.get("batchNumber") or item.get("batch_no")
 
         allocated_batches = []
-        rem_needed = qty_to_deduct
+        rem_needed = units_to_take
+        # An increase continues from the line's batch while it lasts, then first expiry first.
+        if covered:
+            preferred = str(target_batch_id or "")
+            target_batch_id = target_batch_no = None
+        else:
+            preferred = ""
 
         if target_batch_id:
             batch = db.query(MedicineBatch).filter(
@@ -1348,6 +1478,7 @@ def deduct_invoice_inventory(
             ).order_by(MedicineBatch.expiry_date.asc().nullslast()).with_for_update().all()
 
             batches_to_use = [b for b in candidate_batches if not b.expiry_date or b.expiry_date >= today]
+            batches_to_use.sort(key=lambda b: str(b.id) != preferred)  # stable: FEFO otherwise
 
             total_available = sum(b.batch_quantity or 0 for b in batches_to_use)
             if total_available < rem_needed:
@@ -1369,7 +1500,7 @@ def deduct_invoice_inventory(
             if rem_needed > 0:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Insufficient stock for '{med.name}'. Required: {qty_to_deduct}, Available: {total_available}",
+                    detail=f"Insufficient stock for '{med.name}'. Required: {units_to_take}, Available: {total_available}",
                 )
 
         _refuse_price_above_mrp(item, med, pack_sz, is_strip, allocated_batches)
@@ -1417,7 +1548,7 @@ def deduct_invoice_inventory(
                 "unit_mrp": p_mrp,
             })
 
-            disp_unit_label = quantity_label(qty_to_deduct, pack_sz, med.dosage_form)
+            disp_unit_label = quantity_label(units_to_take, pack_sz, med.dosage_form)
             mov_id = f"MOV-{int(time.time()*1000)}-{batch.id[:6]}-{take_qty}"
             mov = StockMovement(
                 id=mov_id,
@@ -1440,6 +1571,8 @@ def deduct_invoice_inventory(
         item_copy = dict(item)
         item_copy["medicine_id"] = med.id
         item_copy["medicineId"] = med.id
+        taken_now = list(deducted_batches_meta)
+        deducted_batches_meta = held + taken_now
         item_copy["deducted_batches"] = deducted_batches_meta
         # Quantity frozen at the time of sale: packs + loose units = units, with the pack size used.
         packs, loose = split_units(qty_to_deduct, pack_sz)
@@ -1453,16 +1586,17 @@ def deduct_invoice_inventory(
         if item_copy.get("gst_included"):
             # GST already inside the price, worked out from each batch's rate (for reports).
             gross, discount = _line_paise(item)
-            shares = allocate_paise(gross - discount, [take for _, take in allocated_batches])
-            gst = sum(
-                included_gst_paise(share, gst_rate_percent(batch))
-                for share, (batch, _take) in zip(shares, allocated_batches)
-            )
+            rates = [
+                r.get("gst_percent") if r.get("gst_percent") is not None else taken_now[0]["gst_percent"]
+                for r in deducted_batches_meta
+            ]
+            shares = allocate_paise(gross - discount, [int(r.get("quantity") or 0) for r in deducted_batches_meta])
+            gst = sum(included_gst_paise(share, rate) for share, rate in zip(shares, rates))
             item_copy["gst_amount"] = to_rupees(gst)
-            item_copy["gst_percent"] = gst_rate_percent(allocated_batches[0][0]) if allocated_batches else 0.0
-        if allocated_batches:
-            item_copy["batch_number"] = allocated_batches[0][0].batch_number
-            item_copy["batch_id"] = allocated_batches[0][0].id
+            item_copy["gst_percent"] = rates[0]
+        if deducted_batches_meta:
+            item_copy["batch_number"] = deducted_batches_meta[0].get("batch_number")
+            item_copy["batch_id"] = deducted_batches_meta[0].get("batch_id")
         updated_items.append(item_copy)
 
         dispensed_records.append({
@@ -1471,7 +1605,7 @@ def deduct_invoice_inventory(
             "quantity": qty_to_deduct,
             "unit_price": item.get("unitPrice") or item.get("unit_price") or float(med.selling_price or 0.0),
             "total_price": item.get("total") or 0.0,
-            "batch_number": ", ".join([b[0].batch_number for b in allocated_batches]),
+            "batch_number": ", ".join(str(r.get("batch_number")) for r in deducted_batches_meta),
             "deducted_batches": deducted_batches_meta,
         })
 
@@ -2046,15 +2180,17 @@ def update_invoice(
     """
     Update existing invoice line items, pricing, or details.
     """
+    # Locked, so two saves of the same bill can't both take the same new units.
     inv = db.query(Invoice).filter(
         or_(Invoice.id == invoice_id, Invoice.invoice_number == invoice_id)
-    ).first()
+    ).with_for_update().first()
     if not inv:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Invoice '{invoice_id}' not found",
         )
 
+    carried = None
     if payload.items is not None:
         for it in payload.items:
             raw = billed_line_paise(it, float(it.get("quantity", 1)), float(it.get("unitPrice", it.get("unit_price", 0)) or 0))
@@ -2074,6 +2210,7 @@ def update_invoice(
             else:
                 it.pop("gst_included", None)
             new_items.append(it)
+        carried = _carry_over_stock_records(inv, new_items)
         inv.items = new_items
         # Recompute totals from items
         subtotal = to_rupees(sum(
@@ -2138,10 +2275,11 @@ def update_invoice(
     if payload.transaction_reference:
         inv.transaction_reference = payload.transaction_reference
 
-    # If invoice was previously draft and is now confirmed/paid, deduct inventory
-    if not getattr(inv, "stock_deducted", False) and (inv.payment_status or "").lower() != "draft":
+    # Take stock for newly added or increased medicine lines, or for the whole bill when a
+    # draft is confirmed. Cancelled and refunded bills take nothing.
+    if (inv.payment_status or "").lower() not in ("draft", "cancelled", "refunded"):
         staff_dispenser = current_user.full_name if current_user else "Pharmacist"
-        deduct_invoice_inventory(inv, db, current_user_name=staff_dispenser)
+        deduct_invoice_inventory(inv, db, current_user_name=staff_dispenser, carried=carried)
 
     db.commit()
     db.refresh(inv)
