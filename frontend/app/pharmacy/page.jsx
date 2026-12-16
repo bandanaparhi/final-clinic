@@ -465,9 +465,22 @@ export default function PharmacyPage() {
           <>
             {/* 3. Conditional Content Based on Active Main Tab */}
             {mainTab === 'inventory' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                {/* Left Area (Table & Toolbar) */}
-                <div className="lg:col-span-8 xl:col-span-9 space-y-3.5 min-w-0">
+              <div className="space-y-4">
+                {/* Quick Actions and Expiry Alerts */}
+                <PharmacyAlerts
+                  medicines={medicines}
+                  onQuickAction={handleQuickAction}
+                  onOpenAddMedicine={() => handleQuickAction('add')}
+                  onOpenStockIn={() => handleQuickAction('stock-in')}
+                  onOpenDispense={() => handleQuickAction('dispense')}
+                  onViewExpiryAlerts={() => {
+                    setMainTab('inventory');
+                    setInventorySubTab('expiring');
+                  }}
+                  onStockInMedicine={handleStockInMedicine}
+                />
+
+                <div className="space-y-3.5 min-w-0">
                   {/* Inventory Filter Toolbar */}
                   <InventoryToolbar
                     searchQuery={searchQuery}
@@ -498,25 +511,6 @@ export default function PharmacyPage() {
                   />
                 </div>
 
-                {/* Right Area (Quick Actions, Expiry Alerts) */}
-                <div className="lg:col-span-4 xl:col-span-3 space-y-4">
-                  <PharmacyAlerts
-                    medicines={medicines}
-                    onQuickAction={handleQuickAction}
-                    onOpenAddMedicine={() => handleQuickAction('add')}
-                    onOpenStockIn={() => handleQuickAction('stock-in')}
-                    onOpenDispense={() => handleQuickAction('dispense')}
-                    onViewExpiryAlerts={() => {
-                      setMainTab('inventory');
-                      setInventorySubTab('expiring');
-                    }}
-                    onSelectCategory={(catName) => {
-                      setMainTab('inventory');
-                      setCategoryFilter(catName === 'All Categories' ? 'ALL' : catName);
-                    }}
-                    onStockInMedicine={handleStockInMedicine}
-                  />
-                </div>
               </div>
             )}
 
