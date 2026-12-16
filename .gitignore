@@ -83,3 +83,6 @@ service-account*.json
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local export of the clinic database (patient data, password hashes). Never commit.
+/db/
