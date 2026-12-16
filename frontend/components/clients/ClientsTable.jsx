@@ -43,34 +43,34 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
             </div>
           </div>
         ) : (
-          <table className="w-full min-w-[850px] text-left border-collapse">
+          <table className="w-full min-w-[850px] xl:min-w-0 text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80">
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Patient / UHID
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Age / Gender
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Weight
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Mobile
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Department / Specialty
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Consulting Doctor
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Consultations
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase">
                   Last Consultation
                 </th>
-                <th className="py-3 px-4 text-xs font-black text-black uppercase tracking-wider text-right whitespace-nowrap">
+                <th className="py-3 px-1.5 2xl:px-2 text-[11px] font-black text-black uppercase text-right">
                   Actions
                 </th>
               </tr>
@@ -82,8 +82,8 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                   className="hover:bg-slate-50 transition-colors group"
                 >
                   {/* Column 1: Patient avatar & UHID */}
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2.5">
+                  <td className="py-3 px-1.5 2xl:px-2">
+                    <div className="flex items-center gap-2">
                       <div
                         className={`w-7 h-7 rounded-full ${
                           client.avatarBg || 'bg-teal-600'
@@ -99,7 +99,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                         >
                           {client.name}
                         </Link>
-                        <div className="text-xs text-slate-800 font-bold font-mono mt-0.5 flex items-center gap-1">
+                        <div className="text-xs text-slate-800 font-bold font-mono mt-0.5 flex flex-wrap items-center gap-x-1 [&>span:first-child]:break-all">
                           <span>{client.id}</span>
                           {client.bloodGroup && (
                             <>
@@ -113,7 +113,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                   </td>
 
                   {/* Column 2: Age / Gender / DOB */}
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td className="py-3 px-1.5 2xl:px-2">
                     <div className="flex flex-col gap-0.5">
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-black bg-teal-100 text-teal-950 border border-teal-300 w-fit">
                         {client.age || client.ageMonths != null ? `${formatAge(client.age, client.ageMonths, 'Yrs')} · ${client.gender || 'OPD'}` : client.type || 'OPD Patient'}
@@ -127,7 +127,7 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                   </td>
 
                   {/* Column 3: Weight */}
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td className="py-3 px-1.5 2xl:px-2">
                     {client.weight ? (
                       <span className="font-bold text-black font-mono text-xs bg-slate-100 border border-slate-300 px-2 py-0.5 rounded">
                         {client.weight.includes('kg') ? client.weight : `${client.weight} kg`}
@@ -138,9 +138,9 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                   </td>
 
                   {/* Column 4: Mobile with Quick Actions */}
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-black font-bold">
+                  <td className="py-3 px-1.5 2xl:px-2">
+                    <div className="flex flex-wrap items-center gap-x-0.5">
+                      <span className="font-mono text-black font-bold whitespace-nowrap">
                         {client.formattedMobile || client.mobile}
                       </span>
                       <a
@@ -165,45 +165,45 @@ export default function ClientsTable({ clients = [], onOpenNewClient, isDoctor }
                   </td>
 
                   {/* Column 4: Department / Specialty */}
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td className="py-3 px-1.5 2xl:px-2">
                     <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-black bg-teal-100 text-teal-950 border border-teal-300">
                       {client.department || client.type || 'Dermatology OPD'}
                     </span>
                   </td>
 
                   {/* Column 5: Consulting Doctor */}
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td className="py-3 px-1.5 2xl:px-2">
                     <div className="font-black text-black">
                       {client.doctor || client.lastServiceTeam || '—'}
                     </div>
                   </td>
 
                   {/* Column 6: Consultations */}
-                  <td className="py-3 px-4 font-black text-black whitespace-nowrap">
+                  <td className="py-3 px-1.5 2xl:px-2 font-black text-black">
                     {client.jobsCount || 0} visits
                   </td>
 
                   {/* Column 7: Last Consultation */}
-                  <td className="py-3 px-4 whitespace-nowrap">
+                  <td className="py-3 px-1.5 2xl:px-2">
                     {client.lastServiceDate && client.lastServiceDate !== '—' ? (
                       <div className="font-bold text-black">
                         {client.lastServiceDate}
                       </div>
                     ) : null}
                     {client.lastServiceType && client.lastServiceType !== '—' ? (
-                      <div className="text-xs font-bold text-slate-800 truncate max-w-[170px]">
+                      <div className="text-xs font-bold text-slate-800 break-words max-w-[170px]">
                         {client.lastServiceType}
                       </div>
                     ) : client.diagnosis && client.diagnosis !== '—' ? (
-                      <div className="text-xs font-bold text-slate-800 truncate max-w-[170px]">
+                      <div className="text-xs font-bold text-slate-800 break-words max-w-[170px]">
                         {client.diagnosis}
                       </div>
                     ) : null}
                   </td>
 
                   {/* Column 8: Actions */}
-                  <td className="py-3 px-4 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1">
+                  <td className="py-3 px-1.5 2xl:px-2 text-right">
+                    <div className="inline-flex flex-wrap justify-end items-center gap-1 min-w-[52px]">
                       {/* Book Appointment for this patient */}
                       <Link
                         href={`/appointments/new?patientId=${encodeURIComponent(client.id || '')}&patientName=${encodeURIComponent(client.name || '')}&patientPhone=${encodeURIComponent(client.mobile || '')}&age=${encodeURIComponent(client.age ?? '')}&ageMonths=${encodeURIComponent(client.ageMonths ?? '')}&gender=${encodeURIComponent(client.gender || '')}&bloodGroup=${encodeURIComponent(client.bloodGroup || client.blood_group || '')}&address=${encodeURIComponent(client.address || '')}`}
