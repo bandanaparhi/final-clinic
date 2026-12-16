@@ -66,9 +66,9 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
     lastName: '',
     dob: '',
     age: '',
-    weight: '70 kg',
+    weight: '',
     gender: 'Male',
-    bloodGroup: 'B+',
+    bloodGroup: '',
     patientCategory: 'General OPD',
     maritalStatus: 'Single',
     mobile: '',
@@ -214,7 +214,7 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
       pincode: formData.pincode,
       type: `${formData.department} OPD`,
       doctor: formData.doctor,
-      lastServiceDate: '26 Oct 2026',
+      lastServiceDate: '',
       lastServiceType: `${formData.department} Consultation`,
       lastServiceTeam: formData.doctor,
       diagnosis: formData.chiefComplaint,
@@ -396,6 +396,7 @@ export default function NewClientRegistrationForm({ onCancel, onSuccess }) {
                   onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
                   className="w-full min-w-0 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                 >
+                  <option value="">Not recorded</option>
                   <option value="A+">A+</option>
                   <option value="A-">A-</option>
                   <option value="B+">B+</option>

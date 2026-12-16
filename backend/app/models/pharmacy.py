@@ -41,8 +41,8 @@ class Medicine(Base):
     expiry_date = Column(String, default="")  # Stored as YYYY-MM-DD
     manufacturing_date = Column(Date, nullable=True)
     
-    manufacturer = Column(String, default="Standard Pharma")
-    rack_location = Column(String, default="Shelf A-1")
+    manufacturer = Column(String, nullable=True)
+    rack_location = Column(String, nullable=True)
     sku = Column(String, nullable=True)
     status = Column(String, default="In Stock")  # 'In Stock', 'Low Stock', 'Out of Stock', 'Expired'
     s_no = Column(Integer, nullable=True)
@@ -64,68 +64,10 @@ class Medicine(Base):
     )
 
     def recalculate_stock_and_status(self):
-        """
-        Recalculates aggregate stock, purchase value, selling price, and status from active batches.
-        """
-        if not self.batches:
-            return
+        """Kept for the scripts at the backend root; the recalculation is _enrich_medicine."""
+        from app.api.v1.endpoints.pharmacy import _enrich_medicine
 
-        total_batch_qty = 0
-        total_free_qty = 0
-        latest_batch = None
-        has_valid_stock = False
-
-        today_date = ist_today()
-
-        for b in self.batches:
-            total_batch_qty += (b.batch_quantity or 0)
-            total_free_qty += (b.free_quantity or 0)
-            # Pick the active batch with remaining stock first, or fallback to the newest
-            if not latest_batch or (b.batch_quantity + b.free_quantity > 0):
-                latest_batch = b
-
-        total_units = total_batch_qty + total_free_qty
-        self.stock_qty = total_units
-        self.free_qty = total_free_qty
-
-        if latest_batch:
-            self.batch_no = latest_batch.batch_number
-            if latest_batch.expiry_date:
-                self.expiry_date = latest_batch.expiry_date.strftime("%Y-%m-%d")
-            self.cost_price = float(latest_batch.purchase_price or 0.0)
-            self.purchase_price = latest_batch.purchase_price or 0.0
-            self.unit_price = float(latest_batch.selling_price or latest_batch.mrp or 0.0)
-            self.selling_price = latest_batch.selling_price or latest_batch.mrp or 0.0
-            self.mrp = latest_batch.mrp or 0.0
-            self.hsn_code = latest_batch.hsn_code or self.hsn_code
-            self.cgst_percent = latest_batch.cgst_percent or 0.0
-            self.sgst_percent = latest_batch.sgst_percent or 0.0
-            self.igst_percent = latest_batch.igst_percent or 0.0
-            self.gst_percent = float(float(latest_batch.cgst_percent or 0) + float(latest_batch.sgst_percent or 0) + float(latest_batch.igst_percent or 0))
-
-        # Calculate status
-        min_lvl = self.min_stock_level or self.reorder_level or 20
-        if latest_batch and latest_batch.expiry_date and latest_batch.expiry_date < today_date:
-            self.status = "Expired"
-        elif total_units <= 0:
-            self.status = "Out of Stock"
-        elif total_units <= min_lvl:
-            self.status = "Low Stock"
-        else:
-            self.status = "In Stock"
-
-        # Aggregate valuation
-        tot_c = sum(float(b.total_cost or 0) for b in self.batches)
-        tot_m = sum(float(b.total_mrp or 0) for b in self.batches)
-        if tot_m > 0:
-            self.total_cost = tot_c
-            self.total_mrp = tot_m
-            self.margin_percent = round(((tot_m - tot_c) / tot_m * 100), 2)
-
-        ps_val = int(getattr(self, "pack_size", 1) or 1)
-        pkg_val = str(self.packaging_breakdown or "").lower()
-        if ps_val > 1 or "strip" in pkg_val:
-            self.packaging_breakdown = f"{total_units // ps_val} strips + {total_units % ps_val}"
+        _enrich_medicine(self)
 
 
 class MedicineBatch(Base):

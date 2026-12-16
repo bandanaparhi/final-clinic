@@ -95,53 +95,6 @@ export const calculateDaysLeft = (targetDateStr) => {
   };
 };
 
-export const resolveLatestFollowUp = () => {
-  if (typeof window === 'undefined') return null;
-  try {
-    const activeRaw = localStorage.getItem('clinic_active_follow_up');
-    if (activeRaw) {
-      const active = JSON.parse(activeRaw);
-      if (active && active.followUpDate) {
-        const daysInfo = calculateDaysLeft(active.followUpDate);
-        return {
-          ...active,
-          daysLeft: daysInfo.days,
-          daysLeftText: daysInfo.text,
-          badgeColor: daysInfo.badgeColor,
-          statusType: daysInfo.status,
-        };
-      }
-    }
-
-    const listRaw = localStorage.getItem('clinic_follow_ups');
-    if (listRaw) {
-      const list = JSON.parse(listRaw);
-      if (Array.isArray(list) && list.length > 0) {
-        const sorted = [...list].sort((a, b) => (a.followUpDate || '').localeCompare(b.followUpDate || ''));
-        const upcoming =
-          sorted.find((f) => {
-            const info = calculateDaysLeft(f.followUpDate);
-            return info.days >= 0 && f.status !== 'Cancelled' && f.status !== 'Completed';
-          }) || sorted[0];
-
-        if (upcoming && upcoming.followUpDate) {
-          const daysInfo = calculateDaysLeft(upcoming.followUpDate);
-          return {
-            ...upcoming,
-            daysLeft: daysInfo.days,
-            daysLeftText: daysInfo.text,
-            badgeColor: daysInfo.badgeColor,
-            statusType: daysInfo.status,
-          };
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('Error resolving latest follow up:', err);
-  }
-  return null;
-};
-
 const toWholeNumber = (value) => {
   const n = parseInt(value, 10);
   return Number.isNaN(n) ? null : n;
@@ -804,6 +757,7 @@ export async function updateAppointment(appointmentId, updates) {
       backendUpdates.doctor_name = updates.doctorName || updates.doctor_name;
     }
     if (updates.notes !== undefined) backendUpdates.notes = updates.notes;
+    if (updates.appointmentType) backendUpdates.appointment_type = updates.appointmentType;
     if (updates.patientId !== undefined || updates.patient_id !== undefined) {
       backendUpdates.patient_id = updates.patientId || updates.patient_id;
     }
@@ -919,15 +873,15 @@ export function normalizeDoctor(doc) {
     address: doc.address || '',
     emergency_contact: doc.emergency_contact || doc.emergencyContact || '',
     emergencyContact: doc.emergency_contact || doc.emergencyContact || '',
-    qualifications: doc.qualifications || 'MBBS, MD',
+    qualifications: doc.qualifications || '',
     degrees: Array.isArray(doc.degrees) ? doc.degrees : [],
-    experience_years: doc.experience_years || doc.experience || '8 yrs',
-    experienceYears: doc.experience_years || doc.experience || '8 yrs',
-    experience: doc.experience_years || doc.experience || '8 yrs',
-    registration_number: doc.registration_number || doc.registrationNumber || 'DMC-12345',
-    registrationNumber: doc.registration_number || doc.registrationNumber || 'DMC-12345',
-    medical_council: doc.medical_council || doc.medicalCouncil || 'Medical Council of India',
-    medicalCouncil: doc.medical_council || doc.medicalCouncil || 'Medical Council of India',
+    experience_years: doc.experience_years || doc.experience || '',
+    experienceYears: doc.experience_years || doc.experience || '',
+    experience: doc.experience_years || doc.experience || '',
+    registration_number: doc.registration_number || doc.registrationNumber || '',
+    registrationNumber: doc.registration_number || doc.registrationNumber || '',
+    medical_council: doc.medical_council || doc.medicalCouncil || '',
+    medicalCouncil: doc.medical_council || doc.medicalCouncil || '',
     languages: Array.isArray(doc.languages) ? doc.languages : ['English', 'Hindi'],
     bio: doc.bio || '',
     clinical_expertise: Array.isArray(doc.clinical_expertise) ? doc.clinical_expertise : [],
@@ -960,7 +914,7 @@ export function normalizeDoctor(doc) {
     available: doc.available ?? true,
     status: doc.status || 'Active',
     room: doc.room || 'OPD-101',
-    phone: doc.phone || '+91 98765 43210',
+    phone: doc.phone || '',
     email: doc.email || '',
     workingDays: doc.working_days || doc.workingDays || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
     slot1: doc.slot1 || { name: 'Morning OPD', startTime: '09:00 AM', endTime: '01:00 PM', maxCapacity: 10 },
@@ -1051,10 +1005,10 @@ export function normalizePatient(p) {
     dob: p.dob || '',
     weight: weight,
     gender: p.gender || 'Unknown',
-    age: p.age ?? 30,
+    age: p.age ?? '',
     ageMonths: p.age_months ?? p.ageMonths ?? null,
-    bloodGroup: p.blood_group || p.bloodGroup || 'O+',
-    blood_group: p.blood_group || p.bloodGroup || 'O+',
+    bloodGroup: p.blood_group || p.bloodGroup || '',
+    blood_group: p.blood_group || p.bloodGroup || '',
     doctor: p.doctor || '',
     type: p.type || 'General OPD',
     department: p.type || 'General OPD',
@@ -1281,7 +1235,7 @@ export async function createDoctor(doctorData) {
       available: doctorData.status === 'Active',
       status: doctorData.status || 'Active',
       room: doctorData.room || 'OPD-101',
-      phone: doctorData.phone || '+91 98765 43210',
+      phone: doctorData.phone || '',
       email: doctorData.email || '',
       working_days: doctorData.workingDays || doctorData.working_days || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
       slot1: doctorData.slot1,

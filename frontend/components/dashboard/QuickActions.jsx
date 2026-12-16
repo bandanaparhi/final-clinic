@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   CalendarPlus,
@@ -19,6 +19,7 @@ import {
   AlertTriangle,
   ClipboardList,
 } from 'lucide-react';
+import { InvoiceTypeDialog } from '@/components/billing/NewInvoiceButton';
 
 /**
  * Role-specific shortcuts shown at the top of the dashboard. The first action is the
@@ -77,6 +78,9 @@ function formatRole(user, role) {
 }
 
 export default function QuickActions({ user, role, hasPermission, statusSlot = null }) {
+  // A super admin picks Doctor or Pharmacy before the invoice screen opens.
+  const [chooseInvoice, setChooseInvoice] = useState(false);
+  const isSuperAdmin = Boolean(user?.is_super_admin || role === 'super_admin');
   const actions = (ACTIONS_BY_ROLE[role] || ACTIONS_BY_ROLE.admin).filter(
     (a) => !a.permission || typeof hasPermission !== 'function' || hasPermission(a.permission)
   );
@@ -100,25 +104,35 @@ export default function QuickActions({ user, role, hasPermission, statusSlot = n
         {actions.map((action, index) => {
           const Icon = action.icon;
           const isPrimary = index === 0;
-          return (
-            <Link
-              key={action.label}
-              href={action.href}
-              className={`flex flex-col items-center justify-center gap-2 rounded-lg border px-3 py-4 sm:py-5 text-center text-xs sm:text-sm font-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087E80] focus-visible:ring-offset-2 ${
+          const tileClass = `flex flex-col items-center justify-center gap-2 rounded-lg border px-3 py-4 sm:py-5 text-center text-xs sm:text-sm font-black transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#087E80] focus-visible:ring-offset-2 ${
                 isPrimary
                   ? 'bg-[#087E80] border-[#087E80] text-white hover:bg-[#06696B] hover:border-[#06696B]'
                   : 'bg-white border-slate-300 text-black hover:border-[#087E80] hover:bg-teal-50/60'
-              }`}
-            >
+              }`;
+          const content = (
+            <>
               <Icon
                 aria-hidden="true"
                 className={`w-6 h-6 stroke-[1.75] ${isPrimary ? 'text-white' : 'text-[#087E80]'}`}
               />
               <span className="leading-tight">{action.label}</span>
+            </>
+          );
+          if (isSuperAdmin && action.href === '/invoices/new') {
+            return (
+              <button key={action.label} type="button" onClick={() => setChooseInvoice(true)} className={tileClass}>
+                {content}
+              </button>
+            );
+          }
+          return (
+            <Link key={action.label} href={action.href} className={tileClass}>
+              {content}
             </Link>
           );
         })}
       </div>
+      <InvoiceTypeDialog open={chooseInvoice} onClose={() => setChooseInvoice(false)} />
     </section>
   );
 }

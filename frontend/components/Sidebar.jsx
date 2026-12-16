@@ -113,8 +113,7 @@ export default function Sidebar() {
       { name: 'Billing', href: '/billing', icon: Receipt },
       { name: 'Clinical Services', href: '/services', icon: Stethoscope },
       { name: 'Lab Tests & Diagnostics', href: '/lab-tests', icon: FlaskConical },
-      { name: 'Equipment & SOPs', href: '/checklists', icon: CheckSquare },
-      { name: 'Reports', href: '/reports', icon: BarChart3, badge: '1' },
+      { name: 'Reports', href: '/reports', icon: BarChart3 },
       { name: 'Settings', href: '/settings', icon: Settings },
     ];
   };

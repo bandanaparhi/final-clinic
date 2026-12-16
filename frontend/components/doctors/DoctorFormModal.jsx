@@ -56,15 +56,15 @@ export default function DoctorFormModal({
 
   const [name, setName] = useState('');
   const [specialization, setSpecialization] = useState('Dermatology');
-  const [qualifications, setQualifications] = useState('MBBS, MD');
-  const [experience, setExperience] = useState('8 yrs');
+  const [qualifications, setQualifications] = useState('');
+  const [experience, setExperience] = useState('');
   const [room, setRoom] = useState('OPD-101');
-  const [phone, setPhone] = useState('+91 98765 ');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [consultationFee, setConsultationFee] = useState('₹700');
   const [status, setStatus] = useState('Active');
-  const [registrationNumber, setRegistrationNumber] = useState('DMC-12345');
-  const [medicalCouncil, setMedicalCouncil] = useState('Medical Council of India');
+  const [registrationNumber, setRegistrationNumber] = useState('');
+  const [medicalCouncil, setMedicalCouncil] = useState('');
   const [consultationDuration, setConsultationDuration] = useState(15);
   const [department, setDepartment] = useState('General OPD');
   const [bio, setBio] = useState('');
@@ -81,15 +81,15 @@ export default function DoctorFormModal({
     if (doctorToEdit) {
       setName(doctorToEdit.name || '');
       setSpecialization(doctorToEdit.specialization || 'Dermatology');
-      setQualifications(doctorToEdit.qualifications || 'MBBS, MD');
-      setExperience(doctorToEdit.experience || '8 yrs');
+      setQualifications(doctorToEdit.qualifications || '');
+      setExperience(doctorToEdit.experience || '');
       setRoom(doctorToEdit.room || 'OPD-101');
-      setPhone(doctorToEdit.phone || '+91 98765 ');
+      setPhone(doctorToEdit.phone || '');
       setEmail(doctorToEdit.email || '');
       setConsultationFee(doctorToEdit.consultationFee || doctorToEdit.consultation_fee || '₹700');
       setStatus(doctorToEdit.status || 'Active');
-      setRegistrationNumber(doctorToEdit.registration_number || doctorToEdit.registrationNumber || 'DMC-12345');
-      setMedicalCouncil(doctorToEdit.medical_council || doctorToEdit.medicalCouncil || 'Medical Council of India');
+      setRegistrationNumber(doctorToEdit.registration_number || doctorToEdit.registrationNumber || '');
+      setMedicalCouncil(doctorToEdit.medical_council || doctorToEdit.medicalCouncil || '');
       setConsultationDuration(doctorToEdit.consultation_duration || doctorToEdit.consultationDuration || 15);
       setDepartment(doctorToEdit.department || 'General OPD');
       setBio(doctorToEdit.bio || '');
@@ -132,15 +132,15 @@ export default function DoctorFormModal({
       // Reset form for New Doctor
       setName('');
       setSpecialization('Dermatology');
-      setQualifications('MBBS, MD');
+      setQualifications('');
       setExperience('5 yrs');
-      setRoom(`OPD-${Math.floor(100 + Math.random() * 90)}`);
-      setPhone('+91 98450 ' + Math.floor(10000 + Math.random() * 90000));
+      setRoom('');
+      setPhone('');
       setEmail('');
       setConsultationFee('₹700');
       setStatus('Active');
-      setRegistrationNumber('DMC-' + Math.floor(10000 + Math.random() * 90000));
-      setMedicalCouncil('Medical Council of India');
+      setRegistrationNumber('');
+      setMedicalCouncil('');
       setConsultationDuration(15);
       setDepartment('General OPD');
       setBio('');

@@ -26,6 +26,7 @@ import {
 import { invoiceCategories } from '@/data/options';
 import { changeLine, percentLine, applyFlatDiscount, invoiceTotals, keepStoredGst } from '@/services/billingMath';
 import { sellableBatches, batchPackPrice, presetMedicines } from '@/services/pharmacyPricing';
+import MedicineSearchResult from '@/components/billing/MedicineSearchResult';
 import {
   getPatients,
   getDoctors,
@@ -370,11 +371,12 @@ export default function CreateInvoiceDrawer({
     return [...medMatches, ...labMatches, ...serviceMatches].slice(0, 25);
   }, [quickSearchQuery, quickSearchFilter, medicinesDb, labTestsDb, servicesDb]);
 
-  const handleQuickAddMedicine = (med) => {
+  // `chosenBatch`: the batch picked in the search results; otherwise the one that sells first.
+  const handleQuickAddMedicine = (med, chosenBatch = null) => {
     const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
     const ps = Number(med.pack_size || 10);
     // Priced from the batch that sells first (earliest unexpired), never above its MRP.
-    const activeBatch = sellableBatches(med, getLocalTodayDate())[0] || null;
+    const activeBatch = chosenBatch || sellableBatches(med, getLocalTodayDate())[0] || null;
     const stripPrice = batchPackPrice(activeBatch);
     if (!activeBatch || !(stripPrice > 0)) return;
     const batchNum = activeBatch.batch_number;
@@ -637,24 +639,6 @@ export default function CreateInvoiceDrawer({
           appointment_type: followUpType || 'Follow-up Review',
           notes: followUpNotes || `Follow-up review booked during billing for Invoice ${formData.invoiceNumber}.`,
         }).catch((err) => console.warn('Could not book follow-up appointment:', err));
-
-        try {
-          const existingF = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
-          existingF.unshift({
-            id: `FOL-${Date.now()}`,
-            patientName: formData.patientName,
-            patientId: formData.patientId || '',
-            patientPhone: formData.patientPhone || '',
-            doctorName: formData.doctorName,
-            specialization: formData.doctorSpecialty,
-            followUpType: followUpType || 'Follow-up Review',
-            followUpDate: followUpDate,
-            followUpTime: followUpTime || '10:30 AM',
-            status: 'Scheduled',
-            reason: followUpNotes || 'Scheduled during billing',
-          });
-          localStorage.setItem('clinic_follow_ups', JSON.stringify(existingF));
-        } catch (_) {}
       }
     }
 
@@ -786,23 +770,12 @@ export default function CreateInvoiceDrawer({
                     <label className="block text-xs font-medium text-slate-700">
                       Assigned Doctor
                     </label>
-                    {formData.doctorId && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-200/80 border border-slate-300 px-1.5 py-0.2 rounded">
-                        <Lock className="w-2.5 h-2.5 text-slate-500 stroke-[2.5]" />
-                        Fixed Doctor
-                      </span>
-                    )}
                   </div>
                   <select
                     value={formData.doctorId}
                     onChange={handleDoctorSelect}
-                    disabled={Boolean(formData.doctorId)}
-                    className={`w-full text-xs px-3 py-2 border border-slate-200 rounded-lg ${
-                      formData.doctorId
-                        ? 'bg-slate-100 text-slate-700 font-semibold cursor-not-allowed'
-                        : 'bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]'
-                    }`}
-                    title={formData.doctorId ? 'Doctor is fixed once selected and cannot be changed in the invoice section.' : 'Select consulting doctor'}
+                    className="w-full text-xs px-3 py-2 border border-slate-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80]"
+                    title="Select consulting doctor"
                   >
                     {doctors.length === 0 ? (
                       <option value="">No doctors registered</option>
@@ -814,12 +787,6 @@ export default function CreateInvoiceDrawer({
                       ))
                     )}
                   </select>
-                  {formData.doctorId && (
-                    <p className="text-[10px] text-slate-500 font-medium mt-1 flex items-center gap-1">
-                      <Lock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
-                      <span>Doctor is fixed for this invoice and cannot be changed.</span>
-                    </p>
-                  )}
                 </div>
 
                 <div>
@@ -1056,71 +1023,10 @@ export default function CreateInvoiceDrawer({
                     ) : (
                       filteredQuickResults.map((result) => {
                         if (result._itemType === 'medicine') {
-                          const med = result;
-                          const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
-                          const ps = Number(med.pack_size || 10);
-                          const batch = sellableBatches(med, getLocalTodayDate())[0] || null;
-                          const batchNum = batch?.batch_number || '—';
-                          const stripPrice = batchPackPrice(batch);
-                          const stock = Number(med.stock_quantity ?? med.stockQuantity ?? 0);
+                      return <React.Fragment key={`med-${result.id}`}><MedicineSearchResult med={result} query={quickSearchQuery} onAdd={handleQuickAddMedicine} /></React.Fragment>;
+                    }
 
-                          return (
-                            <div
-                              key={`med-${med.id}`}
-                              onClick={() => handleQuickAddMedicine(med)}
-                              className="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-teal-50/70 group"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
-                                    <Pill className="w-2.5 h-2.5" />
-                                    Medicine
-                                  </span>
-                                  <span className="text-xs font-bold text-slate-900 group-hover:text-[#087E80] transition-colors">
-                                    {med.name}
-                                  </span>
-                                  {med.strength && (
-                                    <span className="text-[11px] text-slate-500 font-mono">
-                                      ({med.strength})
-                                    </span>
-                                  )}
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 text-slate-600 border border-slate-200">
-                                    Batch: {batchNum}
-                                  </span>
-                                  {isStrip && (
-                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                      💊 {ps} Tab/Strip
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-                                  <span className={stock > 0 ? "text-emerald-700 font-medium" : "text-rose-600 font-bold"}>
-                                    {stock > 0 ? `In Stock: ${stock} units ${isStrip ? `(${(stock / ps).toFixed(1)} strips)` : ''}` : 'Out of stock'}
-                                  </span>
-                                  <span>•</span>
-                                  <span className="font-mono text-slate-700 font-bold">
-                                    {stripPrice > 0 ? `₹${stripPrice.toFixed(2)} ${isStrip ? '/ strip' : '/ unit'}` : 'No sellable batch'}
-                                  </span>
-                                  {med.category && (
-                                    <>
-                                      <span>•</span>
-                                      <span>{med.category}</span>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-[#087E80] group-hover:bg-[#066567] transition-all shrink-0 shadow-2xs flex items-center gap-1 cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3 stroke-[3]" />
-                                <span>Add</span>
-                              </button>
-                            </div>
-                          );
-                        }
-
-                        if (result._itemType === 'lab_test') {
+                      if (result._itemType === 'lab_test') {
                           const test = result;
                           const price = Number(test.price ?? test.cost ?? 350);
 

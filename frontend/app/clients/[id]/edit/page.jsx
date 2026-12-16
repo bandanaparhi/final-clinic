@@ -83,9 +83,9 @@ export default function EditPatientPage() {
     email: '',
     dob: '',
     age: '',
-    weight: '70 kg',
+    weight: '',
     gender: 'Male',
-    bloodGroup: 'B+',
+    bloodGroup: '',
     address: '',
     city: '',
     pincode: '',
@@ -137,9 +137,9 @@ export default function EditPatientPage() {
             email: target.email || '',
             dob: displayDob,
             age: calculatedAge,
-            weight: target.weight || target.vitals?.weight || '70 kg',
+            weight: target.weight || target.vitals?.weight || '',
             gender: target.gender || 'Male',
-            bloodGroup: target.bloodGroup || target.blood_group || 'B+',
+            bloodGroup: target.bloodGroup || target.blood_group || '',
             address: target.address || '',
             city: target.city || '',
             pincode: target.pincode || '',
@@ -560,6 +560,7 @@ export default function EditPatientPage() {
                           onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
                           className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                         >
+                          <option value="">Not recorded</option>
                           <option value="A+">A+</option>
                           <option value="A-">A-</option>
                           <option value="B+">B+</option>

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Package, FileText, History, ArrowLeftRight, Users2 } from 'lucide-react';
+import { Package, FileText, History, ArrowLeftRight } from 'lucide-react';
 
 export default function PharmacyTabs({
   activeTab,
@@ -24,7 +24,6 @@ export default function PharmacyTabs({
     { id: 'prescriptions', label: 'Prescriptions', icon: FileText, badge: counts.pendingPrescriptions },
     { id: 'history', label: 'Dispensing History', icon: History },
     { id: 'movements', label: 'Stock Movements', icon: ArrowLeftRight },
-    { id: 'suppliers', label: 'Suppliers', icon: Users2 },
   ];
 
   const subFilters = [

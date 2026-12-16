@@ -187,7 +187,7 @@ export default function FollowUpTable({
                   {/* 6. Time */}
                   <td className="py-3 px-4 whitespace-nowrap">
                     <span className="font-mono text-slate-700 font-medium">{item.followUpTime}</span>
-                    <span className="text-[10px] text-slate-400 ml-1 font-sans">({item.duration})</span>
+                    {item.duration && <span className="text-[10px] text-slate-400 ml-1 font-sans">({item.duration})</span>}
                   </td>
 
                   {/* 7. Status */}

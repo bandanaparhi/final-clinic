@@ -43,7 +43,7 @@ export default function ChangePatientModal({
   const [newPhone, setNewPhone] = useState('');
   const [newAge, setNewAge] = useState('30');
   const [newGender, setNewGender] = useState('Male');
-  const [newBloodGroup, setNewBloodGroup] = useState('B+');
+  const [newBloodGroup, setNewBloodGroup] = useState('Unknown');
   const [newAllergies, setNewAllergies] = useState('None');
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState(null);
@@ -97,7 +97,7 @@ export default function ChangePatientModal({
       setNewPhone('');
       setNewAge('30');
       setNewGender('Male');
-      setNewBloodGroup('B+');
+      setNewBloodGroup('Unknown');
       setNewAllergies('None');
       loadPatients('');
     }
@@ -131,26 +131,16 @@ export default function ChangePatientModal({
     setCreateError(null);
 
     try {
-      const cleanPhone = newPhone.trim() || '+91 98000 00000';
+      const cleanPhone = newPhone.trim();
       const created = await createPatient({
         name: newName.trim(),
         mobile: cleanPhone,
-        age: newAge ? parseInt(newAge, 10) : 30,
+        age: newAge ? parseInt(newAge, 10) : null,
         gender: newGender,
-        blood_group: newBloodGroup !== 'Unknown' ? newBloodGroup : 'B+',
-        allergies: newAllergies.trim() || 'No known allergies',
+        blood_group: newBloodGroup !== 'Unknown' ? newBloodGroup : null,
+        allergies: newAllergies.trim() || null,
         doctor: consultingDoctor?.name || 'Dr. Abhishek Anand',
         type: consultingDoctor?.specialization || 'General OPD',
-        vitals: {
-          bp: '120/80',
-          pulse: '76',
-          temp: '98.6',
-          resp_rate: '16',
-          spo2: '99',
-          weight: '68',
-          height: '172',
-          bmi: '23.0',
-        },
       });
 
       if (!created || !created.id) {

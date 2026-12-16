@@ -1100,14 +1100,38 @@ def delete_medicine_batch(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Batch '{batch_id}' not found")
 
     b_num = batch.batch_number
+    removed = (batch.batch_quantity or 0) + (batch.free_quantity or 0)
+    previous = sum((b.batch_quantity or 0) + (b.free_quantity or 0) for b in med.batches)
     if permanent:
-        db.delete(batch)
+        # Out of the collection (delete-orphan deletes the row), so it isn't counted below.
+        med.batches.remove(batch)
     else:
         batch.stock_status = "Archived"
         batch.batch_quantity = 0
         batch.free_quantity = 0
 
-    med.recalculate_stock_and_status()
+    if not med.batches:
+        med.stock_qty = 0
+        med.free_qty = 0
+        med.batch_no = None
+        med.expiry_date = None
+    _enrich_medicine(med)
+
+    if removed:
+        verb = "Deleted" if permanent else "Archived"
+        db.add(StockMovement(
+            id=_movement_id(med.id),
+            medicine_id=med.id,
+            medicine_name=med.name,
+            movement_type=f"Batch {verb}",
+            quantity_change=-removed,
+            previous_stock=previous,
+            new_stock=previous - removed,
+            batch_no=b_num,
+            reference_no=batch_id,
+            notes=f"{verb} batch {b_num}: {removed} units (including free units) removed from stock.",
+            performed_by=current_user.full_name or current_user.username or "Super Admin",
+        ))
 
     audit = AuditLog(
         id=f"AUD-{int(datetime.utcnow().timestamp())}-{uuid.uuid4().hex[:6]}",
@@ -1339,7 +1363,7 @@ def update_medicine_batch(
     new_units = (batch.batch_quantity or 0) + (batch.free_quantity or 0)
     diff = new_units - old_units
 
-    med.recalculate_stock_and_status()
+    _enrich_medicine(med)
 
     if diff != 0:
         mov = StockMovement(
@@ -1529,7 +1553,7 @@ def adjust_stock(
         # No batch at all (legacy medicine): the medicine's own count is the stock.
         med.stock_qty = new_qty
 
-    med.recalculate_stock_and_status()
+    _enrich_medicine(med)
 
     mov_id = _movement_id(med.id)
     movement = StockMovement(
@@ -2572,8 +2596,6 @@ def import_medicines(
                 batch_no=r["batch"],
                 expiry_date=r["expiry"].strftime("%Y-%m-%d") if r["expiry"] else "",
                 manufacturing_date=r["mfg"],
-                manufacturer="Standard Pharma",
-                rack_location="Shelf A-1",
                 hsn_code=r["hsn"],
                 packaging_breakdown=r["packaging"],
                 sku=f"SKU-{med_id}",
@@ -2682,7 +2704,7 @@ def import_medicines(
             med.batches.append(new_batch)
             new_batches_count += 1
 
-        med.recalculate_stock_and_status()
+        _enrich_medicine(med)
 
     db.commit()
     fast_cache.invalidate_prefix("pharmacy")

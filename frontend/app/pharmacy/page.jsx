@@ -24,7 +24,6 @@ import DeleteMedicineDialog from '@/components/pharmacy/DeleteMedicineDialog';
 import PrescriptionTable from '@/components/pharmacy/PrescriptionTable';
 import DispensingHistoryTable from '@/components/pharmacy/DispensingHistoryTable';
 import StockMovementsTable from '@/components/pharmacy/StockMovementsTable';
-import SupplierTable from '@/components/pharmacy/SupplierTable';
 
 import {
   getMedicines,
@@ -37,7 +36,6 @@ import {
   getDispensingHistory,
   getCachedData,
 } from '@/services/api';
-import { initialSuppliers } from '@/data/mockSuppliers';
 import { onClinicDataChange } from '@/services/realtime';
 import dynamic from 'next/dynamic';
 
@@ -66,13 +64,12 @@ export default function PharmacyPage() {
   const [prescriptions, setPrescriptions] = useState([]);
   const [dispensingHistory, setDispensingHistory] = useState([]);
   const [stockMovements, setStockMovements] = useState([]);
-  const [suppliers, setSuppliers] = useState(initialSuppliers);
   const medicinesRef = useRef(medicines);
   const [isLoading, setIsLoading] = useState(() => (typeof window !== 'undefined' ? !getCachedData('medicines:{}') : true));
   const [toastMessage, setToastMessage] = useState(null);
 
   // Main Section Tab & Sub-filters
-  const [mainTab, setMainTab] = useState('inventory'); // 'inventory' | 'prescriptions' | 'history' | 'movements' | 'suppliers'
+  const [mainTab, setMainTab] = useState('inventory'); // 'inventory' | 'prescriptions' | 'history' | 'movements'
   const [inventorySubTab, setInventorySubTab] = useState('all'); // 'all' | 'low-stock' | 'expiring' | 'expired' | 'categories'
 
   // Inventory Filter Controls
@@ -446,7 +443,7 @@ export default function PharmacyPage() {
         {/* 1. Summary Cards */}
         <PharmacyStats medicines={medicines} />
 
-        {/* 2. Navigation Tabs (Inventory, Prescriptions, Dispensing History, Stock Movements, Suppliers) */}
+        {/* 2. Navigation Tabs (Inventory, Prescriptions, Dispensing History, Stock Movements) */}
         <PharmacyTabs
           activeTab={mainTab}
           onTabChange={setMainTab}
@@ -541,17 +538,6 @@ export default function PharmacyPage() {
               <StockMovementsTable movements={stockMovements} />
             )}
 
-            {mainTab === 'suppliers' && (
-              <SupplierTable
-                suppliers={suppliers}
-                onAddSupplier={(newSup) => setSuppliers((prev) => [newSup, ...prev])}
-                onUpdateSupplier={(updatedSup) =>
-                  setSuppliers((prev) =>
-                    prev.map((s) => (s.id === updatedSup.id ? updatedSup : s))
-                  )
-                }
-              />
-            )}
           </>
         )}
 

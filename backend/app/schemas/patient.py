@@ -10,12 +10,12 @@ class PatientBase(BaseModel):
     name: str = Field(..., example="Rahul Sharma")
     avatar: Optional[str] = "PT"
     avatar_bg: Optional[str] = "bg-teal-600"
-    age: Optional[int] = 34
+    age: Optional[int] = None
     age_months: Optional[int] = Field(None, ge=0, le=MAX_AGE_MONTHS)
     dob: Optional[str] = None
     weight: Optional[str] = None  # e.g., '68 kg'
-    gender: Optional[str] = "Male"
-    blood_group: Optional[str] = "B+"
+    gender: Optional[str] = None
+    blood_group: Optional[str] = None
     type: Optional[str] = None  # Department / Specialty
     mobile: str = Field(..., example="9845011092")
     formatted_mobile: Optional[str] = None

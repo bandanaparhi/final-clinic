@@ -5,6 +5,7 @@ import { onClinicDataChange } from '@/services/realtime';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
 import BatchList from '@/components/pharmacy/BatchList';
+import BatchPrices from '@/components/pharmacy/BatchPrices';
 import StockCells from '@/components/pharmacy/StockCells';
 import {
   Package,
@@ -502,8 +503,8 @@ export default function InventoryPage() {
                     <th className="pb-3">Item / Drug Name</th>
                     <th className="pb-3">Category</th>
                     <th className="pb-3">Batch &amp; Expiry</th>
-                    <th className="pb-3 text-right">Unit Buy (₹)</th>
-                    <th className="pb-3 text-right">Unit MRP (₹)</th>
+                    <th className="pb-3 text-right">Buy / Pack (₹)</th>
+                    <th className="pb-3 text-right">MRP / Pack (₹)</th>
                     <th className="pb-3 text-center">Packs</th>
                     <th className="pb-3 text-center">Loose Units</th>
                     <th className="pb-3 text-right font-black text-slate-700" title="Unexpired stock with a recorded cost, at purchase price (incl. GST)">Purchase Value (₹)</th>
@@ -518,8 +519,6 @@ export default function InventoryPage() {
                   {filteredItems.map((item) => {
                     const stock = Number(item.stockQuantity ?? item.stock_qty ?? 0);
                     const min = Number(item.minimumStock ?? item.reorder_level ?? 20);
-                    const buyPrice = Number(item.costPrice ?? item.cost_price ?? item.purchasePrice ?? 0);
-                    const sellPrice = Number(item.unitPrice ?? item.unit_price ?? item.sellingPrice ?? 0);
                     
                     // Server figures, batch by batch (see services/inventoryValuation.js).
                     const pot = item.potential || null;
@@ -555,17 +554,18 @@ export default function InventoryPage() {
 
                         {/* Buy Price */}
                         <td className="py-3 text-right font-mono font-semibold text-slate-700">
-                          ₹{buyPrice.toFixed(2)}
+                          <BatchPrices medicine={item} field="purchase" />
                         </td>
 
                         {/* Sell Price */}
                         <td className="py-3 text-right font-mono font-bold text-slate-900">
-                          ₹{sellPrice.toFixed(2)}
+                          <BatchPrices medicine={item} field="mrp" />
                         </td>
 
                         {/* Current Stock: packs and loose units */}
                         <StockCells
                           units={stock}
+                          freeUnits={Number(item.freeQuantity ?? item.free_qty ?? 0)}
                           packSize={item.pack_size || item.packSize}
                           dosageForm={item.dosage_form || item.dosageForm}
                           className="py-3 px-2"

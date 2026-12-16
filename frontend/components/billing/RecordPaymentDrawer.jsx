@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { getLocalTodayDate } from '@/services/api';
 import { X, CreditCard, AlertCircle, CheckCircle, ArrowDownRight } from 'lucide-react';
 
 export default function RecordPaymentDrawer({
@@ -12,7 +13,7 @@ export default function RecordPaymentDrawer({
   const [formData, setFormData] = useState({
     amount: '',
     paymentMethod: 'UPI',
-    date: '2026-10-26',
+    date: getLocalTodayDate(),
     transactionReference: '',
     notes: 'Payment collected at clinic reception',
   });
@@ -25,8 +26,8 @@ export default function RecordPaymentDrawer({
       setFormData({
         amount: balance > 0 ? balance.toString() : invoice.total.toString(),
         paymentMethod: 'UPI',
-        date: '2026-10-26',
-        transactionReference: `UPI-${Math.floor(1000000000 + Math.random() * 9000000000)}`,
+        date: getLocalTodayDate(),
+        transactionReference: '',
         notes: 'Outpatient payment verified',
       });
       setErrors({});

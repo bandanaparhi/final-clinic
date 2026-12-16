@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Eye, Edit2, PlusCircle, Trash2, ArrowUpDown, Pill, PackagePlus, AlertCircle } from 'lucide-react';
 import BatchList from '@/components/pharmacy/BatchList';
+import BatchPrices from './BatchPrices';
 import StockCells from '@/components/pharmacy/StockCells';
 import { formatSignedRupees, formatPercent, profitTone, totalProfit } from '@/services/inventoryValuation';
 
@@ -121,7 +122,7 @@ export default function MedicineTable({
                 </th>
                 <th className="py-3 px-3 whitespace-nowrap text-center">PACKS</th>
                 <th className="py-3 px-3 whitespace-nowrap text-center">LOOSE UNITS</th>
-                <th className="py-3 px-3 whitespace-nowrap text-right">UNIT MRP</th>
+                <th className="py-3 px-3 whitespace-nowrap text-right">MRP / PACK</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right text-slate-800">INVESTMENT (₹)</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800" title="(MRP − purchase price) × stock, GST not removed. Unexpired stock with a recorded purchase price">TOTAL PROFIT (₹)</th>
                 <th className="py-3 px-3 whitespace-nowrap text-right text-emerald-800">POTENTIAL PROFIT (₹)</th>
@@ -142,8 +143,6 @@ export default function MedicineTable({
                 const minStock = Number(med.minimumStock ?? med.min_stock_level ?? 20);
                 const isLow = stock <= minStock && stock > 0;
                 const isZero = stock === 0;
-                const unitRate = Number(med.sellingPrice ?? med.selling_price ?? med.unitPrice ?? med.unit_price ?? 0);
-                const buyRate = Number(med.costPrice ?? med.cost_price ?? med.purchasePrice ?? med.purchase_price ?? 0);
                 // Server figures per batch (app/core/inventory_valuation.py); nothing estimated here.
                 const pot = med.potential || null;
                 const profit = pot?.potential_profit ?? null;
@@ -201,12 +200,13 @@ export default function MedicineTable({
 
                     {/* Manufacturer */}
                     <td className="py-3 px-3 text-slate-900 font-bold whitespace-nowrap">
-                      {med.manufacturer}
+                      {med.manufacturer || '—'}
                     </td>
 
                     {/* Stock: packs and loose units */}
                     <StockCells
                       units={stock}
+                      freeUnits={Number(med.freeQuantity ?? med.free_qty ?? 0)}
                       packSize={ps}
                       dosageForm={med.dosage_form || med.dosageForm}
                       className="py-3 px-3"
@@ -215,7 +215,7 @@ export default function MedicineTable({
 
                     {/* Unit MRP */}
                     <td className="py-3 px-3 font-black text-black whitespace-nowrap text-right text-xs sm:text-sm">
-                      ₹{unitRate.toFixed(2)}
+                      <BatchPrices medicine={med} field="mrp" />
                     </td>
 
                     {/* Total Investment Amount */}

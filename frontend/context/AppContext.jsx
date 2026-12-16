@@ -19,7 +19,6 @@ import {
   getInvoices,
   getLocalTodayDate,
   calculateDaysLeft,
-  resolveLatestFollowUp,
   loginUser,
   logoutUser,
   getAuthProfile,
@@ -98,11 +97,11 @@ function appointmentToJob(apt) {
     token: apt.token || `#${serial}`,
     serialNo: serial,
     client: patientName,
-    clientAgeGender: '28y M',
-    phone: apt.patient_phone || apt.patientPhone || '+91 98450 12345',
+    clientAgeGender: [apt.patient_age != null ? `${apt.patient_age}y` : '', (apt.patient_gender || '').charAt(0)].filter(Boolean).join(' '),
+    phone: apt.patient_phone || apt.patientPhone || '',
     avatar: initials || 'PT',
     avatarBg: randomBg,
-    location: 'OPD Cabin 101',
+    location: '',
     team: apt.doctor_name || apt.doctorName || 'Unassigned Doctor',
     service: apt.appointment_type || apt.appointmentType || 'General Consultation',
     source: 'OPD Walk-in',
@@ -162,79 +161,6 @@ export function AppProvider({ children }) {
   const [selectedClientForDelete, setSelectedClientForDelete] = useState(null);
 
   const [notifications, setNotifications] = useState([]);
-
-  // Latest Scheduled Follow-Up (Synchronized across Header, Sidebar, Consultation, Follow-ups)
-  const [latestFollowUp, setLatestFollowUp] = useState(null);
-
-  useEffect(() => {
-    // Initial sync
-    const initial = resolveLatestFollowUp();
-    if (initial) {
-      setLatestFollowUp(initial);
-    }
-
-    const handleFollowUpEvent = (e) => {
-      if (e?.detail) {
-        const daysInfo = calculateDaysLeft(e.detail.followUpDate);
-        setLatestFollowUp({
-          ...e.detail,
-          daysLeft: daysInfo.days,
-          daysLeftText: daysInfo.text,
-          badgeColor: daysInfo.badgeColor,
-          statusType: daysInfo.status,
-        });
-      } else {
-        const updated = resolveLatestFollowUp();
-        if (updated) setLatestFollowUp(updated);
-      }
-    };
-
-    window.addEventListener('followUpsUpdated', handleFollowUpEvent);
-    window.addEventListener('storage', handleFollowUpEvent);
-
-    return () => {
-      window.removeEventListener('followUpsUpdated', handleFollowUpEvent);
-      window.removeEventListener('storage', handleFollowUpEvent);
-    };
-  }, []);
-
-  const scheduleFollowUp = useCallback((data) => {
-    if (!data || !data.followUpDate) return;
-    const daysInfo = calculateDaysLeft(data.followUpDate);
-    const record = {
-      id: data.id || `FOL-${Date.now()}`,
-      patientName: data.patientName || 'Patient',
-      patientId: data.patientId || '',
-      patientPhone: data.patientPhone || '',
-      doctorName: data.doctorName || 'Dr. Abhishek Anand',
-      specialization: data.specialization || 'Pediatric Surgery',
-      followUpType: data.followUpType || 'Follow-up Review',
-      followUpDate: data.followUpDate,
-      followUpTime: data.followUpTime || '10:30 AM',
-      status: data.status || 'Scheduled',
-      reason: data.reason || 'Post-consultation follow-up review',
-      daysLeftText: daysInfo.text,
-      daysLeft: daysInfo.days,
-      badgeColor: daysInfo.badgeColor,
-      statusType: daysInfo.status,
-      updatedAt: new Date().toISOString(),
-    };
-
-    setLatestFollowUp(record);
-
-    try {
-      localStorage.setItem('clinic_active_follow_up', JSON.stringify(record));
-      const existing = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
-      const filtered = existing.filter((f) => f.id !== record.id && f.patientName !== record.patientName);
-      localStorage.setItem('clinic_follow_ups', JSON.stringify([record, ...filtered]));
-    } catch (e) {
-      console.warn('Failed to save follow-up to localStorage:', e);
-    }
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('followUpsUpdated', { detail: record }));
-    }
-  }, []);
 
   // Latest raw dashboard data (what gets persisted), and the signed-in user's id.
   const lastRawDashboardRef = useRef(null);
@@ -707,7 +633,7 @@ export function AppProvider({ children }) {
       avatarBg: randomBg,
       type: clientData.type || 'General OPD',
       doctor: clientData.doctor || '',
-      bloodGroup: clientData.bloodGroup || 'O+',
+      bloodGroup: clientData.bloodGroup || '',
       diagnosis: clientData.diagnosis || 'Initial OPD Evaluation',
       allergies: clientData.allergies || 'None reported',
       mobile: clientData.mobile.replace(/[^0-9]/g, ''),
@@ -717,7 +643,7 @@ export function AppProvider({ children }) {
       pincode: clientData.pincode || '',
       address: clientData.address,
       jobsCount: clientData.jobsCount || 1,
-      lastServiceDate: '26 Oct 2026',
+      lastServiceDate: '',
       lastServiceType: clientData.lastServiceType || 'OPD Consultation',
       lastServiceTeam: clientData.doctor || '',
       notes: clientData.notes || 'Routine consultation and review.',
@@ -854,6 +780,32 @@ export function AppProvider({ children }) {
     [user, isAuthenticated, isAuthLoading, login, logout, changePassword, hasPermission, hasRole, canAccess]
   );
 
+  // The next upcoming follow-up appointment, from the database.
+  const latestFollowUp = useMemo(() => {
+    const today = getLocalTodayDate();
+    const next = (jobs || [])
+      .filter(
+        (j) =>
+          /follow-up|review/i.test(j.service || '') &&
+          String(j.date || '').slice(0, 10) >= today &&
+          !['Cancelled', 'Completed'].includes(j.status)
+      )
+      .sort((x, y) => String(x.date).localeCompare(String(y.date)))[0];
+    if (!next) return null;
+    const followUpDate = String(next.date).slice(0, 10);
+    const info = calculateDaysLeft(followUpDate);
+    return {
+      id: next.id,
+      patientName: next.client,
+      doctorName: next.team,
+      followUpDate,
+      daysLeft: info.days,
+      daysLeftText: info.text,
+      badgeColor: info.badgeColor,
+      statusType: info.status,
+    };
+  }, [jobs]);
+
   const uiValue = useMemo(
     () => ({
       searchQuery,
@@ -880,15 +832,13 @@ export function AppProvider({ children }) {
       setSelectedClientForDelete,
       // Follow-ups synchronization
       latestFollowUp,
-      setLatestFollowUp,
-      scheduleFollowUp,
       calculateDaysLeft,
     }),
     [
       searchQuery, isSidebarCollapsed, isMobileSidebarOpen, closeMobileSidebar, toggleSidebar,
       revenuePeriod, activeBranch, isNotificationsOpen, toggleNotifications, notifications,
       markAllNotificationsRead, selectedClientForDetails, selectedClientForEdit,
-      selectedClientForDelete, latestFollowUp, scheduleFollowUp,
+      selectedClientForDelete, latestFollowUp,
     ]
   );
 

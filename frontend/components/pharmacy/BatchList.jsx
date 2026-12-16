@@ -1,12 +1,16 @@
 import React from 'react';
 
-/** Every batch number of a medicine, earliest expiry first. Empty batches are greyed. */
-export default function BatchList({ medicine }) {
-  const batches = [...(medicine.batches || [])].sort(
+/** Batches in stock first, then by earliest expiry. Shared with BatchPrices so rows line up. */
+export const sortBatches = (batches) =>
+  [...(batches || [])].sort(
     (a, b) =>
       Number((b.batch_quantity || 0) > 0) - Number((a.batch_quantity || 0) > 0) ||
       String(a.expiry_date || '9999').localeCompare(String(b.expiry_date || '9999'))
   );
+
+/** Every batch number of a medicine, earliest expiry first. Empty batches are greyed. */
+export default function BatchList({ medicine }) {
+  const batches = sortBatches(medicine.batches);
   // Old records without batch rows still carry one number on the medicine itself.
   const rows = batches.length
     ? batches

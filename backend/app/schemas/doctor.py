@@ -21,11 +21,11 @@ class DoctorBase(BaseModel):
     email: Optional[str] = None
 
     # Professional Details
-    qualifications: Optional[str] = "MBBS, MD"
+    qualifications: Optional[str] = None
     degrees: Optional[List[Any]] = None
-    experience_years: Optional[str] = "8 yrs"
-    registration_number: Optional[str] = "DMC-12345"
-    medical_council: Optional[str] = "Medical Council of India"
+    experience_years: Optional[str] = None
+    registration_number: Optional[str] = None
+    medical_council: Optional[str] = None
     languages: Optional[List[str]] = None
     bio: Optional[str] = None
     clinical_expertise: Optional[List[str]] = None

@@ -83,8 +83,8 @@ export default function FollowUpToolbar({
           className="h-8 px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80] cursor-pointer"
         >
           <option value="All Dates">All Dates</option>
-          <option value="Today">Today (26 Oct)</option>
-          <option value="Tomorrow">Tomorrow (27 Oct)</option>
+          <option value="Today">Today</option>
+          <option value="Tomorrow">Tomorrow</option>
           <option value="This Week">This Week</option>
           <option value="Overdue">Overdue</option>
           <option value="This Month">This Month</option>

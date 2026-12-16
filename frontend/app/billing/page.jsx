@@ -31,6 +31,7 @@ import {
 import dynamic from 'next/dynamic';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
+import NewInvoiceButton from '@/components/billing/NewInvoiceButton';
 const CreateInvoiceDrawer = dynamic(() => import('@/components/billing/CreateInvoiceDrawer'), { ssr: false, loading: () => null });
 const InvoiceDetailsDrawer = dynamic(() => import('@/components/billing/InvoiceDetailsDrawer'), { ssr: false, loading: () => null });
 const RecordPaymentDrawer = dynamic(() => import('@/components/billing/RecordPaymentDrawer'), { ssr: false, loading: () => null });
@@ -54,6 +55,8 @@ export default function BillingPage() {
     roleSlug === 'admin' ||
     roleSlug === 'clinic_admin'
   );
+  // A super admin chooses Doctor or Pharmacy when creating an invoice.
+  const canChooseInvoiceType = Boolean(user?.is_super_admin || roleSlug === 'super_admin');
   const todayStr = useMemo(() => getLocalTodayDate(), []);
 
   const doctorId = user?.doctor_id || user?.doctorId;
@@ -601,13 +604,13 @@ export default function BillingPage() {
 
   // Create Invoice Button in Header
   const createInvoiceButton = (
-    <Link
-      href="/invoices/new"
+    <NewInvoiceButton
+      isSuperAdmin={canChooseInvoiceType}
       className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-semibold rounded-lg shadow-2xs transition-colors shrink-0"
     >
       <Plus className="w-4 h-4" />
       <span className="hidden sm:inline">Create Invoice</span>
-    </Link>
+    </NewInvoiceButton>
   );
 
   const headerActionButtons = (
@@ -1103,13 +1106,13 @@ export default function BillingPage() {
                   Back to Today ({todayStr})
                 </button>
               )}
-              <Link
-                href="/invoices/new"
+              <NewInvoiceButton
+                isSuperAdmin={canChooseInvoiceType}
                 className="px-3.5 py-1.5 rounded-lg bg-[#087E80] hover:bg-[#06696B] text-white text-xs font-black transition-colors cursor-pointer shadow-xs flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[3]" />
                 <span>+ New Invoice</span>
-              </Link>
+              </NewInvoiceButton>
             </div>
           </div>
         )}
@@ -1140,6 +1143,7 @@ export default function BillingPage() {
           <InvoiceTable
             invoices={filteredInvoices}
             isSuperAdmin={isSuperAdmin}
+            canChooseInvoiceType={canChooseInvoiceType}
             isPharmacyInvoice={isPharmacyInvoice}
             onViewInvoice={setDetailsInvoice}
             onPrintInvoice={setDetailsInvoice}

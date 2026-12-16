@@ -69,7 +69,7 @@ export default function EditClientDrawer() {
         address: selectedClientForEdit.address || '',
         city: selectedClientForEdit.city || '',
         pincode: selectedClientForEdit.pincode || '',
-        bloodGroup: selectedClientForEdit.bloodGroup || 'B+',
+        bloodGroup: selectedClientForEdit.bloodGroup || '',
         gender: selectedClientForEdit.gender || 'Male',
         doctor: selectedClientForEdit.doctor || (doctors && doctors[0]?.name) || '',
         diagnosis: selectedClientForEdit.diagnosis || '',
@@ -336,6 +336,7 @@ export default function EditClientDrawer() {
                   onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-[#087E80] focus:border-[#087E80]"
                 >
+                  <option value="">Not recorded</option>
                   <option value="A+">A+</option>
                   <option value="A-">A-</option>
                   <option value="B+">B+</option>

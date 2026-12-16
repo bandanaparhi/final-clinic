@@ -56,6 +56,7 @@ class AppointmentUpdate(BaseModel):
     end_time: Optional[str] = None
     doctor_id: Optional[str] = None
     doctor_name: Optional[str] = None
+    appointment_type: Optional[str] = None
     notes: Optional[str] = None
     patient_id: Optional[str] = None
     patient_name: Optional[str] = None

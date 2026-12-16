@@ -119,6 +119,8 @@ const INSTRUCTIONS_OPTIONS = [
   'At bedtime (HS)',
 ];
 
+const EMPTY_VITALS = { bp: '', pulse: '', temp: '', resp_rate: '', spo2: '', weight: '', height: '', bmi: '' };
+
 export default function ConsultationPage() {
   return (
     <Suspense
@@ -148,7 +150,7 @@ function ConsultationContent() {
   const consultationIdParam = searchParams?.get('id');
 
   const { user: currentUser, hasPermission } = useAuth();
-  const { scheduleFollowUp, latestFollowUp } = useUI();
+  const { latestFollowUp } = useUI();
   const { refreshDashboardData } = useClinicData();
 
   // Primary State
@@ -219,16 +221,9 @@ function ConsultationContent() {
   const [complaints, setComplaints] = useState('');
 
   // C. Vitals & Examination
-  const [vitals, setVitals] = useState({
-    bp: '120/80',
-    pulse: '76',
-    temp: '98.6',
-    resp_rate: '16',
-    spo2: '99',
-    weight: '68',
-    height: '172',
-    bmi: '23.0',
-  });
+  // Vitals start empty and only hold what was recorded: a pre-filled "normal" reading
+  // would be saved as a real one.
+  const [vitals, setVitals] = useState(EMPTY_VITALS);
   const [examination, setExamination] = useState({
     general: '',
     systemic: '',
@@ -322,43 +317,6 @@ function ConsultationContent() {
     });
   };
 
-  // Trigger synchronized follow-up scheduling across navbar and application
-  const triggerFollowUpSchedule = useCallback(
-    (enabled, days, date, notes) => {
-      const isEn = enabled !== undefined ? enabled : followUpEnabled;
-      const targetDate = date !== undefined ? date : followUpDate;
-      const targetDays = days !== undefined ? days : followUpDays;
-      const targetNotes = notes !== undefined ? notes : followUpNotes;
-      const patientName = patient?.name || appointment?.patient_name || 'Patient';
-
-      if (isEn && targetDate && scheduleFollowUp) {
-        scheduleFollowUp({
-          patientName,
-          patientId: patient?.id || appointment?.patient_id || '',
-          patientPhone: patient?.mobile || appointment?.patient_phone || '',
-          doctorName: consultingDoctor?.name || currentUser?.full_name || 'Dr. Abhishek Anand',
-          specialization: consultingDoctor?.specialization || 'Pediatric Surgery',
-          followUpType: 'Follow-up Review',
-          followUpDate: targetDate,
-          followUpTime: '10:30 AM',
-          status: 'Scheduled',
-          reason: targetNotes || 'Post-consultation follow-up review',
-        });
-      }
-    },
-    [
-      followUpEnabled,
-      followUpDate,
-      followUpDays,
-      followUpNotes,
-      patient,
-      appointment,
-      consultingDoctor,
-      currentUser,
-      scheduleFollowUp,
-    ]
-  );
-
   // Recalculate follow-up date when days change
   const handleFollowUpDaysChange = (days) => {
     setFollowUpDays(days);
@@ -366,9 +324,6 @@ function ConsultationContent() {
     d.setDate(d.getDate() + Number(days));
     const nextDate = d.toISOString().slice(0, 10);
     setFollowUpDate(nextDate);
-    if (followUpEnabled) {
-      triggerFollowUpSchedule(true, days, nextDate, followUpNotes);
-    }
   };
 
   const getTodayDateStr = useCallback(() => {
@@ -432,7 +387,7 @@ function ConsultationContent() {
         ageMonths: targetApt.patient_age_months ?? null,
         gender: targetApt.patient_gender || '',
         blood_group: targetApt.patient_blood_group || '',
-        allergies: targetApt.patient_allergies || 'No known allergies',
+        allergies: targetApt.patient_allergies || '',
       };
     }
 
@@ -448,20 +403,7 @@ function ConsultationContent() {
         : null;
     const resolvedVitals = aptVitals || ptVitals;
 
-    if (resolvedVitals) {
-      setVitals((prev) => ({ ...prev, ...resolvedVitals }));
-    } else {
-      setVitals({
-        bp: '120/80',
-        pulse: '76',
-        temp: '98.6',
-        resp_rate: '16',
-        spo2: '99',
-        weight: '68',
-        height: '172',
-        bmi: '23.0',
-      });
-    }
+    setVitals({ ...EMPTY_VITALS, ...(resolvedVitals || {}) });
 
     if (targetApt.examination && typeof targetApt.examination === 'object' && Object.keys(targetApt.examination).length > 0) {
       setExamination((prev) => ({ ...prev, ...targetApt.examination }));
@@ -815,9 +757,7 @@ function ConsultationContent() {
           setInvestigations('');
           setSelectedLabTests([]);
           setInvestigationNotes('');
-          if (firstPt.vitals && typeof firstPt.vitals === 'object') {
-            setVitals((prev) => ({ ...prev, ...firstPt.vitals }));
-          }
+          setVitals({ ...EMPTY_VITALS, ...(firstPt.vitals || {}) });
           if (firstPt.diagnosis) {
             setDiagnosisPrimary(firstPt.diagnosis);
           }
@@ -1208,7 +1148,6 @@ function ConsultationContent() {
 
       // Synchronize follow-up visit to navbar, storage and appointments DB
       if (followUpEnabled && followUpDate) {
-        triggerFollowUpSchedule(true, followUpDays, followUpDate, followUpNotes);
         try {
           await createAppointment({
             patient_id: patient.id,
@@ -1503,21 +1442,11 @@ function ConsultationContent() {
       setIsEditingCompleted(false);
       setConsultationStatus('draft');
 
-      // Sync vitals from new patient if available, else standard baseline
-      if (newPatient.vitals && typeof newPatient.vitals === 'object' && Object.keys(newPatient.vitals).length > 0) {
-        setVitals((prev) => ({ ...prev, ...newPatient.vitals }));
-      } else {
-        setVitals({
-          bp: '120/80',
-          pulse: '76',
-          temp: '98.6',
-          resp_rate: '16',
-          spo2: '99',
-          weight: newPatient.weight ? String(newPatient.weight).replace(/[^\d.]/g, '') : '68',
-          height: '172',
-          bmi: '23.0',
-        });
-      }
+      setVitals({
+        ...EMPTY_VITALS,
+        ...(newPatient.weight ? { weight: String(newPatient.weight).replace(/[^\d.]/g, '') } : {}),
+        ...(newPatient.vitals && typeof newPatient.vitals === 'object' ? newPatient.vitals : {}),
+      });
 
       // Reload history for new patient
       try {
@@ -2659,11 +2588,11 @@ function ConsultationContent() {
                         ? 'bg-rose-100 text-rose-950 border-rose-300 animate-pulse'
                         : 'bg-emerald-50 text-emerald-950 border-emerald-300'
                     }`}
-                    title={patient?.allergies || 'No known drug allergies reported'}
+                    title={patient?.allergies || 'No allergy information has been recorded'}
                   >
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
                     <span>
-                      Allergies: {patient?.allergies && patient.allergies.toLowerCase() !== 'none' ? patient.allergies : 'No Known Allergies'}
+                      Allergies: {patient?.allergies && patient.allergies.toLowerCase() !== 'none' ? patient.allergies : (patient?.allergies || 'Not recorded')}
                     </span>
                   </div>
 
@@ -3615,9 +3544,6 @@ function ConsultationContent() {
                   onChange={(e) => {
                     const checked = e.target.checked;
                     setFollowUpEnabled(checked);
-                    if (checked) {
-                      triggerFollowUpSchedule(true, followUpDays, followUpDate, followUpNotes);
-                    }
                   }}
                   className="w-4 h-4 text-[#087E80] rounded border-slate-300 focus:ring-[#087E80]"
                 />
@@ -3663,9 +3589,6 @@ function ConsultationContent() {
                     onChange={(e) => {
                       const val = e.target.value;
                       setFollowUpDate(val);
-                      if (followUpEnabled) {
-                        triggerFollowUpSchedule(true, followUpDays, val, followUpNotes);
-                      }
                     }}
                     className="w-full px-3 py-1.5 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
                   />
@@ -3682,9 +3605,6 @@ function ConsultationContent() {
                     onChange={(e) => {
                       const val = e.target.value;
                       setFollowUpNotes(val);
-                      if (followUpEnabled) {
-                        triggerFollowUpSchedule(true, followUpDays, followUpDate, val);
-                      }
                     }}
                     placeholder="e.g. Suture removal or response to antibiotics"
                     className="w-full px-3 py-1.5 text-xs font-bold text-black border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#087E80]"
@@ -3726,7 +3646,6 @@ function ConsultationContent() {
                   <button
                     type="button"
                     onClick={() => {
-                      triggerFollowUpSchedule(true, followUpDays, followUpDate, followUpNotes);
                       showToast(
                         `Follow-up confirmed for ${
                           patient?.name || 'Patient'

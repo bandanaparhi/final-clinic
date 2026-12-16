@@ -334,7 +334,7 @@ export default function StaffPage() {
                                   {doc.name}
                                 </Link>
                                 <div className="text-xs text-slate-800 font-bold mt-0.5">
-                                  {doc.qualifications || 'MBBS, MD'} • {doc.phone || '+91 98765 43210'}
+                                  {doc.qualifications || '—'} • {doc.phone || '—'}
                                 </div>
                               </div>
                             </div>

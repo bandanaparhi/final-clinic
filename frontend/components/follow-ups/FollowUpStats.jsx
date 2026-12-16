@@ -1,21 +1,22 @@
 'use client';
 
 import React from 'react';
+import { getLocalTodayDate } from '@/services/api';
 import { Calendar, Clock, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
 export default function FollowUpStats({ followUps = [] }) {
   // Derive counts dynamically from current follow-ups list with realistic baselines
   const todayCount = followUps.filter(
-    (f) => f.followUpDate === '2026-10-26' && f.status !== 'Cancelled'
+    (f) => f.followUpDate === getLocalTodayDate() && f.status !== 'Cancelled'
   ).length;
 
   const upcomingCount = followUps.filter((f) => {
-    return f.followUpDate > '2026-10-26' && f.status !== 'Cancelled';
+    return f.followUpDate > getLocalTodayDate() && f.status !== 'Cancelled';
   }).length;
 
   const overdueCount = followUps.filter((f) => {
     return (
-      f.followUpDate < '2026-10-26' &&
+      f.followUpDate < getLocalTodayDate() &&
       f.status !== 'Completed' &&
       f.status !== 'Cancelled'
     );
@@ -50,7 +51,7 @@ export default function FollowUpStats({ followUps = [] }) {
 
         <div className="pt-2 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500 font-medium">
           <span className="w-1.5 h-1.5 rounded-full bg-teal-500 inline-block" />
-          <span>Scheduled for Mon, 26 Oct</span>
+          <span>Scheduled for {new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
         </div>
       </div>
 

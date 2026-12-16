@@ -160,7 +160,7 @@ export default function FollowUpDetailsDrawer({
                   <span className="font-mono font-medium text-slate-800 flex items-center gap-1 mt-0.5">
                     <Clock className="w-3 h-3 text-slate-400" />
                     <span>{followUp.followUpTime}</span>
-                    <span className="text-slate-400 text-[10px]">({followUp.duration})</span>
+                    {followUp.duration && <span className="text-slate-400 text-[10px]">({followUp.duration})</span>}
                   </span>
                 </div>
               </div>

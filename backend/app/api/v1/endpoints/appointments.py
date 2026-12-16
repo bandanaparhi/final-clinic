@@ -548,7 +548,7 @@ _PATIENT_FIELD_COLUMNS = {
 }
 # Appointment columns an edit may change directly (token, serial_no and IDs are server-managed).
 _EDITABLE_APPOINTMENT_FIELDS = [
-    "status", "date", "start_time", "end_time", "doctor_id", "doctor_name", "specialization",
+    "status", "date", "start_time", "end_time", "doctor_id", "doctor_name", "specialization", "appointment_type",
     "notes", "patient_id", "patient_name", "patient_phone", "patient_dob", "patient_blood_group",
     "patient_gender", "patient_age", "patient_age_months", "vitals", "examination", "chief_complaint", "recorded_by",
     "token", "serial_no", "start_minutes", "end_minutes",

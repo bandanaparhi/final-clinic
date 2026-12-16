@@ -159,23 +159,23 @@ export default function ScheduleFollowUpDrawer({
 
     const newRecord = {
       id: `FU-${Date.now().toString().slice(-4)}`,
-      patientId: formData.patientId || `PAT-${Math.floor(1000 + Math.random() * 9000)}`,
+      patientId: formData.patientId,
       patientName: formData.patientName,
-      patientPhone: formData.patientPhone || '+91 98450 00000',
+      patientPhone: formData.patientPhone,
       avatar: initials || 'PT',
       avatarBg: 'bg-teal-600',
       doctorId: formData.doctorId,
       doctorName: formData.doctorName,
       specialization: formData.specialization,
       followUpType: formData.followUpType,
-      lastVisitDate: formData.lastVisitDate || '26 Oct 2026',
+      lastVisitDate: formData.lastVisitDate,
       followUpDate: formData.followUpDate,
       formattedFollowUpDate: formattedDate,
       followUpTime: formData.followUpTime,
       duration: formData.duration,
       status: formData.status,
-      reason: formData.reason || 'General clinical review consultation.',
-      notes: formData.notes || 'Routine follow-up notes documented by clinician.',
+      reason: formData.reason,
+      notes: formData.notes,
       reminderPreference: formData.reminderPreference,
     };
 

@@ -105,7 +105,6 @@ frontend/
   services/dashboardCache.js  IndexedDB snapshot of dashboard data for instant reloads
   data/doctorSlots.js       OPD slot time maths (expiry, auto-selection)
   data/options.js           fixed option lists for forms/filters (categories, follow-up types, ...)
-  data/mockSuppliers.js     the last mock file still in use (see section 10)
   components/AuthGuard.jsx  login redirect and per-route permission check
 
 render.yaml                 Render service definition for the backend
@@ -227,7 +226,7 @@ Plus `GET /health` outside `/api/v1`.
 | `/services`, `/lab-tests` | Catalogues |
 | `/reports` | Reports and exports |
 | `/users`, `/settings`, `/profile` | Admin and account |
-| `/prescriptions`, `/schedule`, `/equipment`, `/checklists`, `/inspections`, `/cleaning-jobs` | Secondary screens. `/schedule` and `/cleaning-jobs` only redirect; `/equipment` and `/inspections` are unlinked leftovers. |
+| `/prescriptions`, `/schedule`, `/equipment`, `/checklists`, `/inspections`, `/cleaning-jobs` | Secondary screens. `/schedule`, `/cleaning-jobs`, `/equipment`, `/checklists` and `/inspections` only redirect (nothing is built behind them). |
 
 ### Auth and permissions
 
@@ -304,6 +303,8 @@ On the frontend, slots that have already ended today are greyed out. The current
 
 ### 7.3 Consultation
 
+Follow-ups are ordinary appointments with a follow-up or review type. `/follow-ups` and the header badge read and write them through the API; nothing is kept in `localStorage`.
+
 1. The doctor opens `/consultation` and sees today's queue in token order.
 2. They pick a patient, enter vitals, notes and the prescription, and save.
 3. `POST /consultations/{id}/complete` marks the consultation completed and the appointment `Completed`.
@@ -324,6 +325,7 @@ On the frontend, slots that have already ended today are greyed out. The current
   - Test: `backend/test_manual_stock_entry.py` starts its own server on a temporary SQLite database.
 - **Medicine type** is `medicines.dosage_form`, free text. `components/pharmacy/DosageFormSelect.jsx` (Add and Edit Medicine) offers the built-ins in `data/options.js` (including Powder and Gel), types already on medicines, and "Add new type". A custom type exists only while a medicine uses it; there is no types table. Unit words stay "tablet"/"capsule" for types containing those words and "unit" otherwise. Adding a medicine to a prescription pre-fills a dose only for tablets, capsules and syrups/liquids.
 - **Batch numbers:** the Inventory and Pharmacy tables list every batch of a medicine (`components/pharmacy/BatchList.jsx`). A missing batch number or expiry shows as `—`; `normalizeMedicine` must not fill in a placeholder.
+- **Medicine search on the invoice screens** (the Add Pharmacy Medicine window and the inline search, `SelectMedicineModal.jsx`, `MedicineSearchResult.jsx`) lists one row per batch, so a medicine with two batches appears twice, each with its batch number, expiry, stock and that batch's own price. Adding a row bills that batch (`batch_id`/`batch_number` on the line), so sales can be analysed per batch. Expired, empty and free-only batches show greyed with the reason and can't be added. Batch numbers are searchable.
 - **Units and prices.** Stock is counted in units (tablets, bottles). A batch's `selling_price`, `mrp` and `purchase_price` are per pack (strip), and the medicine's `pack_size` says how many units a pack holds. GST is included in MRP.
 - **Price maths** lives in `backend/app/core/pharmacy_pricing.py`, mirrored exactly in `frontend/services/pharmacyPricing.js` so the sale screen shows the amount the server will record. Keep the two in step.
   - Everything is in integer paise, rounded half-up.
@@ -351,7 +353,9 @@ On the frontend, slots that have already ended today are greyed out. The current
   - Speed (each round trip is ~100-180 ms): `_load_sale_medicines` locks and loads the sale's batches and medicines in one query (`FOR UPDATE OF medicine_batches`); the sale number is read in parallel (`submit_read`); sold batches and medicines are flagged with the same columns so the psycopg2 write engine (`executemany_mode="values_plus_batch"`) sends one UPDATE per table; the response is built before `COMMIT`, with no refresh after it. `GET /pharmacy/medicines` caches the encoded JSON bytes, so a warm hit does no re-serialising. The whole list is still sent and filtered in the browser (~25-40 KB gzipped at today's ~130 medicines); add server paging with server-side summaries if the catalogue grows several-fold.
 - **`_enrich_medicine` writes a column only when its value changes** (`_put`). Plain assignment rewrote every batch of a medicine inside each write, one UPDATE per batch.
 - **After a sale the screen takes the sold units off its batches at once** (`applySaleToStock`, from the sale's `deducted_batches`), then reloads in the background. `/pharmacy` and `/inventory` reload only for pharmacy, billing, invoices and patients changes, and no save awaits the reload.
+- **`medicines.stock_qty` is paid units only**; free units are in `free_qty`. After changing batches, recalculate the medicine with `_enrich_medicine` (`pharmacy.py`), the only recalculation. Test: `backend/test_stock_recalculation.py` (temporary SQLite database).
 - **Stock adjustments** can't take a batch below zero.
+- **Deleting or archiving a batch** (`DELETE /pharmacy/medicines/{id}/batches/{batch_id}`) recalculates the medicine from the remaining batches and writes a `Batch Deleted` / `Batch Archived` movement for the paid + free units removed. Test: `backend/test_batch_delete.py` (temporary SQLite database).
 - **Medicine-wise and patient-wise figures** (`GET /reports/pharmacy`: `medicine_sales`, `patient_purchases`; the Pharmacy Reports tab) come from invoice lines through `backend/app/core/medicine_sales.py`. The dashboard's medicine revenue, cost and profit use the same code.
   - Cancelled, refunded and draft bills are left out.
   - What counts as a medicine line is decided by the line (`is_medicine_line`): a `medicine_id`, or a Medicines/Pharmacy category. Services and lab tests on a pharmacy invoice count as services; only a line with no category or id falls back to the invoice type. An invoice-level discount comes off every line's share, service and fee lines included. Test: `backend/test_pharmacy_line_classification.py` (temporary SQLite database).
@@ -363,7 +367,7 @@ On the frontend, slots that have already ended today are greyed out. The current
   - Patient rows are matched by `patient_id`. Walk-in sales share `WALK-IN`. Bill amount, paid and dues are the whole bills that contain medicines, as recorded on the invoices.
 - **Who sees cost and profit:** `COST_VIEW_ROLES` in `app/api/deps.py` (super admin, clinic admin, pharmacist, billing staff). Dashboard metrics and billing analytics drop or null those figures for other roles, and the sale screen's estimate (`components/pharmacy/EstimatedProfit.jsx`) is hidden. The raw medicine, invoice and dispensing-history API responses still carry purchase costs.
 - **Alerts:** low stock below the reorder level, and near expiry. The dashboard badge counts batches expiring within 90 days.
-- **Inventory and Pharmacy tables** show stock as two columns, Packs and Loose Units (`components/pharmacy/StockCells.jsx`), and a **Total Profit** column = MRP value − purchase value with GST left in (`totalProfit()`, chosen by the owner, December 2026), beside Potential Profit, which removes GST.
+- **Inventory and Pharmacy tables** show stock as two columns, Packs and Loose Units (`components/pharmacy/StockCells.jsx`), counted over paid + free units (free units are shown but still not sold), and a **Total Profit** column = MRP value − purchase value with GST left in (`totalProfit()`, chosen by the owner, December 2026), beside Potential Profit, which removes GST.
 - **Potential profit** (stock on hand, estimate for unsold stock) is computed per batch in `backend/app/core/inventory_valuation.py`. It is never part of revenue, earnings or actual profit.
   - MRP and `purchase_price` both include GST (supplier prices are GST-inclusive; confirmed by the owner, December 2026), so profit = (MRP − GST inside MRP) − (purchase price − GST inside it), at the batch's rate, × units ÷ the batch's `pack_size`.
   - Units are `batch_quantity`. Free units are counted but not valued, because dispensing doesn't sell them.
@@ -483,7 +487,7 @@ The server cache is per process. If the backend ever runs with more than one wor
 1. **The database is production.** Don't run writes, deletes, seed or reset scripts against it to "test" something. Verify with read-only queries, or against a separate database.
 2. **Scripts in `backend/` can write or wipe data.** This includes `reset_for_handover.py`, `handover_cleanup.py`, `seed_demo_data.py`, `restore_backup.py` and several `test_*.py` files. They are standalone scripts, not a pytest suite. Read one before running it.
 3. **Don't stop the user's running servers.** Restart only your own.
-4. **Never hard-code or fake numbers** in the UI or API (no demo fallbacks, assumed margins or fixed counts). Show real values, including 0, or an explicit loading/error state.
+4. **Never hard-code or fake values** in the UI or API (no demo fallbacks, assumed margins or fixed counts, and no default vitals, blood group, allergies, age, registration number, manufacturer or dates). Show real values, including 0, or an explicit loading/error state.
 5. **Keep the business rules:**
    - no past-date bookings
    - tokens computed per date, doctor and session
@@ -508,7 +512,7 @@ The server cache is per process. If the backend ever runs with more than one wor
 
 - **Realtime is unauthenticated.** `GET /realtime/events` and `/realtime/ws` need no login, and broadcasts can include patient data. They should require a token.
 - **`backend/app/core/config.py` has defaults for `SECRET_KEY` and the initial super-admin password** written in code, and that file is in git. Production must set both in the environment. Change the super-admin password if it was ever left at the default.
-- **The supplier list is still mock data** (`data/mockSuppliers.js`: five made-up suppliers on the pharmacy Suppliers tab; entry forms take free text). There is no suppliers table; stock-in only stores the supplier name in the movement note.
+- **There is no suppliers table.** Entry forms take a supplier name as free text, stored in the movement note.
 - **`AppContext` loads at most 100 patients** (the default `limit`) for the dashboard and patient pickers. The registry is paged, but the pickers in billing, pharmacy and consultation use that capped list, so from the 101st patient the oldest ones won't appear in them.
 - **Refunding a bill doesn't return its medicines to stock** (cancelling or deleting does). A refunded medicine sale leaves the sales figures, but its units stay deducted. Whether returned medicines go back on the shelf is a business decision that hasn't been made.
 - **Pharmacy data to check by hand** (found December 2026, read-only):
@@ -518,6 +522,5 @@ The server cache is per process. If the backend ever runs with more than one wor
 - **Doctor-name matching for revenue has hard-coded fallbacks** in `dashboard.py` ("Dr. Abhishek Anand", "Dr. Ananya Mohanty").
 - **Region:** the database is in Tokyo, and the backend is probably in Render's default Oregon region (`render.yaml` sets none), while the clinic is in India. Every database query crosses the Pacific. Putting the backend and database in the same region (e.g. both in Singapore) is the largest remaining speed-up.
 - **Billing, pharmacy and appointments still load whole lists** (capped at 1000/500/1000) and filter in the browser, because their summary cards are computed from the full list. Paging them needs server-side summaries first.
-- **The consultation console pre-fills placeholder vitals** (120/80, 76, 98.6, 16, 99, 68 kg, 172 cm, BMI 23.0) when neither the appointment nor the patient has recorded vitals (`selectAppointmentFromQueue` in `app/consultation/page.jsx`). If the doctor doesn't change them, they are saved as real readings. This predates the editing feature and is not fixed.
-- **Doctor placeholders reach the printed prescription.** The `doctors` model defaults `qualifications` to "MBBS, MD" and `registration_number` to "DMC-12345", and `normalizeDoctor()` in `services/api.js` fills the same values when they are empty. The Standard print layout shows them, so a doctor whose profile was never filled in prints a made-up reg. no. Fixing it means dropping those defaults (backend and `normalizeDoctor`) and checking the screens that rely on them.
+- **Older consultations may hold vitals that were never taken.** Until December 2026 the console pre-filled normal readings (120/80, 98.6, height 172…) and saved them. They have not been cleared; a doctor has to say which are real. Vitals now start empty: don't pre-fill them.
 - **Other screens read API timestamps as local time.** The API returns naive UTC (`2026-12-11T08:00:00`); `new Date()` treats that as local, so times show 5:30 h early in India. The prescription print converts it; the consultation table, history drawer and others don't.

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Plus, CalendarClock } from 'lucide-react';
 import { useUI } from '@/context/AppContext';
 import DashboardLayout from '@/components/DashboardLayout';
@@ -10,7 +10,8 @@ import FollowUpToolbar from '@/components/follow-ups/FollowUpToolbar';
 import FollowUpTable from '@/components/follow-ups/FollowUpTable';
 import RescheduleModal from '@/components/follow-ups/RescheduleModal';
 import CancelFollowUpDialog from '@/components/follow-ups/CancelFollowUpDialog';
-import { getLocalTodayDate, getAppointments } from '@/services/api';
+import { getLocalTodayDate, getAppointments, createAppointment, updateAppointment } from '@/services/api';
+import { onClinicDataChange } from '@/services/realtime';
 import dynamic from 'next/dynamic';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
@@ -23,74 +24,36 @@ export default function FollowUpsPage() {
   const todayIso = useMemo(() => getLocalTodayDate(), []);
   const [followUps, setFollowUps] = useState([]);
 
-  // Sync with live database appointments and localStorage billing follow-ups
-  useEffect(() => {
-    let isMounted = true;
-
-    const loadData = () => {
-      getAppointments()
-        .then((apts) => {
-          if (!isMounted) return;
-          const aptFollowUps = (apts || [])
-            .filter(
-              (a) =>
-                (a.appointmentType || a.appointment_type || '').includes('Follow-up') ||
-                (a.appointmentType || a.appointment_type || '').includes('Review')
-            )
+  // Follow-ups are appointments of a follow-up or review type, read from the database.
+  const loadData = useCallback(() => {
+    getAppointments()
+      .then((apts) => {
+        setFollowUps(
+          (apts || [])
+            .filter((a) => /follow-up|review/i.test(a.appointmentType || a.appointment_type || ''))
             .map((a) => ({
               id: a.id,
-              patientName: a.patientName || a.patient_name || 'Patient',
+              patientName: a.patientName || a.patient_name || '',
               patientId: a.patientId || a.patient_id || '',
               patientPhone: a.patientPhone || a.patient_phone || '',
+              doctorId: a.doctorId || a.doctor_id || '',
               doctorName: a.doctorName || a.doctor_name || '',
-              specialization: a.specialization || 'General OPD',
-              followUpType: a.appointmentType || a.appointment_type || 'Follow-up Review',
+              specialization: a.specialization || '',
+              followUpType: a.appointmentType || a.appointment_type,
               followUpDate: (a.date || '').slice(0, 10),
-              followUpTime: a.startTime || a.preferredTimeSlot || '10:30 AM',
+              followUpTime: a.startTime || a.preferredTimeSlot || '',
               status: a.status || 'Scheduled',
-              reason: a.notes || 'Follow-up consultation',
-              duration: '20 mins',
-            }));
-
-          let localBillingFollowUps = [];
-          let activeFollowUp = null;
-          try {
-            localBillingFollowUps = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
-            const rawActive = localStorage.getItem('clinic_active_follow_up');
-            if (rawActive) activeFollowUp = JSON.parse(rawActive);
-          } catch (_) {}
-
-          // Combine unique records by ID
-          const combinedMap = new Map();
-          [
-            ...(activeFollowUp ? [activeFollowUp] : []),
-            ...localBillingFollowUps,
-            ...aptFollowUps,
-          ].forEach((item) => {
-            if (item && item.id && !combinedMap.has(item.id)) {
-              combinedMap.set(item.id, item);
-            }
-          });
-          setFollowUps(Array.from(combinedMap.values()));
-        })
-        .catch((err) => console.warn('Could not load appointment follow-ups:', err));
-    };
-
-    loadData();
-
-    const handleUpdate = () => {
-      loadData();
-    };
-
-    window.addEventListener('followUpsUpdated', handleUpdate);
-    window.addEventListener('storage', handleUpdate);
-
-    return () => {
-      isMounted = false;
-      window.removeEventListener('followUpsUpdated', handleUpdate);
-      window.removeEventListener('storage', handleUpdate);
-    };
+              reason: a.notes || '',
+            }))
+        );
+      })
+      .catch((err) => console.warn('Could not load follow-ups:', err));
   }, []);
+
+  useEffect(() => {
+    loadData();
+    return onClinicDataChange(loadData, 300, { resources: ['appointments', 'consultations'] });
+  }, [loadData]);
 
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'today' | 'upcoming' | 'overdue' | 'completed'
@@ -212,34 +175,59 @@ export default function FollowUpsPage() {
     todayIso,
   ]);
 
-  // Actions
-  const handleSaveNewFollowUp = (newRecord) => {
-    setFollowUps((prev) => [newRecord, ...prev]);
+  // The list shows appointments whose type says follow-up or review, so a type that
+  // says neither is saved with a prefix.
+  const asFollowUpType = (type) => (/follow-up|review/i.test(type) ? type : `Follow-up: ${type}`);
+
+  // Actions: each one is saved to the appointment in the database, then the list is re-read.
+  const save = async (action) => {
+    try {
+      await action();
+    } catch (err) {
+      window.alert(err?.message || 'Could not save the follow-up.');
+    }
+    loadData();
   };
 
-  const handleUpdateFollowUp = (updatedRecord) => {
-    setFollowUps((prev) =>
-      prev.map((f) => (f.id === updatedRecord.id ? updatedRecord : f))
+  const handleSaveNewFollowUp = (r) =>
+    save(() =>
+      createAppointment({
+        patient_name: r.patientName,
+        patient_phone: r.patientPhone || undefined,
+        patient_id: r.patientId || undefined,
+        doctor_id: r.doctorId || undefined,
+        doctor_name: r.doctorName || undefined,
+        specialization: r.specialization || undefined,
+        date: r.followUpDate,
+        start_time: r.followUpTime,
+        preferred_time_slot: r.followUpTime,
+        appointment_type: asFollowUpType(r.followUpType),
+        status: r.status,
+        notes: [r.reason, r.notes].filter(Boolean).join(' · ') || undefined,
+      })
     );
+
+  const handleUpdateFollowUp = (r) => {
+    const old = followUps.find((f) => f.id === r.id) || {};
+    const updates = {};
+    if (r.followUpDate !== old.followUpDate) updates.date = r.followUpDate;
+    if (r.followUpTime !== old.followUpTime) updates.startTime = r.followUpTime;
+    if (r.status !== old.status) updates.status = r.status;
+    if (r.doctorId !== old.doctorId) updates.doctorId = r.doctorId;
+    if (r.followUpType !== old.followUpType) updates.appointmentType = asFollowUpType(r.followUpType);
+    // An appointment has one notes field: the reason, plus anything typed under Doctor's Notes.
+    const notes = [r.reason, r.notes].filter(Boolean).join(' · ');
+    if (notes !== (old.reason || '')) updates.notes = notes;
+    if (Object.keys(updates).length === 0) return;
+    save(() => updateAppointment(r.id, updates));
   };
 
-  const handleMarkCompleted = (id) => {
-    setFollowUps((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, status: 'Completed' } : f))
-    );
-  };
+  const handleMarkCompleted = (id) => save(() => updateAppointment(id, { status: 'Completed' }));
 
-  const handleSaveReschedule = (id, updates) => {
-    setFollowUps((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, ...updates } : f))
-    );
-  };
+  const handleSaveReschedule = (id, r) =>
+    save(() => updateAppointment(id, { date: r.followUpDate, startTime: r.followUpTime, editReason: r.reason }));
 
-  const handleConfirmCancel = (id) => {
-    setFollowUps((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, status: 'Cancelled' } : f))
-    );
-  };
+  const handleConfirmCancel = (id) => save(() => updateAppointment(id, { status: 'Cancelled' }));
 
   const handleClearFilters = () => {
     setSearchQuery('');
@@ -298,7 +286,7 @@ export default function FollowUpsPage() {
                     </strong>
                   </span>
                   <span>·</span>
-                  <span>Doctor: {latestFollowUp.doctorName || 'Dr. Abhishek Anand'}</span>
+                  <span>Doctor: {latestFollowUp.doctorName || '—'}</span>
                   {latestFollowUp.reason && (
                     <>
                       <span>·</span>

@@ -26,6 +26,7 @@ import {
   batchPackPrice,
 } from '@/services/pharmacyPricing';
 import PackUnitQuantityInput from '@/components/pharmacy/PackUnitQuantityInput';
+import { batchStockInfo } from '@/components/billing/MedicineSearchResult';
 import { getMedicines, getLocalTodayDate } from '@/services/api';
 
 export default function SelectMedicineModal({
@@ -83,7 +84,8 @@ export default function SelectMedicineModal({
         const matchBrand = m.brandName?.toLowerCase().includes(q);
         const matchGeneric = m.genericName?.toLowerCase().includes(q);
         const matchCat = m.category?.toLowerCase().includes(q);
-        if (!matchName && !matchBrand && !matchGeneric && !matchCat) return false;
+        const matchBatch = (m.batches || []).some((b) => String(b.batch_number || '').toLowerCase().includes(q));
+        if (!matchName && !matchBrand && !matchGeneric && !matchCat && !matchBatch) return false;
       }
       return true;
     });
@@ -98,11 +100,12 @@ export default function SelectMedicineModal({
     (selectedMed?.id === med.id && batchesOf(med).find((b) => b.id === selectedBatch?.id)) || batchesOf(med)[0] || null;
   const packPriceOf = (med) => batchPackPrice(batchFor(med));
 
-  const handleSelectMedicineRow = (med) => {
+  // `batch`: the batch whose row was clicked; otherwise the one that sells first.
+  const handleSelectMedicineRow = (med, batch = null) => {
     setSelectedMed(med);
     setBillUnits(Math.max(1, Number(med.pack_size || med.packSize || 1))); // one pack
     setDiscountPercent(0);
-    setSelectedBatch(batchesOf(med)[0] || null);
+    setSelectedBatch(batch || batchesOf(med)[0] || null);
   };
 
   const packSizeFor = (med) => Math.max(1, Math.floor(Number(med?.pack_size || med?.packSize || 1) || 1));
@@ -113,8 +116,8 @@ export default function SelectMedicineModal({
    * round(units x pack price / pack size), so together they equal the price of all units.
    * Used for both the preview and the lines added to the bill.
    */
-  const priceParts = (med, units, discountPct) => {
-    const stripPrice = packPriceOf(med);
+  const priceParts = (med, units, discountPct, batch = null) => {
+    const stripPrice = batch ? batchPackPrice(batch) : packPriceOf(med);
     const ps = packSizeFor(med);
     const [packs, loose] = splitUnits(units, ps);
     const parts = [];
@@ -133,16 +136,16 @@ export default function SelectMedicineModal({
     });
   };
 
-  const handleConfirmAdd = (medToUse) => {
+  const handleConfirmAdd = (medToUse, batchToUse = null) => {
     const med = medToUse || selectedMed;
     if (!med) return;
 
-    const activeBatch = batchFor(med);
+    const activeBatch = batchToUse || batchFor(med);
     const stripPrice = batchPackPrice(activeBatch);
     if (!activeBatch || !(stripPrice > 0)) return;
     const ps = packSizeFor(med);
     // The row's quick "Add" button adds one pack; the details panel uses the entered quantity.
-    const isSelected = selectedMed && selectedMed.id === med.id;
+    const isSelected = selectedMed && selectedMed.id === med.id && (!batchToUse || selectedBatch?.id === batchToUse.id);
     const units = isSelected ? billUnits : ps;
     if (!units) return;
     const pct = Math.max(0, Math.min(100, Number(discountPercent) || 0));
@@ -151,9 +154,9 @@ export default function SelectMedicineModal({
     const batchId = activeBatch.id;
 
     const stamp = Date.now();
-    const lines = priceParts(med, units, pct).map((part, index) => ({
+    const lines = priceParts(med, units, pct, activeBatch).map((part, index) => ({
       id: stamp + index,
-      description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'}) · ${
+      description: `${med.brandName || med.name} (${med.strength || ''} ${med.dosageForm || 'Tablet'})${batchNum ? ` [Batch: ${batchNum}]` : ''} · ${
         ps === 1
           ? `${part.qty} ${med.unit || 'units'}`
           : part.strip
@@ -260,85 +263,84 @@ export default function SelectMedicineModal({
               No medicines found matching &quot;{searchQuery}&quot;
             </div>
           ) : (
-            filteredMedicines.map((med) => {
-              const isSelected = selectedMed?.id === med.id;
-              const price = packPriceOf(med);
-              const isOutOfStock = !(price > 0); // no unexpired, priced batch
+            // One row per batch: a medicine with two batches is listed twice, each with its own
+            // batch number, so the sale (and the sales analysis) is recorded against that batch.
+            filteredMedicines.flatMap((med) => {
+              const ps = packSizeFor(med);
+              const batches = [...(med.batches || [])]
+                .map((batch) => ({ batch, info: batchStockInfo(batch, ps, med.dosageForm, today) }))
+                .sort((x, y) => Number(x.info.blocked !== null) - Number(y.info.blocked !== null)
+                  || String(x.batch.expiry_date || '9999').localeCompare(String(y.batch.expiry_date || '9999')));
+              const rows = batches.length ? batches : [{ batch: null, info: { blocked: 'No batches recorded', text: 'No batches recorded' } }];
 
-              return (
-                <div
-                  key={med.id}
-                  onClick={() => !isOutOfStock && handleSelectMedicineRow(med)}
-                  className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    isOutOfStock
-                      ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
-                      : isSelected
-                      ? 'bg-teal-50/50 border-[#087E80] shadow-2xs ring-1 ring-[#087E80]'
-                      : 'bg-white border-slate-200/80 hover:border-teal-300 hover:bg-slate-50/60'
-                  }`}
-                >
-                  {/* Left: Med Details */}
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-xs ${
-                        isSelected
-                          ? 'bg-[#087E80] text-white'
-                          : 'bg-teal-50 text-[#087E80] border border-teal-100'
-                      }`}
-                    >
-                      <Pill className="w-4 h-4" />
-                    </div>
+              return rows.map(({ batch, info }) => {
+                const price = batch ? batchPackPrice(batch) : 0;
+                const blocked = info.blocked !== null || !(price > 0);
+                const isSelected = selectedMed?.id === med.id && batch && selectedBatch?.id === batch.id;
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-xs text-slate-900 truncate">
-                          {med.brandName || med.name}
-                        </span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                          {med.dosageForm}
-                        </span>
-                        {med.strength && (
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {med.strength}
+                return (
+                  <div
+                    key={`${med.id}-${batch?.id || 'none'}`}
+                    onClick={() => !blocked && handleSelectMedicineRow(med, batch)}
+                    className={`p-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      blocked
+                        ? 'bg-slate-50 border-slate-200 opacity-60 cursor-not-allowed'
+                        : isSelected
+                        ? 'bg-teal-50/50 border-[#087E80] shadow-2xs ring-1 ring-[#087E80]'
+                        : 'bg-white border-slate-200/80 hover:border-teal-300 hover:bg-slate-50/60'
+                    }`}
+                  >
+                    {/* Left: medicine and its batch */}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-xs ${
+                          isSelected ? 'bg-[#087E80] text-white' : 'bg-teal-50 text-[#087E80] border border-teal-100'
+                        }`}
+                      >
+                        <Pill className="w-4 h-4" />
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-xs text-slate-900 truncate">{med.brandName || med.name}</span>
+                          <span className="text-[10px] font-semibold px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                            {med.dosageForm}
                           </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-500 truncate mt-0.5">
-                        {med.genericName} • <span className="text-slate-400">{med.unit}</span>
+                          {med.strength && <span className="text-[10px] text-slate-400 font-mono">{med.strength}</span>}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {[med.genericName, med.unit].filter(Boolean).join(' • ')}
+                        </div>
+                        <div className="text-[10.5px] flex items-center gap-2 flex-wrap mt-0.5">
+                          {batch && <span className="font-mono font-bold text-slate-800">Batch: {batch.batch_number || '—'}</span>}
+                          {batch && <span className="text-slate-500">Exp: {batch.expiry_date ? String(batch.expiry_date).slice(0, 10) : '—'}</span>}
+                          <span className={info.blocked ? 'font-semibold text-rose-500' : 'font-medium text-emerald-700'}>{info.text}</span>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  {/* Right: Price & Stock */}
-                  <div className="text-right shrink-0 flex items-center gap-3">
-                    <div>
+                    {/* Right: this batch's price, then Add */}
+                    <div className="text-right shrink-0 flex items-center gap-3">
                       <div className="font-bold text-xs text-slate-900 font-mono">
-                        ₹{price}
+                        {batch && price > 0 ? `₹${price}` : '—'}
+                        {batch && price > 0 && <div className="text-[10px] text-slate-400 font-normal">{ps > 1 ? 'per strip' : 'per unit'}</div>}
                       </div>
-                      <div className="text-[10px] text-slate-400">
-                        {isOutOfStock ? (
-                          <span className="text-rose-500 font-semibold">Out of Stock</span>
-                        ) : (
-                          <span>{med.stockQuantity} in stock</span>
-                        )}
-                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!blocked) handleConfirmAdd(med, batch);
+                        }}
+                        disabled={blocked}
+                        className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 hover:bg-[#087E80] text-[#087E80] hover:text-white border border-teal-200 transition-colors flex items-center gap-1 shadow-2xs disabled:opacity-40"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add</span>
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (!isOutOfStock) handleConfirmAdd(med);
-                      }}
-                      disabled={isOutOfStock}
-                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-teal-50 hover:bg-[#087E80] text-[#087E80] hover:text-white border border-teal-200 transition-colors flex items-center gap-1 shadow-2xs disabled:opacity-40"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add</span>
-                    </button>
                   </div>
-                </div>
-              );
+                );
+              });
             })
           )}
         </div>

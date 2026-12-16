@@ -157,11 +157,11 @@ export default function ClientDetailsDrawer() {
                 <div className="grid grid-cols-4 gap-2 pt-1 text-center">
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">BP</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.bp || '120/80'}</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.bp || '—'}</div>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">Pulse</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.pulse || '72 bpm'}</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.pulse || '—'}</div>
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">Weight</div>
@@ -169,7 +169,7 @@ export default function ClientDetailsDrawer() {
                   </div>
                   <div className="bg-slate-50 p-2 rounded-lg border border-slate-100">
                     <div className="text-[10px] text-slate-400">BMI</div>
-                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.bmi || '22.5'}</div>
+                    <div className="text-xs font-bold text-slate-800 mt-0.5">{patient.vitals?.bmi || '—'}</div>
                   </div>
                 </div>
               </div>

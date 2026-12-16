@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { getLocalTodayDate } from '@/services/api';
 import {
   X,
   Pill,
@@ -30,7 +31,7 @@ export default function MedicineDetailsDrawer({
   if (!isOpen || !medicine) return null;
 
   const isExpired =
-    medicine.status === 'Expired' || new Date(medicine.expiryDate) < new Date('2026-10-26');
+    medicine.status === 'Expired' || new Date(medicine.expiryDate) < new Date(getLocalTodayDate());
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
@@ -175,7 +176,7 @@ export default function MedicineDetailsDrawer({
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">Manufacturer</span>
-                  <span className="font-semibold text-slate-800">{medicine.manufacturer || 'Standard Pharma'}</span>
+                  <span className="font-semibold text-slate-800">{medicine.manufacturer || '—'}</span>
                 </div>
               </div>
             </div>

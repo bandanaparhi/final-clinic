@@ -215,7 +215,7 @@ export default function PrescriptionsPage() {
           patientGender: cns.patient_gender || ptObj?.gender || '—',
           patientPhone: cns.patient_phone || ptObj?.mobile || '—',
           patientBlood: ptObj?.blood_group || '—',
-          allergies: ptObj?.allergies || 'No known allergies',
+          allergies: ptObj?.allergies || 'Not recorded',
           prescriptions: [],
         });
       }
@@ -869,10 +869,10 @@ export default function PrescriptionsPage() {
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
                   <span className="font-black text-slate-700 block mb-1">Vitals Recorded:</span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-slate-900 font-bold font-mono">
-                    <div>BP: {selectedCnsDetails.vitals.bp || '120/80'}</div>
-                    <div>Pulse: {selectedCnsDetails.vitals.pulse || '72'} bpm</div>
-                    <div>Temp: {selectedCnsDetails.vitals.temp || '98.6'}°F</div>
-                    <div>SpO2: {selectedCnsDetails.vitals.spo2 || '99'}%</div>
+                    <div>BP: {selectedCnsDetails.vitals.bp || '—'}</div>
+                    <div>Pulse: {selectedCnsDetails.vitals.pulse ? `${selectedCnsDetails.vitals.pulse} bpm` : '—'}</div>
+                    <div>Temp: {selectedCnsDetails.vitals.temp ? `${selectedCnsDetails.vitals.temp}°F` : '—'}</div>
+                    <div>SpO2: {selectedCnsDetails.vitals.spo2 ? `${selectedCnsDetails.vitals.spo2}%` : '—'}</div>
                   </div>
                 </div>
               )}

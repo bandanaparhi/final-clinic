@@ -133,7 +133,7 @@ export default function DoctorDetailsDrawer({
                     {doctor.specialization}
                   </span>
                   <span>•</span>
-                  <span>{doctor.qualifications || 'MBBS, MD'}</span>
+                  <span>{doctor.qualifications || '—'}</span>
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono mt-1">
                   Cabin: <strong className="text-slate-700">{doctor.room || 'OPD-101'}</strong> • Fee: <strong className="text-emerald-700">{doctor.consultationFee || '₹700'}</strong>
@@ -154,7 +154,7 @@ export default function DoctorDetailsDrawer({
                     className="font-medium text-slate-800 hover:text-[#087E80] flex items-center gap-1 mt-0.5"
                   >
                     <Phone className="w-3 h-3 text-emerald-600" />
-                    <span>{doctor.phone || '+91 98765 43210'}</span>
+                    <span>{doctor.phone || '—'}</span>
                   </a>
                 </div>
                 <div>

@@ -19,7 +19,7 @@ export default function EditFollowUpModal({
     if (followUp) {
       setFormData({
         ...followUp,
-        followUpDate: followUp.followUpDate || '2026-10-26',
+        followUpDate: followUp.followUpDate || '',
         followUpTime: followUp.followUpTime || '10:00 AM',
         status: followUp.status || 'Scheduled',
         followUpType: followUp.followUpType || 'Routine Review',

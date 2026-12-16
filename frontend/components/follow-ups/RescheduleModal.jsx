@@ -9,13 +9,13 @@ export default function RescheduleModal({
   onClose,
   onSaveReschedule,
 }) {
-  const [newDate, setNewDate] = useState('2026-10-28');
+  const [newDate, setNewDate] = useState('');
   const [newTime, setNewTime] = useState('11:30 AM');
   const [reason, setReason] = useState('Rescheduled upon patient request.');
 
   useEffect(() => {
     if (followUp) {
-      setNewDate(followUp.followUpDate || '2026-10-28');
+      setNewDate(followUp.followUpDate || '');
       setNewTime(followUp.followUpTime || '11:30 AM');
     }
   }, [followUp]);
@@ -49,6 +49,7 @@ export default function RescheduleModal({
       formattedFollowUpDate: formattedDate,
       followUpTime: newTime,
       status: 'Rescheduled',
+      reason,
       notes: `${followUp.notes || ''} [Rescheduled to ${formattedDate} ${newTime}: ${reason}]`.trim(),
     });
     onClose();

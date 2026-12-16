@@ -123,8 +123,8 @@ class MedicineBase(BaseModel):
     batch_no: Optional[str] = ""
     expiry_date: Optional[str] = ""
     manufacturing_date: Optional[date] = None
-    manufacturer: Optional[str] = "Standard Pharma"
-    rack_location: Optional[str] = "Shelf A-1"
+    manufacturer: Optional[str] = None
+    rack_location: Optional[str] = None
     sku: Optional[str] = None
     status: Optional[str] = "In Stock"
     s_no: Optional[int] = None

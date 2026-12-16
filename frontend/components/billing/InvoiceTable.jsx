@@ -1,5 +1,6 @@
 'use client';
 
+import NewInvoiceButton from '@/components/billing/NewInvoiceButton';
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
@@ -27,6 +28,7 @@ import {
 export default function InvoiceTable({
   invoices = [],
   isSuperAdmin = false,
+  canChooseInvoiceType = false,
   isPharmacyInvoice = null,
   onViewInvoice,
   onPrintInvoice,
@@ -214,13 +216,13 @@ export default function InvoiceTable({
                       <FileText className="w-5 h-5" />
                     </div>
                     <p className="text-sm font-bold text-black">No invoices found matching the selected filters.</p>
-                    <Link
-                      href="/invoices/new"
+                    <NewInvoiceButton
+                      isSuperAdmin={canChooseInvoiceType}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#087E80] hover:bg-[#066668] text-white text-xs font-black rounded-lg shadow-sm transition-colors mt-0.5"
                     >
                       <Plus className="w-4 h-4 stroke-[3]" />
                       <span>Create New Invoice</span>
-                    </Link>
+                    </NewInvoiceButton>
                   </div>
                 </td>
               </tr>

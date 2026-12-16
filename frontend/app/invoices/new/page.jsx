@@ -53,6 +53,7 @@ import CountryCodePhoneInput from '@/components/common/CountryCodePhoneInput';
 import { handleEnterKeyNavigation } from '@/services/formNavigation';
 import { changeLine, percentLine, applyFlatDiscount, flatDiscountBasePaise, invoiceTotals, discountError } from '@/services/billingMath';
 import { sellableBatches, batchPackPrice, presetMedicines } from '@/services/pharmacyPricing';
+import MedicineSearchResult from '@/components/billing/MedicineSearchResult';
 import dynamic from 'next/dynamic';
 
 // Loaded on demand: charts and dialogs aren't needed for the first paint.
@@ -225,14 +226,15 @@ function NewInvoiceForm() {
     const now = new Date();
     setTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }));
   }, []);
-  const [invoiceType, setInvoiceType] = useState(() => (isPharmacist ? 'Pharmacy' : 'Consultation'));
+  const [invoiceType, setInvoiceType] = useState(() => (isPharmacist || queryType === 'Pharmacy' ? 'Pharmacy' : 'Consultation'));
 
   // Patient & Doctor State
   const [patientId, setPatientId] = useState(() => queryPatientId || '');
   const [patientName, setPatientName] = useState(() => queryPatientName || '');
   const [patientPhone, setPatientPhone] = useState(() => queryPatientPhone || '');
   const [patientSearch, setPatientSearch] = useState(() => queryPatientName || '');
-  const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(false);
+  // Open by default: the patient list is shown straight away, and typing narrows it down.
+  const [isPatientDropdownOpen, setIsPatientDropdownOpen] = useState(true);
   const [isNewPatient, setIsNewPatient] = useState(false);
   const patientDropdownRef = useRef(null);
 
@@ -245,6 +247,8 @@ function NewInvoiceForm() {
   const [isDoctorDropdownOpen, setIsDoctorDropdownOpen] = useState(false);
   const [isCustomDoctor, setIsCustomDoctor] = useState(false);
   const doctorDropdownRef = useRef(null);
+  // Pharmacy bills are individual counter sales: no attending doctor is chosen.
+  const isPharmacyInvoice = isPharmacist || invoiceType === 'Pharmacy';
 
   // Close patient & doctor suggestions on click outside
   useEffect(() => {
@@ -463,15 +467,6 @@ function NewInvoiceForm() {
             if (queryDoctorSpecialty) setDoctorSpecialty(queryDoctorSpecialty);
             setIsDoctorFixed(true);
           }
-        } else if (!doctorId && docsList.length > 0) {
-          const defaultDoc =
-            docsList.find((d) => (d.specialization || '').toLowerCase().includes('dermatology')) ||
-            docsList[0];
-          setDoctorId(defaultDoc.id);
-          setDoctorName(defaultDoc.name);
-          setDoctorSpecialty(defaultDoc.specialization || 'General OPD');
-          updateFeeForDoctor(defaultDoc);
-          setIsDoctorFixed(true);
         }
 
         // If queryType was pharmacy or role is pharmacist, keep items empty for fresh entry
@@ -501,14 +496,13 @@ function NewInvoiceForm() {
   // Real-time patient search filter: shows recent patients or filters as user types
   const filteredPatients = useMemo(() => {
     if (!patientSearch.trim()) return patients.slice(0, 8);
-    const q = patientSearch.toLowerCase().trim();
-    return patients.filter(
-      (p) =>
-        p.name?.toLowerCase().includes(q) ||
-        p.id?.toLowerCase().includes(q) ||
-        p.mobile?.toLowerCase().includes(q) ||
-        p.phone?.toLowerCase().includes(q)
-    );
+    // Every typed word must match somewhere in the patient's name, UHID or mobile number,
+    // in any order ("kumar ramesh" finds "Ramesh Kumar").
+    const words = patientSearch.toLowerCase().split(/\s+/).filter(Boolean);
+    return patients.filter((p) => {
+      const haystack = [p.name, p.id, p.mobile, p.phone].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => haystack.includes(w));
+    });
   }, [patients, patientSearch]);
 
   // Handle Patient Selection: Automatically sets patient and fetches doctor
@@ -544,6 +538,21 @@ function NewInvoiceForm() {
     setIsDoctorDropdownOpen(false);
     setIsCustomDoctor(false);
     setIsDoctorFixed(true); // Fixed once selected
+  };
+
+  // The attending doctor is optional: clear it (and the doctor-specific fee line) when none applies.
+  const handleClearDoctor = () => {
+    setDoctorId('');
+    setDoctorName('');
+    setDoctorSpecialty('');
+    setIsDoctorDropdownOpen(false);
+    setIsCustomDoctor(false);
+    setIsDoctorFixed(false);
+    setItems((prevItems) =>
+      prevItems.length === 1 && prevItems[0].category === 'Consultation' && /Consultation Fees$/.test(prevItems[0].description || '')
+        ? [{ ...prevItems[0], description: 'General Consultation (OPD)', unitPrice: 500, total: 500 * (prevItems[0].quantity || 1) }]
+        : prevItems
+    );
   };
 
   // Handle Manual Doctor Change
@@ -652,11 +661,12 @@ function NewInvoiceForm() {
     return [...medMatches, ...labMatches, ...serviceMatches];
   }, [quickSearchQuery, quickSearchFilter, medicinesDb, labTestsDb, servicesDb]);
 
-  const handleQuickAddMedicine = (med) => {
+  // `chosenBatch`: the batch picked in the search results; otherwise the one that sells first.
+  const handleQuickAddMedicine = (med, chosenBatch = null) => {
     const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
     const ps = Number(med.pack_size || 10);
     // Priced from the batch that sells first (earliest unexpired), never above its MRP.
-    const activeBatch = sellableBatches(med, getLocalTodayDate())[0] || null;
+    const activeBatch = chosenBatch || sellableBatches(med, getLocalTodayDate())[0] || null;
     const stripPrice = batchPackPrice(activeBatch);
     if (!activeBatch || !(stripPrice > 0)) return;
     const batchNum = activeBatch.batch_number;
@@ -856,8 +866,8 @@ function NewInvoiceForm() {
       patientName: patientName.trim(),
       patientPhone: patientPhone.trim() || undefined,
       doctorId: doctorId || undefined,
-      doctorName: doctorName.trim() || 'Dr. jiyu',
-      doctorSpecialty: doctorSpecialty || 'General OPD',
+      doctorName: doctorName.trim() || undefined,
+      doctorSpecialty: doctorId || doctorName.trim() ? doctorSpecialty || 'General OPD' : undefined,
       date: date,
       time: time || '10:30 AM',
       dueDate: date,
@@ -983,23 +993,6 @@ function NewInvoiceForm() {
             });
             if (folApt) {
               followUpMsg = ` & Follow-up review scheduled for ${followUpDate}`;
-              try {
-                const existingF = JSON.parse(localStorage.getItem('clinic_follow_ups') || '[]');
-                existingF.unshift({
-                  id: `FOL-${Date.now()}`,
-                  patientName: payload.patientName,
-                  patientId: payload.patientId || folApt.patientId || folApt.patient_id || created.patientId || '',
-                  patientPhone: payload.patientPhone || '',
-                  doctorName: payload.doctorName,
-                  specialization: payload.doctorSpecialty,
-                  followUpType: followUpType || 'Follow-up Review',
-                  followUpDate: followUpDate,
-                  followUpTime: followUpTime || '10:30 AM',
-                  status: 'Scheduled',
-                  reason: followUpNotes || 'Scheduled during billing',
-                });
-                localStorage.setItem('clinic_follow_ups', JSON.stringify(existingF));
-              } catch (_) {}
             }
           }
         } catch (fErr) {
@@ -1237,29 +1230,31 @@ function NewInvoiceForm() {
           {/* Card 2: Patient & Doctor Assignment */}
           <div className="bg-white rounded-xl border border-slate-200/80 p-5 sm:p-6 shadow-card space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <div className="w-7 h-7 rounded-lg bg-teal-50 border border-teal-200 flex items-center justify-center text-[#087E80]">
-                  <User className="w-4 h-4" />
+              <div className="flex items-center gap-3 text-base font-extrabold text-slate-900">
+                <div className="w-9 h-9 rounded-xl bg-[#087E80] flex items-center justify-center text-white shadow-sm">
+                  <User className="w-5 h-5" />
                 </div>
-                <span>Patient &amp; Attending Doctor Details</span>
+                <span>{isPharmacyInvoice ? 'Patient Details' : 'Patient & Attending Doctor Details'}</span>
               </div>
-              <span className="text-[11px] text-slate-400">
-                Linked directly to hospital UHID &amp; staff registry
-              </span>
+              {!isPharmacyInvoice && (
+                <span className="hidden sm:inline text-xs font-semibold text-slate-700">
+                  Step 1: choose the patient · Step 2: confirm the doctor
+                </span>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className={`grid grid-cols-1 gap-5 ${isPharmacyInvoice ? '' : 'md:grid-cols-2'}`}>
               {/* Patient Selection: Search Bar with Live Suggestions + New Patient Option */}
-              <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70 relative">
+              <div className="space-y-3 p-4 rounded-2xl bg-white border-2 border-slate-200 shadow-sm relative">
                 {/* Header with Mode Toggle */}
-                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
-                  <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-[#087E80]" />
+                <div className="flex items-center justify-between pb-2 border-b-2 border-slate-100">
+                  <label className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-[#087E80] text-white text-xs font-extrabold flex items-center justify-center">1</span>
                     <span>Patient Details</span>
                     <span className="text-rose-500">*</span>
                   </label>
 
-                  <div className="flex items-center gap-1.5 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-xs">
                     {!isNewPatient ? (
                       <button
                         type="button"
@@ -1284,7 +1279,7 @@ function NewInvoiceForm() {
                           setPatientPhone('');
                           setPatientSearch('');
                         }}
-                        className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
+                        className="font-semibold text-slate-700 hover:text-slate-800 hover:underline"
                       >
                         ← Search Existing
                       </button>
@@ -1306,16 +1301,16 @@ function NewInvoiceForm() {
                             <div className="font-bold text-slate-900 text-xs flex items-center gap-2 flex-wrap">
                               <span>{patientName}</span>
                               {patientId ? (
-                                <span className="text-[10px] font-mono font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-mono font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
                                   {patientId}
                                 </span>
                               ) : (
-                                <span className="text-[10px] font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-semibold text-[#087E80] bg-white border border-teal-200 px-1.5 py-0.5 rounded">
                                   New Patient
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 font-mono">
+                            <div className="text-xs text-slate-700 font-mono">
                               {patientPhone ? `Mobile: ${patientPhone}` : 'No mobile registered'}
                             </div>
                           </div>
@@ -1337,7 +1332,7 @@ function NewInvoiceForm() {
                       /* Search Bar Input & Dropdown Suggestions */
                       <div ref={patientDropdownRef} className="relative">
                         <div className="relative">
-                          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+                          <Search className="w-5 h-5 text-[#087E80] absolute left-3 top-3 pointer-events-none" />
                           <input
                             type="text"
                             value={patientSearch}
@@ -1346,8 +1341,8 @@ function NewInvoiceForm() {
                               setIsPatientDropdownOpen(true);
                             }}
                             onFocus={() => setIsPatientDropdownOpen(true)}
-                            placeholder="Type patient name to search (e.g. Ramesh, Priya)..."
-                            className="w-full text-xs pl-9 pr-8 py-2.5 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-800 placeholder:text-slate-400 font-medium"
+                            placeholder="Search name, mobile or UHID"
+                            className="w-full text-sm pl-10 pr-9 py-3 rounded-xl border-2 border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-2 focus:ring-[#087E80]/20 text-slate-900 placeholder:text-slate-700 font-semibold"
                           />
                           {patientSearch && (
                             <button
@@ -1356,7 +1351,7 @@ function NewInvoiceForm() {
                                 setPatientSearch('');
                                 setIsPatientDropdownOpen(false);
                               }}
-                              className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5"
+                              className="absolute right-2.5 top-2.5 text-slate-600 hover:text-slate-600 p-0.5"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -1364,7 +1359,7 @@ function NewInvoiceForm() {
                         </div>
 
                         {errors.patientName && (
-                          <p className="text-[11px] text-rose-500 font-medium mt-1">
+                          <p className="text-xs text-rose-500 font-semibold mt-1">
                             {errors.patientName}
                           </p>
                         )}
@@ -1374,7 +1369,7 @@ function NewInvoiceForm() {
                           <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-50 max-h-60 overflow-y-auto divide-y divide-slate-100">
                             {filteredPatients.length > 0 ? (
                               <>
-                                <div className="px-3 py-1.5 bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                                <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-semibold text-slate-700 uppercase tracking-wider">
                                   {patientSearch.trim()
                                     ? `Matching Patients (${filteredPatients.length})`
                                     : `Hospital Patients (${filteredPatients.length})`}
@@ -1386,19 +1381,19 @@ function NewInvoiceForm() {
                                     className="p-2.5 hover:bg-teal-50/70 cursor-pointer transition-colors flex items-center justify-between"
                                   >
                                     <div className="flex items-center gap-2.5 min-w-0">
-                                      <div className="w-6 h-6 rounded-full bg-teal-100 text-[#087E80] font-bold text-[11px] flex items-center justify-center shrink-0">
+                                      <div className="w-8 h-8 rounded-full bg-teal-100 text-[#087E80] font-extrabold text-xs flex items-center justify-center shrink-0">
                                         {p.name.charAt(0).toUpperCase()}
                                       </div>
                                       <div className="min-w-0">
-                                        <div className="text-xs font-semibold text-slate-900 truncate">
+                                        <div className="text-sm font-bold text-slate-900 truncate">
                                           {p.name}
                                         </div>
-                                        <div className="text-[11px] text-slate-400 font-mono">
+                                        <div className="text-xs text-slate-600 font-mono">
                                           {p.id} {p.mobile && `• ${p.mobile}`}
                                         </div>
                                       </div>
                                     </div>
-                                    <span className="text-[10px] text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold shrink-0">
+                                    <span className="text-[11px] text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded font-semibold shrink-0">
                                       Select
                                     </span>
                                   </div>
@@ -1427,9 +1422,14 @@ function NewInvoiceForm() {
                               </>
                             ) : (
                               <div className="p-4 text-center text-xs space-y-2">
-                                <p className="text-slate-500">
-                                  No patient found matching "{patientSearch}".
+                                <p className="text-slate-700">
+                                  {patientSearch.trim()
+                                    ? `No patient found matching "${patientSearch}".`
+                                    : isLoadingData
+                                    ? 'Loading patients...'
+                                    : 'No patients registered yet. Type a name to add one.'}
                                 </p>
+                                {patientSearch.trim() && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1444,27 +1444,12 @@ function NewInvoiceForm() {
                                   <Plus className="w-3.5 h-3.5" />
                                   <span>Add "{patientSearch}" as New Patient</span>
                                 </button>
+                                )}
                               </div>
                             )}
                           </div>
                         )}
 
-                        <div className="text-[11px] text-slate-400 flex items-center justify-between pt-1">
-                          <span>Type name to see suggestions</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsNewPatient(true);
-                              setPatientName(patientSearch.trim());
-                              setPatientPhone('');
-                              setPatientId('');
-                              setIsPatientDropdownOpen(false);
-                            }}
-                            className="font-semibold text-[#087E80] hover:underline"
-                          >
-                            + Not found? Add new patient
-                          </button>
-                        </div>
                       </div>
                     )}
                   </div>
@@ -1472,7 +1457,7 @@ function NewInvoiceForm() {
                   /* New Patient Entry Form (Name & Mobile No) */
                   <div className="space-y-3 p-3 bg-teal-50/50 border border-teal-200/80 rounded-xl">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-[#087E80] flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-[#087E80] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>New Patient Entry (Saved when bill is created)</span>
                       </span>
@@ -1484,7 +1469,7 @@ function NewInvoiceForm() {
                           setPatientPhone('');
                           setPatientSearch('');
                         }}
-                        className="text-[11px] text-slate-500 hover:text-slate-800 underline font-medium"
+                        className="text-xs text-slate-700 hover:text-slate-800 underline font-semibold"
                       >
                         ← Search existing patients
                       </button>
@@ -1492,7 +1477,7 @@ function NewInvoiceForm() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Patient Full Name <span className="text-rose-500">*</span>
                         </label>
                         <input
@@ -1508,13 +1493,13 @@ function NewInvoiceForm() {
                           autoFocus
                         />
                         {errors.patientName && (
-                          <p className="text-[10px] text-rose-500 font-medium mt-1">
+                          <p className="text-[11px] text-rose-500 font-semibold mt-1">
                             {errors.patientName}
                           </p>
                         )}
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Mobile Number <span className="text-rose-500">*</span>
                         </label>
                         <CountryCodePhoneInput
@@ -1527,90 +1512,39 @@ function NewInvoiceForm() {
                           placeholder="98765 43210"
                         />
                         {errors.patientPhone && (
-                          <p className="text-[10px] text-rose-500 font-medium mt-1">
+                          <p className="text-[11px] text-rose-500 font-semibold mt-1">
                             {errors.patientPhone}
                           </p>
                         )}
                       </div>
                     </div>
-                    <p className="text-[11px] text-teal-800/80">
+                    <p className="text-xs text-teal-800/80">
                       When this bill is created, this patient will be automatically added to the clinic database with an auto-assigned UHID.
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Doctor Selection (Automatically fetched from Patient) */}
-              <div className="space-y-3 p-4 rounded-xl bg-slate-50/60 border border-slate-200/70 relative">
-                <div className="flex items-center justify-between pb-1 border-b border-slate-200/60">
-                  <label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
-                    <Stethoscope className="w-3.5 h-3.5 text-[#087E80]" />
-                    <span>Attending / Prescribing Doctor</span>
-                    <span className="text-rose-500">*</span>
+              {/* Doctor Selection (pre-selected from the appointment/patient, can be changed) */}
+              {!isPharmacyInvoice && (
+              <div className="space-y-3 p-4 rounded-2xl bg-white border-2 border-slate-200 shadow-sm relative">
+                <div className="flex items-center justify-between pb-2 border-b-2 border-slate-100">
+                  <label className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                    <span className="w-6 h-6 rounded-full bg-[#087E80] text-white text-xs font-extrabold flex items-center justify-center">2</span>
+                    <span title="Attending / Prescribing Doctor" className="whitespace-nowrap">Attending Doctor</span>
+                    <span className="text-xs font-semibold text-slate-600">(optional)</span>
                   </label>
-                  {doctorSpecialty && !isCustomDoctor && (
-                    <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      <span>{doctorSpecialty}</span>
-                    </span>
-                  )}
                   {isCustomDoctor && (
-                    <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
+                    <span className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
                       Visiting Doctor
                     </span>
                   )}
                 </div>
 
                 {isLoadingData ? (
-                  <div className="flex items-center gap-2 text-xs text-slate-400 py-3">
+                  <div className="flex items-center gap-2 text-xs text-slate-600 py-3">
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087E80]" />
                     <span>Loading consulting doctors...</span>
-                  </div>
-                ) : isDoctorFixed ? (
-                  /* Fixed / Locked Doctor Card (No changes permitted in invoice section) */
-                  <div className="space-y-1.5">
-                    <div
-                      className="w-full p-3 rounded-xl border border-slate-200/90 bg-slate-50/80 flex items-center justify-between cursor-default shadow-2xs"
-                      title="Doctor is fixed from appointment booking and cannot be changed in the invoice section."
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-teal-100/70 border border-teal-200 text-[#087E80] font-bold text-xs flex items-center justify-center shrink-0">
-                          {selectedDoctor?.avatar || doctorName?.charAt(0) || 'D'}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 flex items-center gap-2 flex-wrap">
-                            <span>{doctorName || 'Assigned Consulting Doctor'}</span>
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 bg-slate-200/80 border border-slate-300 px-2 py-0.5 rounded-md">
-                              <Lock className="w-3 h-3 text-slate-500 stroke-[2.5]" />
-                              Fixed Doctor
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                            {doctorSpecialty || 'General OPD'}
-                            {selectedDoctor?.room ? ` • Room ${selectedDoctor.room}` : ''}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2.5 shrink-0 ml-2">
-                        {(selectedDoctor?.consultationFee || selectedDoctor?.consultation_fee) && (
-                          <span className="text-[11px] font-semibold text-[#087E80] bg-white border border-teal-200 px-2 py-0.5 rounded-md shadow-2xs">
-                            {selectedDoctor.consultationFee || selectedDoctor.consultation_fee}
-                          </span>
-                        )}
-                        <div
-                          className="w-7 h-7 rounded-lg bg-slate-200/70 flex items-center justify-center text-slate-400"
-                          title="Doctor is locked and cannot be changed in invoice section"
-                        >
-                          <Lock className="w-3.5 h-3.5" />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 pt-0.5 text-[11px] text-slate-500 font-medium">
-                      <Lock className="w-3 h-3 text-amber-600 shrink-0 stroke-[2.5]" />
-                      <span>Doctor is fixed from appointment booking. Modifications are not allowed in the invoice section.</span>
-                    </div>
                   </div>
                 ) : !isCustomDoctor ? (
                   <div ref={doctorDropdownRef} className="relative space-y-2">
@@ -1629,28 +1563,31 @@ function NewInvoiceForm() {
                           {selectedDoctor?.avatar || doctorName?.charAt(0) || 'D'}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-slate-900 truncate flex items-center gap-2">
-                            <span>{doctorName || 'Select Consulting Doctor'}</span>
-                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                              Active OPD
-                            </span>
+                          <div className="text-sm font-extrabold text-slate-900 flex items-center gap-x-2 gap-y-0.5 flex-wrap">
+                            <span>{doctorName || 'No doctor selected'}</span>
+                            {doctorName && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                Active OPD
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-slate-500 font-medium truncate mt-0.5">
-                            {doctorSpecialty || 'General OPD'}
-                            {selectedDoctor?.room ? ` • Room ${selectedDoctor.room}` : ''}
+                          <div className="text-xs text-slate-700 font-semibold truncate mt-0.5">
+                            {doctorName
+                              ? `${doctorSpecialty || 'General OPD'}${selectedDoctor?.room ? ` • Room ${selectedDoctor.room}` : ''}`
+                              : 'Optional: click to choose a doctor'}
                           </div>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2.5 shrink-0 ml-2">
-                        {(selectedDoctor?.consultationFee || selectedDoctor?.consultation_fee) && (
-                          <span className="text-[11px] font-semibold text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
+                        {doctorName && (selectedDoctor?.consultationFee || selectedDoctor?.consultation_fee) && (
+                          <span className="text-xs font-semibold text-[#087E80] bg-teal-50 border border-teal-200 px-2 py-0.5 rounded-md">
                             {selectedDoctor.consultationFee || selectedDoctor.consultation_fee}
                           </span>
                         )}
                         <ChevronDown
-                          className={`w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-transform ${
+                          className={`w-4 h-4 text-slate-600 group-hover:text-slate-600 transition-transform ${
                             isDoctorDropdownOpen ? 'rotate-180 text-[#087E80]' : ''
                           }`}
                         />
@@ -1660,9 +1597,9 @@ function NewInvoiceForm() {
                     {/* Custom Doctor Dropdown Popover */}
                     {isDoctorDropdownOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl z-50 divide-y divide-slate-100 overflow-hidden animate-in fade-in zoom-in-95">
-                        <div className="px-3 py-1.5 bg-slate-50 text-[10px] font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                        <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-semibold text-slate-700 uppercase tracking-wider flex items-center justify-between">
                           <span>Clinic Consulting Doctors ({doctors.length})</span>
-                          <span className="text-[10px] text-slate-400">Click to assign</span>
+                          <span className="text-[11px] text-slate-600">Click to assign</span>
                         </div>
 
                         <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
@@ -1680,7 +1617,7 @@ function NewInvoiceForm() {
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   <div
-                                    className={`w-7 h-7 rounded-lg font-bold text-[11px] flex items-center justify-center shrink-0 ${
+                                    className={`w-7 h-7 rounded-lg font-bold text-xs flex items-center justify-center shrink-0 ${
                                       isSelected
                                         ? 'bg-[#087E80] text-white'
                                         : 'bg-slate-100 text-slate-700'
@@ -1695,7 +1632,7 @@ function NewInvoiceForm() {
                                         <Check className="w-3.5 h-3.5 text-[#087E80] shrink-0" />
                                       )}
                                     </div>
-                                    <div className="text-[11px] text-slate-500">
+                                    <div className="text-xs text-slate-700">
                                       {d.specialization || 'General OPD'}
                                       {d.room ? ` • ${d.room}` : ''}
                                     </div>
@@ -1703,17 +1640,24 @@ function NewInvoiceForm() {
                                 </div>
 
                                 <div className="text-right shrink-0 ml-2">
-                                  <span className="text-[11px] font-semibold text-slate-700">
+                                  <span className="text-xs font-semibold text-slate-700">
                                     {d.consultationFee || d.consultation_fee || '₹700'}
                                   </span>
-                                  <div className="text-[10px] text-emerald-600 font-medium">Available</div>
+                                  <div className="text-[11px] text-emerald-700 font-semibold">Available</div>
                                 </div>
                               </div>
                             );
                           })}
                         </div>
 
-                        <div className="p-2 bg-slate-50/80">
+                        <div className="p-2 bg-slate-50/80 space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={handleClearDoctor}
+                            className="w-full text-center text-xs text-slate-600 hover:text-slate-900 font-semibold py-1 hover:underline"
+                          >
+                            No doctor (leave blank)
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -1729,12 +1673,21 @@ function NewInvoiceForm() {
                       </div>
                     )}
 
-                    <div className="flex items-center justify-between pt-0.5 text-[11px] text-slate-400">
-                      <span>Click to switch doctor</span>
+                    <div className="flex items-center justify-between pt-0.5 text-xs text-slate-600">
+                      <span className="sr-only">Click the doctor to switch</span>
+                      {doctorName && (
+                        <button
+                          type="button"
+                          onClick={handleClearDoctor}
+                          className="font-semibold text-slate-700 hover:text-slate-800 hover:underline"
+                        >
+                          Remove doctor
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setIsCustomDoctor(true)}
-                        className="font-medium text-[#087E80] hover:underline"
+                        className="font-semibold text-[#087E80] hover:underline"
                       >
                         + Enter custom doctor
                       </button>
@@ -1744,7 +1697,7 @@ function NewInvoiceForm() {
                   /* Custom / Visiting Doctor Inputs */
                   <div className="space-y-3 p-3 bg-teal-50/50 border border-teal-200/80 rounded-xl">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-[#087E80] flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-[#087E80] flex items-center gap-1.5">
                         <Sparkles className="w-3.5 h-3.5" />
                         <span>Visiting / External Doctor</span>
                       </span>
@@ -1756,7 +1709,7 @@ function NewInvoiceForm() {
                             handleSelectDoctor(doctors[0]);
                           }
                         }}
-                        className="text-[11px] text-slate-500 hover:text-slate-800 underline font-medium"
+                        className="text-xs text-slate-700 hover:text-slate-800 underline font-semibold"
                       >
                         ← Choose clinic doctor
                       </button>
@@ -1764,7 +1717,7 @@ function NewInvoiceForm() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Doctor Full Name <span className="text-rose-500">*</span>
                         </label>
                         <input
@@ -1772,13 +1725,13 @@ function NewInvoiceForm() {
                           value={doctorName}
                           onChange={(e) => setDoctorName(e.target.value)}
                           placeholder="e.g. Dr. A. K. Sharma"
-                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-800 font-medium"
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-slate-200 bg-white focus:outline-none focus:border-[#087E80] focus:ring-1 focus:ring-[#087E80] text-slate-800 font-semibold"
                           required
                           autoFocus
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
                           Specialization
                         </label>
                         <input
@@ -1793,6 +1746,7 @@ function NewInvoiceForm() {
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
 
@@ -1978,69 +1932,8 @@ function NewInvoiceForm() {
                   ) : (
                     filteredQuickResults.map((result) => {
                       if (result._itemType === 'medicine') {
-                        const med = result;
-                        const isStrip = (med.pack_size && Number(med.pack_size) > 1) || String(med.packaging_breakdown || '').toLowerCase().includes('strip');
-                        const ps = Number(med.pack_size || 10);
-                        const batch = sellableBatches(med, getLocalTodayDate())[0] || null;
-                        const batchNum = batch?.batch_number || '—';
-                        const stripPrice = batchPackPrice(batch);
-                        const stock = Number(med.stock_quantity ?? med.stockQuantity ?? 0);
-
-                        return (
-                          <div
-                            key={`med-${med.id}`}
-                            onClick={() => handleQuickAddMedicine(med)}
-                            className="px-3.5 py-2.5 flex items-center justify-between gap-3 cursor-pointer transition-colors hover:bg-teal-50/70 group"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800 border border-teal-200">
-                                  <Pill className="w-2.5 h-2.5" />
-                                  Medicine
-                                </span>
-                                <span className="text-xs font-bold text-slate-900 group-hover:text-[#087E80] transition-colors">
-                                  {med.name}
-                                </span>
-                                {med.strength && (
-                                  <span className="text-[11px] text-slate-500 font-mono">
-                                    ({med.strength})
-                                  </span>
-                                )}
-                                <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-slate-100 text-slate-600 border border-slate-200">
-                                  Batch: {batchNum}
-                                </span>
-                                {isStrip && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                                    💊 {ps} Tab/Strip
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-                                <span className={stock > 0 ? "text-emerald-700 font-medium" : "text-rose-600 font-bold"}>
-                                  {stock > 0 ? `In Stock: ${stock} units ${isStrip ? `(${(stock / ps).toFixed(1)} strips)` : ''}` : 'Out of stock'}
-                                </span>
-                                <span>•</span>
-                                <span className="font-mono text-slate-700 font-bold">
-                                  {stripPrice > 0 ? `₹${stripPrice.toFixed(2)} ${isStrip ? '/ strip' : '/ unit'}` : 'No sellable batch'}
-                                </span>
-                                {med.category && (
-                                  <>
-                                    <span>•</span>
-                                    <span>{med.category}</span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              className="px-3 py-1 rounded-lg text-xs font-bold text-white bg-[#087E80] group-hover:bg-[#066567] transition-all shrink-0 shadow-2xs flex items-center gap-1 cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3 stroke-[3]" />
-                              <span>Add</span>
-                            </button>
-                          </div>
-                        );
-                      }
+                      return <React.Fragment key={`med-${result.id}`}><MedicineSearchResult med={result} query={quickSearchQuery} onAdd={handleQuickAddMedicine} /></React.Fragment>;
+                    }
 
                       if (result._itemType === 'lab_test') {
                         const test = result;

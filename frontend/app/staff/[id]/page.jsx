@@ -444,7 +444,7 @@ export default function DoctorProfilePage() {
                     {doctor.specialization}
                   </span>
                   <span>•</span>
-                  <span>{doctor.qualifications || 'MBBS, MD'}</span>
+                  <span>{doctor.qualifications || '—'}</span>
                   <span>•</span>
                   <span className="flex items-center gap-1 font-mono text-slate-700">
                     <MapPin className="w-3 h-3 text-rose-500" />
@@ -652,7 +652,7 @@ export default function DoctorProfilePage() {
                       Qualifications
                     </span>
                     <span className="font-semibold text-slate-800">
-                      {doctor.qualifications || 'MBBS, MD'}
+                      {doctor.qualifications || '—'}
                     </span>
                   </div>
                   <div>

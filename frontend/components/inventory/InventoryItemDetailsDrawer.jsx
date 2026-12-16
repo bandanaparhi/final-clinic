@@ -279,7 +279,7 @@ export default function InventoryItemDetailsDrawer({
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[10px]">Manufacturer</span>
-                  <span className="text-slate-800">{item.manufacturer || 'Standard Pharma'}</span>
+                  <span className="text-slate-800">{item.manufacturer || '—'}</span>
                 </div>
               </div>
             </div>
