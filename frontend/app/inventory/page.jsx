@@ -5,8 +5,7 @@ import { onClinicDataChange } from '@/services/realtime';
 import Link from 'next/link';
 import DashboardLayout from '@/components/DashboardLayout';
 import BatchList from '@/components/pharmacy/BatchList';
-import BatchPrices from '@/components/pharmacy/BatchPrices';
-import StockCells from '@/components/pharmacy/StockCells';
+import { PriceCell, StockCell } from '@/components/inventory/InventoryCells';
 import {
   Package,
   AlertTriangle,
@@ -497,22 +496,17 @@ export default function InventoryPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1050px] text-left text-xs border-collapse">
+              <table className="w-full min-w-[900px] xl:min-w-0 text-left text-xs border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-100 text-[10px] uppercase font-bold text-slate-400">
-                    <th className="pb-3">Item / Drug Name</th>
-                    <th className="pb-3">Category</th>
-                    <th className="pb-3">Batch &amp; Expiry</th>
-                    <th className="pb-3 text-right">Buy / Pack (₹)</th>
-                    <th className="pb-3 text-right">MRP / Pack (₹)</th>
-                    <th className="pb-3 text-center">Packs</th>
-                    <th className="pb-3 text-center">Loose Units</th>
-                    <th className="pb-3 text-right font-black text-slate-700" title="Unexpired stock with a recorded cost, at purchase price (incl. GST)">Purchase Value (₹)</th>
-                    <th className="pb-3 text-right font-black text-emerald-700" title="(MRP − purchase price) × stock, GST not removed. Unexpired stock with a recorded purchase price">Total Profit (₹)</th>
-                    <th className="pb-3 text-right font-black text-emerald-700" title="If the sellable stock sells at MRP: MRP minus purchase price, both without GST, summed over batches">Potential Profit (₹)</th>
-                    <th className="pb-3 text-center" title="Potential profit ÷ MRP value without GST">Potential Margin</th>
-                    <th className="pb-3">Status</th>
-                    <th className="pb-3 text-right">Manage Pricing</th>
+                  <tr className="border-b border-slate-200 text-[10px] uppercase tracking-wide font-semibold text-slate-400">
+                    <th className="pb-3 pr-3 font-semibold">Medicine</th>
+                    <th className="pb-3 px-2 font-semibold">Batch &amp; Expiry</th>
+                    <th className="pb-3 px-2 text-right font-semibold" title="MRP and purchase price per pack">MRP / Pack</th>
+                    <th className="pb-3 px-2 font-semibold" title="Paid + free units. Free units are not sold">Stock</th>
+                    <th className="pb-3 px-2 text-right font-semibold" title="Unexpired stock with a recorded cost, at purchase price (incl. GST)">Purchase Value</th>
+                    <th className="pb-3 px-2 text-right font-semibold" title="(MRP − purchase price) × stock, GST not removed. Unexpired stock with a recorded purchase price">Total Profit</th>
+                    <th className="pb-3 px-2 text-right font-semibold" title="If the sellable stock sells at MRP: MRP minus purchase price, both without GST. The percentage is that profit ÷ MRP value without GST">Potential Profit</th>
+                    <th className="pb-3 pl-2 text-right font-semibold">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -537,43 +531,39 @@ export default function InventoryPage() {
                         }}
                         className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
                       >
-                        <td className="py-3">
+                        <td className="py-3.5 pr-3 min-w-[140px]">
                           <div className="font-semibold text-slate-900 group-hover:text-[#087E80] transition-colors">{item.name}</div>
-                          <div className="text-[10px] text-slate-400">
-                            {[item.genericName || item.strength, item.dosageForm].filter(Boolean).join(' · ')}
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {[item.dosageForm, item.category].filter(Boolean).join(' · ')}
                           </div>
                         </td>
-                        <td className="py-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-700">
-                            {item.category}
-                          </span>
-                        </td>
-                        <td className="py-3">
+                        <td className="py-3.5 px-2">
                           <BatchList medicine={item} />
                         </td>
-
-                        {/* Buy Price */}
-                        <td className="py-3 text-right font-mono font-semibold text-slate-700">
-                          <BatchPrices medicine={item} field="purchase" />
+                        <td className="py-3.5 px-2 text-right">
+                          <PriceCell medicine={item} />
                         </td>
-
-                        {/* Sell Price */}
-                        <td className="py-3 text-right font-mono font-bold text-slate-900">
-                          <BatchPrices medicine={item} field="mrp" />
+                        <td className="py-3.5 px-2">
+                          <StockCell
+                            units={stock}
+                            freeUnits={Number(item.freeQuantity ?? item.free_qty ?? 0)}
+                            packSize={item.pack_size || item.packSize}
+                            dosageForm={item.dosage_form || item.dosageForm}
+                            toneClass={stock === 0 ? 'text-rose-600' : stock <= min ? 'text-amber-600' : 'text-slate-800'}
+                          />
+                          {(stock === 0 || stock <= min) && (
+                            <span
+                              className={`inline-block mt-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
+                                stock === 0 ? 'bg-rose-50 text-rose-600' : 'bg-amber-50 text-amber-700'
+                              }`}
+                            >
+                              {stock === 0 ? 'Out of stock' : 'Low stock'}
+                            </span>
+                          )}
                         </td>
-
-                        {/* Current Stock: packs and loose units */}
-                        <StockCells
-                          units={stock}
-                          freeUnits={Number(item.freeQuantity ?? item.free_qty ?? 0)}
-                          packSize={item.pack_size || item.packSize}
-                          dosageForm={item.dosage_form || item.dosageForm}
-                          className="py-3 px-2"
-                          toneClass={stock === 0 ? 'text-rose-600' : stock <= min ? 'text-amber-600' : 'text-slate-800'}
-                        />
 
                         {/* Purchase value of the sellable stock (₹) */}
-                        <td className="py-3 text-right font-mono font-bold text-slate-900">
+                        <td className="py-3.5 px-2 text-right font-mono font-semibold text-slate-900 whitespace-nowrap">
                           {pot ? formatSignedRupees(pot.purchase_value) : '—'}
                           {expiredBatches > 0 && (
                             <div
@@ -586,16 +576,21 @@ export default function InventoryPage() {
                         </td>
 
                         {/* Total profit: MRP − purchase price, GST left in */}
-                        <td className={`py-3 text-right font-mono font-bold ${profitTone(grossProfit)}`}>
+                        <td className={`py-3.5 px-2 text-right font-mono font-semibold whitespace-nowrap ${profitTone(grossProfit)}`}>
                           {formatSignedRupees(grossProfit)}
                         </td>
 
                         {/* Potential profit (₹), negative when below cost */}
-                        <td className={`py-3 text-right font-mono font-bold ${profitTone(potProfit)}`}>
+                        <td className={`py-3.5 px-2 text-right font-mono font-semibold whitespace-nowrap ${profitTone(potProfit)}`}>
                           {potProfit != null ? formatSignedRupees(potProfit) : '—'}
+                          {potMargin != null && (
+                            <div className={`mt-0.5 font-sans text-[10px] font-medium ${potMargin < 0 ? 'text-rose-600' : 'text-slate-500'}`}>
+                              {formatPercent(potMargin)} margin
+                            </div>
+                          )}
                           {uncosted > 0 && (
                             <div
-                              className="text-[10px] font-semibold text-amber-700"
+                              className="mt-0.5 font-sans text-[10px] font-semibold text-amber-700"
                               title={`${pot.missing_cost.units} units (MRP ${formatSignedRupees(pot.missing_cost.mrp_value)}) have no purchase price, so their profit is unknown and not counted`}
                             >
                               Cost missing · {uncosted} batch{uncosted === 1 ? '' : 'es'}
@@ -603,86 +598,32 @@ export default function InventoryPage() {
                           )}
                         </td>
 
-                        {/* Potential margin % */}
-                        <td className="py-3 text-center">
-                          {potMargin != null ? (
-                            <span
-                              className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[10px] font-semibold border ${
-                                potMargin < 0
-                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              }`}
-                            >
-                              {formatPercent(potMargin)}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400">—</span>
-                          )}
-                        </td>
-
-                        {/* Status */}
-                        <td className="py-3">
-                          {stock === 0 ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-600 border border-rose-200">
-                              Out of Stock
-                            </span>
-                          ) : stock <= min ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                              Low Stock
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              In Stock
-                            </span>
-                          )}
-                        </td>
-
                         {/* Actions: Edit, Details, Price & Restock */}
-                        <td className="py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditTargetMedicine(item);
-                                setIsEditModalOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-teal-50 hover:bg-teal-100 text-[#087E80] border border-teal-200 text-xs font-semibold transition-colors cursor-pointer"
-                              title="Edit complete medicine &amp; batch details"
-                            >
-                              <Pencil className="w-3 h-3" />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setDetailsItem(item);
-                                setIsDetailsOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
-                              title="View Full Item Details"
-                            >
-                              <Eye className="w-3 h-3 text-[#087E80]" />
-                              <span>Details</span>
-                            </button>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setPriceTargetMedicine(item);
-                                setIsPriceModalOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-xs font-semibold transition-colors cursor-pointer"
-                              title="Edit Buy &amp; Sell Prices"
-                            >
-                              <Tag className="w-3 h-3 text-slate-500" />
-                              <span>Price</span>
-                            </button>
+                        <td className="py-3.5 pl-2">
+                          <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+                            {[
+                              { label: 'Edit', Icon: Pencil, run: () => { setEditTargetMedicine(item); setIsEditModalOpen(true); } },
+                              { label: 'View details', Icon: Eye, run: () => { setDetailsItem(item); setIsDetailsOpen(true); } },
+                              { label: 'Change price', Icon: Tag, run: () => { setPriceTargetMedicine(item); setIsPriceModalOpen(true); } },
+                            ].map(({ label, Icon, run }) => (
+                              <button
+                                key={label}
+                                type="button"
+                                onClick={run}
+                                title={label}
+                                aria-label={`${label}: ${item.name}`}
+                                className="p-1.5 rounded-md text-slate-500 hover:text-[#087E80] hover:bg-teal-50 transition-colors cursor-pointer"
+                              >
+                                <Icon className="w-4 h-4" />
+                              </button>
+                            ))}
                             <Link
                               href={`/inventory/restock?medicineId=${item.id}`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="text-[#087E80] hover:text-[#06696B] hover:underline font-bold text-xs px-1"
-                              title={`Restock ${item.name}`}
+                              title="Restock"
+                              aria-label={`Restock: ${item.name}`}
+                              className="p-1.5 rounded-md bg-teal-50 text-[#087E80] hover:bg-[#087E80] hover:text-white transition-colors"
                             >
-                              + Restock
+                              <Plus className="w-4 h-4" />
                             </Link>
                           </div>
                         </td>

@@ -1,6 +1,6 @@
 import React from 'react';
 
-/** Batches in stock first, then by earliest expiry. Shared with BatchPrices so rows line up. */
+/** Batches in stock first, then by earliest expiry. Shared with InventoryCells so price rows follow the same order. */
 export const sortBatches = (batches) =>
   [...(batches || [])].sort(
     (a, b) =>
